@@ -227,6 +227,7 @@ enum WebTestServer {
       environment["ELSEWHERE_CHECKER_ENABLED"] = "false"
       environment["QUOTES_SERVICE_URL"] = "http://127.0.0.1:9"
       environment["RAZORPAY_SPONSORSHIP_ENABLED"] = "false"
+      environment["MANIFEST_FETCH_ALLOW_LOOPBACK"] = "true"
       environment["AVATARS_DIRECTORY"] = runDirectory.appendingPathComponent("avatars").path
       return environment
     }

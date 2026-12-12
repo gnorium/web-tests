@@ -61,14 +61,14 @@ struct RevisePagesTests {
         }
         let viewer = page.locator(".revise-bibliographic-object .artifact-view")
         try await expect(viewer).toHaveAttribute("data-artifact-hydrated", "true")
-        try await expect(viewer.locator("#artifact-page-input")).toHaveValue("3")
+        try await expect(viewer.locator(".artifact-page-nav .page-box")).toHaveValue("3")
         try await expect(viewer.locator(".tei-page[data-active='true']")).toHaveAttribute("data-service-id", services[2])
         try await expect(viewer.locator(".tei-page[data-active='true'] .tei-page-edit textarea")).toHaveCount(1)
         // The way back names the image on screen, and follows the pager.
         let back = page.locator(".breadcrumb-link[href='\(objectURL)?frame=2']")
         try await expect(back).toHaveCount(1)
         try await viewer.locator(".pagination-prev").first.click()
-        try await expect(viewer.locator("#artifact-page-input")).toHaveValue("2")
+        try await expect(viewer.locator(".artifact-page-nav .page-box")).toHaveValue("2")
         try await expect(page).toHaveURL("the Revise page at image 2") { $0.query == "frame=1" }
         let backAtTwo = page.locator(".breadcrumb-link[href='\(objectURL)?frame=1']")
         try await expect(backAtTwo).toHaveCount(1)

@@ -76,9 +76,9 @@ struct TranslationScopeTests {
         // turn only while one of their accordions is open (user, 2026-10-30):
         // one opened, the turn redraws them.
         try await page.locator(".prompt-previews-process[data-process='Arbitration'] .accordion-summary").first.click()
-        try await page.locator("#artifact-page-input").fill("2")
-        try await page.locator("#artifact-page-input").press("Enter")
-        try await expect(page.locator("#artifact-page-input")).toHaveValue("2")
+        try await page.locator(".artifact-page-nav .page-box").fill("2")
+        try await page.locator(".artifact-page-nav .page-box").press("Enter")
+        try await expect(page.locator(".artifact-page-nav .page-box")).toHaveValue("2")
         try await expect(page.locator(".prompt-previews-process[data-process='Translation']"), timeout: .seconds(20))
           .toHaveCount(0)
         try await expect(page.locator(".prompt-previews-process[data-process='Arbitration']")).toHaveCount(1)

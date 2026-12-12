@@ -279,7 +279,7 @@ struct ReviseEditorTests {
         "UPDATE bibliographic_madrigals SET proposed_content_json = '\(json.replacingOccurrences(of: "'", with: "''"))' WHERE id = '\(commit.madrigalID)'")
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
         try await page.openHydrated("\(commit.madrigalPath)/revise")
-        try await expect(page.locator("#artifact-page-total, .artifact-page-total").first).toHaveText("830")
+        try await expect(page.locator(".artifact-page-nav .pagination-total").first).toHaveText("830")
         try await Self.xmlOn(page)
         // Each page turned to: colored, and the editor shows the page
         // formatted, as Raw does.
@@ -620,10 +620,10 @@ struct ReviseEditorTests {
         "UPDATE bibliographic_madrigals SET proposed_content_json = '\(json.replacingOccurrences(of: "'", with: "''"))' WHERE id = '\(commit.madrigalID)'")
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
         try await page.openHydrated("\(commit.madrigalPath)/revise?frame=9")
-        let input = page.locator("#artifact-page-input").first
+        let input = page.locator(".artifact-page-nav .page-box").first
         let active = page.locator(".artifact-markup .tei-page[data-active='true']")
         try await expect(input).toHaveValue("10")
-        try await expect(page.locator("#artifact-page-total").first).toHaveText("830")
+        try await expect(page.locator(".artifact-page-nav .pagination-total").first).toHaveText("830")
         try await expect(active).toHaveAttribute("data-page-index", "9")
         // Next, past the four pages drawn after it.
         for step in 1...6 {
@@ -641,7 +641,7 @@ struct ReviseEditorTests {
         // typed far off right after rapid paging, it lands about as fast as
         // a lone jump does.
         let jump = """
-          (async (rapid, target) => { const input = document.querySelector('#artifact-page-input');
+          (async (rapid, target) => { const input = document.querySelector('.artifact-page-nav .page-box');
             const next = document.querySelector(".artifact-page-nav button[aria-label='Next page']");
             for (let i = 0; i < rapid; i++) next.click();
             const t = performance.now(); input.value = String(target); input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -659,7 +659,7 @@ struct ReviseEditorTests {
           try await input.press("Enter")
           try await expect(active).toHaveAttribute("data-page-index", index)
           try await expect(input).toHaveValue(typed)
-          try await expect(page.locator("#artifact-page-total").first).toHaveText("830")
+          try await expect(page.locator(".artifact-page-nav .pagination-total").first).toHaveText("830")
         }
         try await page.expectNoErrors()
       }

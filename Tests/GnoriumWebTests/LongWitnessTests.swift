@@ -39,7 +39,7 @@ struct LongWitnessTests {
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
         try await page.openHydrated(scratch.madrigalPath + "?frame=150")
         let viewer = page.locator(".madrigal-object .artifact-view")
-        try await expect(viewer.locator("#artifact-page-total")).toHaveText("\(Self.pages)")
+        try await expect(viewer.locator(".artifact-page-nav .pagination-total")).toHaveText("\(Self.pages)")
         // The page on screen, and the four either side fetched ahead.
         try await expect(viewer.locator(".artifact-markup .tei-page[data-active='true']"))
           .toHaveAttribute("data-page-index", "150")

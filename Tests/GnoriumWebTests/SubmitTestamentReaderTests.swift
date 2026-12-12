@@ -67,7 +67,7 @@ struct SubmitTestamentReaderTests {
         let viewer = reader.locator(".artifact-view")
         try await expect(viewer).toHaveCount(1)
         try await expect(viewer).toHaveAttribute("data-artifact-hydrated", "true")
-        try await expect(viewer.locator("#artifact-page-total")).toHaveText("3")
+        try await expect(viewer.locator(".artifact-page-nav .pagination-total")).toHaveText("3")
         try await expect(viewer.locator(".artifact-object")).toBeVisible()
         try await expect(viewer.locator(".artifact-markup")).toHaveCount(0)
         try await expect(viewer.locator(".artifact-canvas-toggle")).toHaveCount(0)
@@ -116,7 +116,7 @@ struct SubmitTestamentReaderTests {
         // A manifest again: the error goes, the viewer comes back.
         try await source.fill(manifestURL)
         try await expect(reader).toBeVisible()
-        try await expect(reader.locator(".artifact-view #artifact-page-total")).toHaveText("3")
+        try await expect(reader.locator(".artifact-view .artifact-page-nav .pagination-total")).toHaveText("3")
         try await expect(message).toHaveCount(0)
         try await expect(alert).toHaveCount(0)
         #expect(try await source.getAttribute("aria-invalid") == nil, "a readable manifest left the field invalid")

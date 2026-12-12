@@ -156,7 +156,7 @@ struct ReviewNavigationTests {
           // fixture serves the same manifest for each query.
           try await source.fill(fixtures.baseURL + "/manifest.json?reader=\(index)")
           let current = reader.locator(".artifact-view[data-manifest-url$='%3Freader%3D\(index)']")
-          try await expect(current.locator("#artifact-page-total"), timeout: .seconds(15)).toHaveText("3")
+          try await expect(current.locator(".artifact-page-nav .pagination-total"), timeout: .seconds(15)).toHaveText("3")
           try await expect(reader.locator(".artifact-view")).toHaveCount(1)
           try await expect(reader.locator(".artifact-view")).toHaveAttribute("data-artifact-hydrated", "true")
           if index < 2 {
@@ -164,7 +164,7 @@ struct ReviewNavigationTests {
               (() => {
                 const root = document.querySelector('.testament-draft-reader .artifact-view');
                 const key = 'gnorium:artifact-canvas:' + root.dataset.manifestUrl;
-                window.webTestsOldReaders.push({root, key, page: root.querySelector('#artifact-page-input').value,
+                window.webTestsOldReaders.push({root, key, page: root.querySelector('.artifact-page-nav .page-box').value,
                   saved: localStorage.getItem(key), changes: 0});
                 const entry = window.webTestsOldReaders.at(-1);
                 root.addEventListener('artifact-canvas-change', () => entry.changes++);
@@ -176,10 +176,10 @@ struct ReviewNavigationTests {
         // Focus outside the field so the arrow is a reader command.
         _ = try await page.evaluate("document.activeElement.blur()")
         try await page.keyboard.press("ArrowRight")
-        try await expect(reader.locator("#artifact-page-input")).toHaveValue("2")
+        try await expect(reader.locator(".artifact-page-nav .page-box")).toHaveValue("2")
         #expect(try await page.evaluate("""
           window.webTestsOldReaders.length === 2 && window.webTestsOldReaders.every(entry =>
-            !entry.root.isConnected && entry.root.querySelector('#artifact-page-input').value === entry.page
+            !entry.root.isConnected && entry.root.querySelector('.artifact-page-nav .page-box').value === entry.page
             && entry.changes === 0 && localStorage.getItem(entry.key) === entry.saved)
           """, as: Bool.self))
         // Clearing the last URL also releases its listener without a
@@ -189,7 +189,7 @@ struct ReviewNavigationTests {
         try await expect(reader.locator(".artifact-view")).toHaveCount(0)
         _ = try await page.evaluate("document.activeElement.blur()")
         try await page.keyboard.press("ArrowRight")
-        #expect(try await page.evaluate("window.webTestsClearedReader.querySelector('#artifact-page-input').value", as: String.self) == "2")
+        #expect(try await page.evaluate("window.webTestsClearedReader.querySelector('.artifact-page-nav .page-box').value", as: String.self) == "2")
         try await page.expectNoErrors()
       }
     } catch {

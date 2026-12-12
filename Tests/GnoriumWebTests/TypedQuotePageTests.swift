@@ -96,7 +96,7 @@ struct TypedQuotePageTests {
         try await expect(viewer, timeout: .seconds(20)).toHaveAttribute("data-pages-known", "true")
         try await expect(card).toHaveAttribute("data-quote-starts", "1")
         try await viewer.locator(".pagination-next").first.click()
-        try await expect(viewer.locator("#artifact-page-input")).toHaveValue("2")
+        try await expect(viewer.locator(".artifact-page-nav .page-box")).toHaveValue("2")
         try await expect(card).toHaveAttribute("data-quote-starts", "2")
         try await card.locator(".quote-passage-text .tei-page-text").first.fill("A web tests quote.")
         try await page.addForm(in: card, from: ".quote-typed-word[data-typed-word='2']")
@@ -117,8 +117,8 @@ struct TypedQuotePageTests {
         try await expect(quotes.nth(0)).toHaveAttribute("data-quote-text", "A web tests quote.")
         try await expect(quotes.nth(1)).toHaveAttribute("data-quote-starts", "1")
         try await expect(quotes.nth(1)).toHaveAttribute("data-quote-text", "")
-        try await expect(quotes.nth(0).locator("#artifact-page-input"), timeout: .seconds(20)).toHaveValue("2")
-        try await expect(quotes.nth(1).locator("#artifact-page-input"), timeout: .seconds(20)).toHaveValue("1")
+        try await expect(quotes.nth(0).locator(".artifact-page-nav .page-box"), timeout: .seconds(20)).toHaveValue("2")
+        try await expect(quotes.nth(1).locator(".artifact-page-nav .page-box"), timeout: .seconds(20)).toHaveValue("1")
         try await expect(box.locator("input[name='quote-s1-quote']")).toHaveValue("A web tests quote.")
         try await expect(box.locator("input[name='quote-s1-start-frame']")).toHaveValue("2")
         try await expect(box.locator("input[name='quote-s1-end-frame']")).toHaveValue("")
@@ -184,16 +184,16 @@ struct TypedQuotePageTests {
         try await expect(fields.locator("input[placeholder='URL']")).toHaveValue(source)
         // Its Frame, the frame it is on (user, 2026-11-10), never the
         // page typed with it before frames named a quote's place.
-        // (A diff compares a quote's frames as one field, "Frames", as it
-        // does its pages; a frozen box draws a "Frame" a frame.)
-        let frame = fields.locator("input[placeholder='Frames']")
+        // A field a frame (or a page), as the form and frozen fields draw
+        // them, never one "Frames" field (user, 2026-11-12).
+        let frame = fields.locator("input[placeholder='Frame']")
         try await expect(frame).toHaveCount(1)
         try await expect(frame).toHaveValue("326")
         try await expect(frame).toBeDisabled()
-        try await expect(fields.locator(".text-input-view:has(input[placeholder='Frames']) .text-input-label")).toHaveText("Frames")
-        try await expect(fields.locator("input[placeholder='Pages']")).toHaveCount(0)
+        try await expect(fields.locator(".text-input-view:has(input[placeholder='Frame']) .text-input-label")).toHaveText("Frame")
+        try await expect(fields.locator("input[placeholder='Page']")).toHaveCount(0)
         // Marked added, as its URL is.
-        try await expect(fields.locator(".field-diff-view.diff-wrap-added:has(input[placeholder='Frames'])")).toHaveCount(1)
+        try await expect(fields.locator(".field-diff-view.diff-wrap-added:has(input[placeholder='Frame'])")).toHaveCount(1)
         try await page.expectNoHorizontalOverflow()
       }
     } catch {

@@ -45,7 +45,7 @@ struct OvertureImagesTests {
         try await expect(viewer).toHaveAttribute("data-artifact-hydrated", "true")
         // The manifest is fetched after hydration: slow while the full run
         // loads the server, so waited for in full.
-        try await expect(viewer.locator("#artifact-page-total"), timeout: .seconds(20)).toHaveText("3")
+        try await expect(viewer.locator(".artifact-page-nav .pagination-total"), timeout: .seconds(20)).toHaveText("3")
         // No markup yet: the page images alone, always shown, with no
         // switch to put them away and no Raw or Find (user, 2026-10-09).
         try await expect(viewer.locator(".artifact-object")).toBeVisible()
@@ -78,7 +78,7 @@ struct OvertureImagesTests {
 
         // The pager moves the roster and the address.
         try await viewer.locator(".pagination-next").first.click()
-        try await expect(viewer.locator("#artifact-page-input")).toHaveValue("2")
+        try await expect(viewer.locator(".artifact-page-nav .page-box")).toHaveValue("2")
         try await expect(rows.nth(1)).toHaveAttribute("class", "roster-row roster-row-check roster-row-selected")
         try await expect(rows.nth(0)).toHaveAttribute("class", "roster-row roster-row-check")
         #expect(try await page.url().hasSuffix("?frame=1"))
@@ -86,7 +86,7 @@ struct OvertureImagesTests {
         if layout == .desktop {
           // A row moves the reader, and the preview follows; it ticks nothing.
           try await rows.nth(2).locator(".roster-label").click()
-          try await expect(viewer.locator("#artifact-page-input")).toHaveValue("3")
+          try await expect(viewer.locator(".artifact-page-nav .page-box")).toHaveValue("3")
           try await expect(rows.nth(2)).toHaveAttribute("class", "roster-row roster-row-check roster-row-selected")
           try await expect(rows.nth(2).locator("input")).toBeChecked()
           try await expect(task).toContainText("Colophon")
@@ -94,7 +94,7 @@ struct OvertureImagesTests {
           // the reader where it is.
           try await rows.nth(0).locator("input").click()
           try await expect(rows.nth(0).locator("input")).toBeChecked(false)
-          try await expect(viewer.locator("#artifact-page-input")).toHaveValue("3")
+          try await expect(viewer.locator(".artifact-page-nav .page-box")).toHaveValue("3")
           try await expect(rows.nth(2)).toHaveAttribute("class", "roster-row roster-row-check roster-row-selected")
         }
 

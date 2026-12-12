@@ -77,7 +77,7 @@ struct TestAdmin: Sendable {
     )
     let (registered, _) = try await post(
       baseURL.appendingPathComponent("auth/register"),
-      ["full-name": "Web Tests", "email": email, "username": username, "password": password],
+      ["full-name": "Web Tests", "email": email, "username": username, "password": password, "terms-and-policy": "true"],
       cookie: Cookie(name: "registration_proof", value: proof, url: baseURL))
     guard registered.statusCode == 201 else {
       throw WebTestError("Registering the test admin failed with HTTP \(registered.statusCode).")

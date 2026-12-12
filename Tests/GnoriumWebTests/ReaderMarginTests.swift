@@ -68,7 +68,7 @@ struct ReaderMarginTests {
   static let neighborsIn = """
     (() => { const r = document.querySelector(`\(ReaderMarginTests.reader)`);
       const at = parseInt(r?.querySelector(`\(ReaderMarginTests.page)`)?.dataset.pageIndex ?? '');
-      const total = parseInt(r?.querySelector('#artifact-page-total, .artifact-page-total')?.textContent ?? '');
+      const total = parseInt(r?.querySelector('.artifact-page-nav .pagination-total')?.textContent ?? '');
       if (isNaN(at) || isNaN(total)) return true;
       const want = Math.min(at + 4, total - 1) - Math.max(at - 4, 0) + 1;
       return r.querySelectorAll('.artifact-markup .tei-page').length >= want; })()
@@ -386,8 +386,8 @@ struct ReaderMarginTests {
       try await step("Detach off") { try await control(".artifact-detach-toggle button") }
       try await step("Overlay on", settle: 900) { try await control(".artifact-overlay-toggle button") }
       try await step("Overlay off", settle: 900) { try await control(".artifact-overlay-toggle button") }
-      try await step("full screen in", settle: 900) { try await control("#artifact-fullscreen-btn") }
-      try await step("full screen out", settle: 900) { try await control("#artifact-fullscreen-btn") }
+      try await step("full screen in", settle: 900) { try await control(".artifact-fullscreen-button") }
+      try await step("full screen out", settle: 900) { try await control(".artifact-fullscreen-button") }
 
       // The sections under the reader, opened and closed.
       try await expect(page.locator(".prompt-previews-view .accordion-summary").first, timeout: .seconds(20)).toBeVisible()

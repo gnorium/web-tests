@@ -72,7 +72,7 @@ struct PromptPreviewFillingTests {
         // its prompt, the neighbor's edge sentence filled as its session
         // fills it, no slot left.
         try await page.locator("#madrigal-frames .roster-row .roster-label").nth(2).click()
-        try await expect(page.locator("#artifact-page-input").first).toHaveValue("3")
+        try await expect(page.locator(".artifact-page-nav .page-box").first).toHaveValue("3")
         try await expect(explication, timeout: .seconds(20)).toContainText("Beta page sentence.")
         try await expect(page.locator(".prompt-previews-process")).toHaveCount(2)
         try await expect(explication).not.toContainText("Alpha page sentence.")

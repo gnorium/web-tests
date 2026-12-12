@@ -73,7 +73,7 @@ struct ReaderHeaderTests {
           icons: [...view.querySelectorAll(':scope > header button svg, :scope > footer button svg')]
             .filter((svg) => svg.getBoundingClientRect().width > 0)
             .map((svg) => { const r = svg.getBoundingClientRect(); return Math.round(Math.max(r.width, r.height) * 10) / 10 }),
-          total: view.querySelector('#artifact-page-total').textContent.trim(),
+          total: view.querySelector('.artifact-page-nav .pagination-total').textContent.trim(),
           zoom: view.querySelectorAll('.artifact-zoom-controls, #artifact-zoom-controls').length,
         }
       })()
@@ -143,7 +143,7 @@ struct ReaderHeaderTests {
           (async () => {
             const html = await (await fetch(location.href)).text()
             const doc = new DOMParser().parseFromString(html, 'text/html')
-            return doc.querySelector('.artifact-view #artifact-page-total').textContent.trim()
+            return doc.querySelector('.artifact-view .artifact-page-nav .pagination-total').textContent.trim()
           })()
           """)
         #expect(served == .string("1"), "the served pager's total is \(served), not the markup's 1 page")

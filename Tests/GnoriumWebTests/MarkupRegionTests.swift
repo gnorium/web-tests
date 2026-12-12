@@ -438,7 +438,7 @@ struct MarkupRegionTests {
           """, as: String.self)
         #expect(levels == "ok", "Zoomed in, the levels: \(levels)")
         // Fullscreen refits the image; the levels follow its spacing.
-        try await page.locator("#artifact-fullscreen-btn").first.click()
+        try await page.locator(".artifact-fullscreen-button").first.click()
         try await Task.sleep(for: .milliseconds(400))
         let full = try await page.evaluate(
           """

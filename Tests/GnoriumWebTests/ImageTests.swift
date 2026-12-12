@@ -60,7 +60,7 @@ struct ImageTests {
         try await page.openHydrated(reading.path)
         let viewer = page.locator(".artifact-view").first
         try await expect(viewer).toHaveAttribute("data-artifact-hydrated", "true")
-        try await expect(viewer.locator("#artifact-page-total")).toHaveText("3")
+        try await expect(viewer.locator(".artifact-page-nav .pagination-total")).toHaveText("3")
         let toggle = viewer.locator(".artifact-canvas-toggle button")
         let object = viewer.locator(".artifact-object")
 
@@ -213,7 +213,7 @@ struct ImageTests {
         try await page.openHydrated(reading.path)
         let viewer = page.locator(".artifact-view").first
         try await expect(viewer).toHaveAttribute("data-artifact-hydrated", "true")
-        try await expect(viewer.locator("#artifact-page-total")).toHaveText("3")
+        try await expect(viewer.locator(".artifact-page-nav .pagination-total")).toHaveText("3")
         try await expect(viewer.locator(".artifact-canvas-toggle button")).toHaveAttribute("aria-pressed", "false")
         try await expect(viewer.locator(".artifact-object")).toBeHidden()
         #expect(try await page.evaluate(Self.imageRequestsScript(fixture)).double == 0, "an image was fetched while off")
@@ -243,7 +243,7 @@ struct ImageTests {
         // Only the page on screen's canvas is drawn with the page; the
         // others as they are turned to (user, 2026-10-11).
         try await expect(viewer.locator(".artifact-object .frame-view")).toHaveCount(1)
-        try await expect(viewer.locator("#artifact-page-total")).toHaveText("3")
+        try await expect(viewer.locator(".artifact-page-nav .pagination-total")).toHaveText("3")
         // The page images, off by default, turned on.
         try await viewer.locator(".artifact-canvas-toggle button").click()
 
