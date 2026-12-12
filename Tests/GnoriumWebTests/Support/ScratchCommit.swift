@@ -18,6 +18,7 @@ struct ScratchCommit {
 
   private let submissionID: String
   private let figurantID: String
+  private let pendingFigurantID: String
   private let pendingOvertureID: String
   private let committedOvertureID: String
   let madrigalID: String
@@ -39,6 +40,7 @@ struct ScratchCommit {
     func id() -> String { UUID().uuidString }
     submissionID = id()
     figurantID = id()
+    pendingFigurantID = id()
     pendingOvertureID = id()
     committedOvertureID = id()
     madrigalID = id()
@@ -50,9 +52,10 @@ struct ScratchCommit {
       BEGIN;
       INSERT INTO submissions (id, user_id) VALUES ('\(submissionID)', '\(user)');
       INSERT INTO bibliographic_figurants (id, batch_id, source_url, language, processing_status, title, type, created_at)
-        VALUES ('\(figurantID)', '\(submissionID)', '\(sourceURL)', 'eng', 'pending', 'Web tests commit \(figurantID.prefix(8))', 'report', now());
+        VALUES ('\(figurantID)', '\(submissionID)', '\(sourceURL)', 'eng', 'pending', 'Web tests commit \(figurantID.prefix(8))', 'report', now()),
+               ('\(pendingFigurantID)', '\(submissionID)', '\(sourceURL)', 'eng', 'pending', 'Web tests commit \(pendingFigurantID.prefix(8))', 'report', now());
       INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, language, processing_status, created_at)
-        VALUES ('\(pendingOvertureID)', '\(submissionID)', '\(figurantID)', '\(sourceURL)', 'eng', 'pending', now());
+        VALUES ('\(pendingOvertureID)', '\(submissionID)', '\(pendingFigurantID)', '\(sourceURL)', 'eng', 'pending', now());
       INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, language, processing_status, committed_by_user_id, committed_at, created_at)
         VALUES ('\(committedOvertureID)', '\(submissionID)', '\(figurantID)', '\(sourceURL)', 'eng', 'pending', '\(user)', now(), now() - interval '1 minute');
       \(chain.insert(overture: committedOvertureID, user: user, metadata: metadata))
@@ -167,7 +170,7 @@ struct ScratchCommit {
       DELETE FROM bibliographic_madrigals WHERE id = '\(madrigalID)';
       \(chain.delete)
       DELETE FROM bibliographic_overtures WHERE id IN ('\(pendingOvertureID)', '\(committedOvertureID)');
-      UPDATE bibliographic_figurants SET discarded_at = now(), discarded_by = '\(owner)' WHERE id = '\(figurantID)';
+      UPDATE bibliographic_figurants SET discarded_at = now(), discarded_by = '\(owner)' WHERE id IN ('\(figurantID)', '\(pendingFigurantID)');
       COMMIT;
       """)
   }

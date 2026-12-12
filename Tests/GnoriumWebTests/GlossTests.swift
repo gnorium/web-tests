@@ -24,10 +24,13 @@ import WebTestsTesting
 struct GlossTests {
   static let service = "https://example.org/iiif/webtests-words"
   static let tei = """
-    <TEI><text><body><pb n="1" facs="\(service)/full/1300,/0/default.jpg"/>\
+    <TEI><facsimile><surface ulx="0" uly="0" lrx="1000" lry="1000"><zone xml:id="z1" ulx="100" uly="100" lrx="300" lry="300"/></surface></facsimile>\
+    <text><body><pb n="1" facs="\(service)/full/1300,/0/default.jpg"/>\
     <p><s><w lemma="the" class="article" msd="Definite=Def|PronType=Art">The</w> \
     <w xml:id="webtests-scratchwords" lemma="scratchword" class="noun" msd="Number=Plur">scratchwords</w> \
-    <w lemma="stand" class="verb" msd="Tense=Past">stood</w><pc>.</pc></s></p><fw type="pageNum">12</fw>\
+    <w lemma="stand" class="verb" msd="Tense=Past">stood</w><pc>.</pc></s><space reason="blank" quantity="2" unit="chars"/></p>\
+    <figure type="ornament" facs="#z1"><graphic mimeType="image/svg+xml" url="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'/%3E"/><figDesc>Flower</figDesc></figure>\
+    <fw type="pageNum">12</fw>\
     </body></text></TEI>
     """
 
@@ -203,14 +206,16 @@ struct GlossTests {
         try await expect(sheet).toHaveAttribute("data-state", "closed")
         try await expect(stood).toBeFocused()
         try await expect(stood).toHaveCSS("outline-style", "solid")
-        // What is no word but encoded opens its own: the running head's
-        // page number.
-        let folio = reader.locator("[data-gloss-element]").filter(hasText: "12").first
-        try await folio.click()
+        // What is no word but encoded opens its own (layout <space> is excluded): a figure.
+        let figure = reader.locator("[data-gloss-element]").first
+        try await expect(figure).toHaveAttribute("class", "tei-line tei-figure")
+        try await figure.click()
         try await expect(sheet).toHaveAttribute("data-state", "open")
-        try await expect(title.locator(".record-label-title")).toHaveText("Page number")
-        try await expect(title.locator(".record-label-meta")).toHaveText("12")
-        try await expect(details.locator(".datum-label")).toHaveTexts(["Page number"])
+        try await expect(title.locator(".record-label-title")).toHaveText("Figure")
+        try await expect(title.locator(".record-label-meta")).toHaveText("Ornament")
+        try await expect(details.locator(".datum-label")).toHaveTexts([
+          "Figure", "Figure facsimile zone", "Graphic", "Graphic media type", "Description",
+        ])
         try await page.keyboard.press("Escape")
         try await expect(sheet).toHaveAttribute("data-state", "closed")
         // The scratch work's manifest (example.org) is never reachable.
@@ -245,7 +250,7 @@ struct GlossTests {
         try await expect(again.locator(".gloss-sheet-title .record-label-title")).toHaveText("scratchwords")
         try await expect(again.locator(".gloss-sheet-title .record-label-meta")).toHaveCount(0)
         let work = scratch.reading.work
-        try await expect(again.locator(".mhra-citation-view")).toHaveText("\(work.author), \(work.title) (1958), p. 1.")
+        try await expect(again.locator(".chicago-citation-view")).toHaveText("\(work.author), \(work.title) (1958), 1.")
         let wordRows = again.locator(".gloss-word-row")
         try await expect(wordRows).toHaveCount(3)
         let opened = wordRows.filter(hasText: "scratchwords")
