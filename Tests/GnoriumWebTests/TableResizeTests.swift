@@ -104,17 +104,22 @@ struct TableResizeTests {
     }
   }
 
-  /// The records' Process column fits its heading. It is the table's last
-  /// column, so it has no resize handle: its right edge is the box's own.
+  /// The records' Process column fits its heading. As the table's last column,
+  /// its resize handle is transparent at rest (no trailing divider) yet still
+  /// interactive so the last column can be dragged wider.
   @Test(arguments: gnorium.engines)
-  func theLastColumnFitsItsHeadingWithNoHandle(engine: BrowserEngine) async throws {
+  func theLastColumnFitsItsHeadingAndCanResize(engine: BrowserEngine) async throws {
     try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine)) { page in
       for path in ["/biblio-records", "/lexico-records"] {
         try await page.openHydrated(path)
         try await page.expectNoErrors()
         let column = page.locator("main th[data-table-column-id='status']")
         try await expect(column).toHaveAttribute("data-fits-header", "true")
-        try await expect(column.locator(".table-resizer")).toBeHidden()
+        let restColor = try await page.evaluate(
+          "getComputedStyle(document.querySelector(\"main th[data-table-column-id='status'] .table-resizer\")).backgroundColor",
+          as: String.self
+        )
+        #expect(restColor == "rgba(0, 0, 0, 0)" || restColor == "transparent", "\(path): expected transparent trailing handle, got \(restColor)")
         let width = try await Self.width(page, "status")
         let heading = try await page.evaluate(
           """
@@ -127,6 +132,9 @@ struct TableResizeTests {
           """, as: Width.self
         ).width
         #expect(abs(width - heading) < 4, "\(path): Process is \(width) wide, its heading \(heading)")
+        try await Self.drag(page, "status", by: 80)
+        let expanded = try await Self.width(page, "status")
+        #expect(expanded > width + 60, "\(path): last column dragged 80 wider, \(width) became \(expanded)")
       }
     }
   }
