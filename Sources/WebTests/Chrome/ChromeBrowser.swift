@@ -80,7 +80,7 @@ public final class ChromeBrowser: BrowserDriver, @unchecked Sendable {
       "--disable-default-apps",
       "--disable-extensions",
       "--disable-sync",
-      "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication",
+      "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,kMacAppCodeSignClone",
       // A context's page is never "in the background": timers, animation
       // frames and hydration run as in a front tab.
       "--disable-background-timer-throttling",
