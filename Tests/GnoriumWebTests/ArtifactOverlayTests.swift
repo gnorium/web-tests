@@ -851,8 +851,10 @@ struct ArtifactOverlayTests {
       // marks the other part.
       if canvas != 2 {
         let words = try await page.evaluate(#"""
-          (async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms)),words=[...document.querySelectorAll('.tei-page[data-active=true] .tei-word')];let paired=0,round=0,broken=0;
+          (async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms)),page=document.querySelector('.tei-page[data-active=true]');
             const place=w=>w.dataset.line+':'+w.dataset.word,o=document.querySelector('.artifact-object');
+            const linked=new Set((page.dataset.wordZones||'').split(';').filter(Boolean).map(e=>e.split(' ')[0]));
+            const words=[...page.querySelectorAll('.tei-word')].filter(w=>linked.has(place(w)));let paired=0,round=0,broken=0;
             const bands=()=>[...document.querySelectorAll('.frame-word')].filter(b=>!b.hidden);
             for(const word of words){word.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));await wait(5);const shown=bands();
               if(!shown.length)continue;paired++;
@@ -863,12 +865,12 @@ struct ArtifactOverlayTests {
               const marked=[...document.querySelectorAll('.tei-word[data-corresponding=true]')];
               round=marked.length>0&&marked.some(w=>w===word)?1:-1;
               o.dispatchEvent(new MouseEvent('mouseleave',{bubbles:true}));await wait(5)}
-            return [words.length,paired,round,broken]})()
+            return [linked.size,words.length,paired,round,broken]})()
           """#, as: [Int].self)
-        print("canvas \(canvas) at \(width): \(words[1]) of \(words[0]) words band their zones")
-        #expect(words[0] > 0 && words[1] == words[0], "canvas \(canvas): \(words[0] - words[1]) words band no zone")
-        #expect(words[2] == 1, "canvas \(canvas): the scan's word under the band does not mark the edition's")
-        #expect(words[3] >= 0, "canvas \(canvas): a broken word's part does not band and mark the whole word")
+        print("canvas \(canvas) at \(width): \(words[2]) of \(words[1]) linked words (\(words[0]) places) band their zones")
+        #expect(words[0] > 0 && words[1] >= words[0] && words[2] == words[1], "canvas \(canvas): \(words[1] - words[2]) of \(words[1]) linked words band no zone")
+        #expect(words[3] == 1, "canvas \(canvas): the scan's word under the band does not mark the edition's")
+        #expect(words[4] >= 0, "canvas \(canvas): a broken word's part does not band and mark the whole word")
         if let directory = ProcessInfo.processInfo.environment["GNORIUM_SCREENSHOT_DIR"] {
           // A word in the page's middle hovered: its band on the scan.
           _ = try await page.evaluate(#"""

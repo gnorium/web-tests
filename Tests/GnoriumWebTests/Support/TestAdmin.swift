@@ -275,13 +275,30 @@ struct TestAdmin: Sendable {
     let errors = Pipe()
     process.standardError = errors
     try process.run()
+    let (stdoutData, stderrData) = Self.drainPipes(output: output, errors: errors)
     process.waitUntilExit()
     guard process.terminationStatus == 0 else {
-      let message = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+      let message = String(data: stderrData, encoding: .utf8) ?? ""
       throw WebTestError("psql failed: \(message.trimmingCharacters(in: .whitespacesAndNewlines))")
     }
-    let printed = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    let printed = String(data: stdoutData, encoding: .utf8) ?? ""
     return printed.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// Drains stdout and stderr concurrently before `waitUntilExit()` so large
+  /// outputs (> 64 KB pipe buffer) never deadlock child processes.
+  static func drainPipes(output: Pipe, errors: Pipe) -> (Data, Data) {
+    final class Box: @unchecked Sendable { var data = Data() }
+    let errBox = Box()
+    let group = DispatchGroup()
+    group.enter()
+    DispatchQueue.global(qos: .userInitiated).async {
+      errBox.data = errors.fileHandleForReading.readDataToEndOfFile()
+      group.leave()
+    }
+    let outData = output.fileHandleForReading.readDataToEndOfFile()
+    group.wait()
+    return (outData, errBox.data)
   }
 
   // MARK: - Randomness

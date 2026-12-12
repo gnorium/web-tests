@@ -208,9 +208,9 @@ struct ComboboxTests {
       "[data-item-list='work-voice'] [data-item-section='true']\(live) .text-input-input"
     ).first.fill("Web Tests Author \(suffix)")
     try await form.locator("input[name='source-url']").fill(source)
-    // Every level is shown in a new testament: the impression and the
+    // Every level is shown in a new testament: the division, impression and the
     // issue left empty would be refused, so they are taken out.
-    try await Self.removeLevels(form, ["impression", "issue"])
+    try await Self.removeLevels(form, ["division", "impression", "issue"])
     try await form.locator(".record-actions button[type='submit']").click()
     try await expect(page, timeout: .seconds(15)).toHaveURL("the Mission Control page") {
       $0.path == "/mission-control"
@@ -305,9 +305,9 @@ struct ComboboxTests {
         try await carrier.locator(".dropdown-trigger").click()
         try await carrier.locator(".dropdown-option[data-value='print']").click()
         try await form.locator("#metadata input[name='title']").fill("Web tests voice \(work.suffix)")
-        // No impression, issue or copy to say: their nodes removed, as an
-        // empty one is refused.
-        try await Self.removeLevels(form, ["impression", "issue", "copy"])
+        // No division, impression, issue or copy to say: their nodes removed,
+        // as an empty one is refused.
+        try await Self.removeLevels(form, ["division", "impression", "issue", "copy"])
         try await form.locator(".combobox-view:has(input[name='provider-dropdown']) .text-input-input").fill("Gallica")
         try await form.locator("input[name='source-url']").fill(source)
         try await form.locator(".record-actions button[type='submit']").click()

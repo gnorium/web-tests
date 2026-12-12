@@ -286,12 +286,13 @@ enum WebTestServer {
       process.standardOutput = output
       process.standardError = errors
       try process.run()
+      let (stdoutData, stderrData) = TestAdmin.drainPipes(output: output, errors: errors)
       process.waitUntilExit()
       guard process.terminationStatus == 0 else {
-        let message = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let message = String(data: stderrData, encoding: .utf8) ?? ""
         throw WebTestError("psql failed: \(message.trimmingCharacters(in: .whitespacesAndNewlines))")
       }
-      return String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+      return String(data: stdoutData, encoding: .utf8)?
         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
@@ -440,8 +441,8 @@ enum WebTestServer {
       let output = Pipe()
       process.standardOutput = output
       guard (try? process.run()) != nil else { return false }
-      process.waitUntilExit()
       let command = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+      process.waitUntilExit()
       return command.contains("/.bin/Server") && command.contains(" serve")
     }
 

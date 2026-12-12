@@ -300,10 +300,10 @@ struct ReviseEditorTests {
           // A page of ten lines and more (its header is not in the editor):
           // the third.
           guard index == 2 else { continue }
-          // Its line numbers (user, 2026-10-15): right-aligned, the widest
-          // inset from the pane's edge as far as from the code, never touching;
-          // 4px either side (user, 2026-10-27: 8 left a wide margin before
-          // every line), so "1" stands a digit's width further in.
+          // Its line numbers (user, 2026-10-15, 2026-11-17): right-aligned in
+          // the reader's gutter (`ArtifactView.readerGutter`), centered with
+          // 8px either side (matching `.code-line::before` and the diff's
+          // `± Diff` column), so "1" stands a digit's width further in.
           let insets = try await page.evaluate(
             """
             (() => { const code = document.querySelector(".artifact-markup .tei-page[data-active='true'] .tei-page-edit .code-code");
@@ -315,7 +315,7 @@ struct ReviseEditorTests {
                 return [Math.round(b.left - view.left), Math.round(text - b.right)]; };
               return JSON.stringify({ one: of('1'), ten: of('10') }); })()
             """, as: String.self)
-          #expect(insets == #"{"one":[14,4],"ten":[4,4]}"#, "the gutter's insets: \(insets)")
+          #expect(insets == #"{"one":[18,8],"ten":[8,8]}"#, "the gutter's insets: \(insets)")
         }
         for _ in 0..<9 { try await page.locator(".artifact-page-nav button[aria-label='Previous page']").first.click() }
         let first = try await Self.expectColoredPage(page, 0)
@@ -686,7 +686,7 @@ struct ReviseEditorTests {
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
         try await page.openHydrated("\(palinode.path)/revise")
         let prompts = page.locator(".prompt-revision-fields-view .prompt-revision-fields-process[data-process='\(slot)']")
-        try await prompts.locator("#prompt-revision-process-\(slot) .accordion-summary").first.click()
+        try await expect(prompts.locator("#prompt-revision-process-\(slot)")).toHaveAttribute("data-expanded", "true")
         try await prompts.locator("#prompt-revision-system-accordion-\(slot) .accordion-summary").first.click()
         let system = prompts.locator("#prompt-revision-system-accordion-\(slot) .prompt-text-view")
         try await system.locator(".prompt-text-markdown-toggle button").click()

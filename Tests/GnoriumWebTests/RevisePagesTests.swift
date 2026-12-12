@@ -419,7 +419,7 @@ struct RevisePagesTests {
         let auto = page.locator("#prompt-revision-autocompaction-\(slot)")
         try await expect(auto).toHaveAttribute("data-expanded", "false")
         try await expect(page.locator("textarea[name='prompt-system-\(slot)']")).toHaveCount(0)
-        try await page.locator("#prompt-revision-process-\(parent) .accordion-summary").first.click()
+        try await expect(page.locator("#prompt-revision-process-\(parent)")).toHaveAttribute("data-expanded", "true")
         try await auto.locator(".accordion-summary").first.click()
         try await expect(auto).toHaveAttribute("data-open-finished", "true")
         _ = try await page.evaluate(
@@ -553,7 +553,7 @@ struct RevisePagesTests {
         // 2026-10-20).
         try await page.openHydrated("\(palinode.path)/revise")
         let prompts = page.locator(".prompt-revision-fields-view .prompt-revision-fields-process[data-process='\(slot)']")
-        try await prompts.locator("#prompt-revision-process-\(slot) .accordion-summary").first.click()
+        try await expect(prompts.locator("#prompt-revision-process-\(slot)")).toHaveAttribute("data-expanded", "true")
         try await prompts.locator("#prompt-revision-system-accordion-\(slot) .accordion-summary").first.click()
         try await expect(prompts.locator("#prompt-revision-system-accordion-\(slot)"))
           .toHaveAttribute("data-open-finished", "true")
@@ -726,18 +726,19 @@ struct RevisePagesTests {
         // linked, and its verdicts.
         try await page.openHydrated(madrigalPath)
         let event = page.locator("#revision-\(id)")
-        // Its value and its one usage field, each its own item by its
-        // form's label, each step of it a link to its place on the page
-        // (user, 2026-10-16): two items, four links.
+        // Its value and its one usage field (under Metadata, user 2026-11-19),
+        // each step of it a link to its place on the page (user, 2026-10-16):
+        // two items, five links.
         let changed = event.locator(".thread-event-changed")
-        try await expect(changed).toHaveText("Modified Sentiment 1.1 Value and Sentiment 1.1 Register.")
-        try await expect(changed.locator("a")).toHaveCount(4)
+        try await expect(changed).toHaveText("Modified Sentiment 1.1 Value and Sentiment 1.1 Metadata Register.")
+        try await expect(changed.locator("a")).toHaveCount(5)
         // Each on the revision's own page, at its field there (user, 2026-10-09).
-        for (field, label) in [("value", "Value"), ("register", "Register")] {
+        for (field, labels) in [("value", ["Sentiment 1.1", "Value"]), ("register", ["Sentiment 1.1", "Metadata", "Register"])] {
           let links = changed.locator("a[href='\(revisionPath)?source=code#sentiment-1-\(field)']")
-          try await expect(links).toHaveCount(2)
-          try await expect(links.nth(0)).toHaveText("Sentiment 1.1")
-          try await expect(links.nth(1)).toHaveText(label)
+          try await expect(links).toHaveCount(labels.count)
+          for (i, label) in labels.enumerated() {
+            try await expect(links.nth(i)).toHaveText(label)
+          }
         }
         try await Self.expectChangedLinksLand(page, revision: id, on: revisionPath)
         try await page.openHydrated(madrigalPath)
