@@ -692,77 +692,32 @@ struct ArtifactOverlayTests {
           const leave=async()=>{object.dispatchEvent(new MouseEvent('mouseleave'));r.querySelector('.artifact-markup').dispatchEvent(new MouseEvent('mouseleave'));await wait(50)};
           const viaScan=async(w,across)=>{w.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));await wait(100);const b=bands()[0];await leave();
             object.dispatchEvent(new MouseEvent('mousemove',{clientX:b.x+across*b.width,clientY:b.y+b.height/2,bubbles:true}));await wait(100)};
-          // The edition's band as its word's face says it: the glyphs' width less the letter-spacing trailing the last
-          // letter; down, the face's ink envelope ("ÉÅfhgjpqy|" at 200px, measured in the word's font) scaled by the
-          // span's own font size and set on its baseline—whatever letters the word holds—in the span's own pixels
-          // (the zoom taken out). [matches, baseline, band top and bottom in the window's, band height in the span's].
-          const measure=w=>{const range=document.createRange();range.setStart(w,0);range.setEnd(w,w.childNodes.length);
-            const rects=[...range.getClientRects()].filter(q=>q.width>0),own=w.getBoundingClientRect(),scale=own.width/w.offsetWidth,style=getComputedStyle(w);
-            const text=[Math.min(...rects.map(q=>q.left)),Math.max(...rects.map(q=>q.right)),Math.min(...rects.map(q=>q.top)),Math.max(...rects.map(q=>q.bottom))];
-            const ctx=document.createElement('canvas').getContext('2d');ctx.font=style.fontStyle+' '+style.fontWeight+' 200px '+style.fontFamily;ctx.fontVariantCaps=style.fontVariantCaps;
-            const m=ctx.measureText('ÉÅfhgjpqy|'),unit=parseFloat(style.fontSize)*scale/200,baseline=rects[0].top+m.fontBoundingBoxAscent*unit;
-            const inkTop=baseline-m.actualBoundingBoxAscent*unit,inkBottom=baseline+m.actualBoundingBoxDescent*unit;
-            const spacing=parseFloat(style.letterSpacing)||0;
-            const px=name=>parseFloat(w.style.getPropertyValue('--artifact-band-'+name));
-            const matches=w.dataset.band==='true'&&Math.abs(px('width')*scale-(text[1]-text[0]-spacing*scale))<1&&Math.abs(px('height')*scale-(inkBottom-inkTop))<1
-              &&Math.abs(px('x')*scale-(text[0]-own.left))<1&&Math.abs(px('y')*scale-(inkTop-own.top))<1&&getComputedStyle(w).backgroundImage.includes('gradient');
-            return {matches,spacing,scale,baseline,height:px('height'),
-              bottom:own.top+(px('y')+px('height'))*scale,top:own.top+px('y')*scale,box:text[3]-text[2]}};
-          // The scan between O and F (x 320 of 300–370) marks the word.
+          // The scan between O and F (x 320 of 300–370) marks the word with blue ink (no background band).
+          const probe=document.createElement('div');document.body.appendChild(probe);
+          probe.style.backgroundColor='var(--color-blue)';const solid=getComputedStyle(probe).backgroundColor;probe.remove();
           await leave();
-          let gap=false,hug=false,caps=false,zoomed=false,of2=null;
+          let gap=false,inkBlue=false;
           if(of.length===1){const b=of[0];object.dispatchEvent(new MouseEvent('mousemove',{clientX:b.x+(320-300)/70*b.width,clientY:b.y+b.height/2,bubbles:true}));await wait(100);
             gap=words[0].dataset.corresponding==='true'&&bands().length===1;
-            const m=measure(words[0]);hug=m.spacing>0&&m.matches;
-            of2=m;
-            // Zoomed with it marked, the band follows.
-            const pane=r.querySelector('.artifact-markup'),pb=pane.getBoundingClientRect(),layer=r.querySelector('[data-layer=rendering]'),before=Number(layer.dataset.zoom),scaled=m.scale;
-            for(let i=0;i<8;i++){pane.dispatchEvent(new WheelEvent('wheel',{deltaY:-40,clientX:pb.x+pb.width/2,clientY:pb.y+pb.height/2,bubbles:true,cancelable:true}));await wait(30)}
-            await wait(400);const now=measure(words[0]);
-            zoomed=Number(layer.dataset.zoom)>before&&words[0].dataset.corresponding==='true'&&Math.abs(now.scale-scaled)>0.01&&now.matches}
-          await leave();
-          // The same line, the same band: "OF" (capitals alone) and "gypsy" (descenders) share one top and one bottom, within a pixel;
-          // the descender word's band is no taller than its neighbor's and still reaches below its baseline.
-          await viaScan(words[0],0.5);
-          const o=measure(words[0]);
-          await leave();
-          await viaScan(words[2],0.5);
-          const g=measure(words[2]);
-          of2=o;
-          caps=!!of2&&g.matches&&Math.abs(g.top-of2.top)<1&&Math.abs(g.bottom-of2.bottom)<1;
-          const descends=words[2].dataset.corresponding==='true'&&g.matches&&!!of2&&g.height<=of2.height+1&&g.bottom>g.baseline+1;
-          // A smaller span's band is proportionally smaller: the same word at half the size.
-          await leave();
-          words[2].style.fontSize=(parseFloat(getComputedStyle(words[2]).fontSize)/2)+'px';await wait(100);
-          await viaScan(words[2],0.5);
-          const h=measure(words[2]);
-          const smaller=h.matches&&Math.abs(h.height/g.height-0.5)<0.05;
-          words[2].style.fontSize='';
+            const ws=getComputedStyle(words[0]);
+            inkBlue=ws.color===solid&&ws.backgroundImage==='none'&&ws.backgroundColor==='rgba(0, 0, 0, 0)'}
           await leave();
           words[1].dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));await wait(100);
           const broken=bands().length===2&&words[3].dataset.corresponding==='true';
-          // The pair: the marked word and the scan's band wear one blue at one opacity (user, 2026-10-29: yellow is Find's alone).
-          const probe=document.createElement('div');document.body.appendChild(probe);
-          probe.style.backgroundColor='color-mix(in srgb, var(--color-blue) calc(var(--opacity-low) * 100%), transparent)';
-          const mixed=getComputedStyle(probe).backgroundColor;
-          probe.style.backgroundColor='var(--color-blue)';const solid=getComputedStyle(probe).backgroundColor;probe.remove();
+          // The pair: the scan wears the translucent blue band while the Parse side wears blue ink.
           const scanBand=[...document.querySelectorAll('.frame-word')].find(b=>!b.hidden),scanStyle=getComputedStyle(scanBand);
           const lowOpacity=getComputedStyle(document.documentElement).getPropertyValue('--opacity-low').trim();
           const marked=page.querySelector('.tei-word[data-corresponding="true"]');
           const blue=!!scanBand&&scanStyle.backgroundColor===solid&&Math.abs(parseFloat(scanStyle.opacity)-parseFloat(lowOpacity))<0.001
-            &&!!marked&&marked.dataset.band==='true'&&getComputedStyle(marked).backgroundImage.split(mixed).length===3;
-          return [one,gap,hug,caps,zoomed,descends,smaller,broken,blue].map(Number)})()
+            &&!!marked&&getComputedStyle(marked).color===solid&&getComputedStyle(marked).backgroundImage==='none';
+          return [one,gap,inkBlue,broken,blue].map(Number)})()
         """#, as: [Int].self)
       let named = [
         "the letter-spaced word: one band, the union of its zones",
         "the scan between its letters marks the word",
-        "the edition's band hugs the letter-spaced word: its glyphs' width less the trailing letter-spacing, its face's ink envelope down",
-        "words of one size on a line share one band top and bottom: an all-capitals word's and a lowercase one's",
-        "zoomed with the word marked, the band follows",
-        "a word with descenders: its band is no taller than its neighbor's and reaches below the baseline",
-        "a smaller span's band is proportionally smaller",
+        "the marked Parse word wears blue ink with no background band",
         "the word broken over lines: a band a line, its other part marked",
-        "the marked word and the scan's band wear one blue at one opacity",
+        "the scan wears the translucent blue band and the marked Parse word wears blue ink",
       ]
       for (check, name) in zip(checks, named) { #expect(check == 1, "\(name) (width \(width))") }
       try await page.expectNoErrors()
