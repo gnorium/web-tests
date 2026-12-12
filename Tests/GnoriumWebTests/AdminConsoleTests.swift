@@ -13,7 +13,7 @@ import WebTestsTesting
 /// is removed afterwards.
 ///
 /// `GNORIUM_SCREENSHOT_DIR` keeps a screenshot of every page.
-@Suite("Admin console")
+@Suite("Admin console", .serialized)
 struct AdminConsoleTests {
   @Test(arguments: gnorium.engines, Layout.allCases)
   func everyPageIsStyled(engine: BrowserEngine, layout: Layout) async throws {
@@ -191,13 +191,20 @@ struct AdminConsoleTests {
         try await page.locator("#row-\(throwaway)").check()
         try await expect(page.locator(".selection-count")).toHaveText("1 selected")
 
+        // Unchecking the last selected row must clear selection to 0 (never fall back to callbackId).
+        try await page.locator("#row-\(throwaway)").uncheck()
+        try await expect(page.locator(".selection-count")).toHaveText("0 selected")
+        try await expect(page.locator(".action-delete")).toBeDisabled()
+        try await page.locator("#row-\(throwaway)").check()
+        try await expect(page.locator(".selection-count")).toHaveText("1 selected")
+
         // Cancel deletes nothing.
         let dialog = page.locator(".table-browser-delete-dialog")
         try await page.locator(".action-delete").click()
-        try await expect(dialog).toHaveAttribute("data-open", "true")
+        try await expect(dialog).toBeVisible()
         try await expect(dialog.locator(".dialog-header-title")).toHaveText("Delete 1 row?")
         try await dialog.locator(".dialog-default-button button").click()
-        try await expect(dialog).toHaveAttribute("data-open", "false")
+        try await expect(dialog).not.toBeVisible()
         #expect(try admin.sessionCount() == before)
 
         try await page.locator(".action-delete").click()
