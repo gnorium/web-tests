@@ -106,29 +106,49 @@ public final class ChromeBrowser: BrowserDriver, @unchecked Sendable {
       throw BrowserUnavailable(engine: .chrome, reason: "Chrome would not start: \(error.localizedDescription)")
     }
 
+    func cleanupLaunch(_ connection: CDPConnection? = nil) {
+      connection?.close()
+      if process.isRunning {
+        process.terminate()
+        let end = Date().addingTimeInterval(2)
+        while process.isRunning && Date() < end { usleep(20_000) }
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+      }
+      try? fileManager.removeItem(at: profile)
+    }
+
     // Chrome writes the port it chose, and the browser endpoint's path, to
     // DevToolsActivePort in the profile once it listens.
     let portFile = profile.appendingPathComponent("DevToolsActivePort")
     let deadline = Deadline(.seconds(30))
     var endpoint: URL?
-    while endpoint == nil {
-      if let text = try? String(contentsOf: portFile, encoding: .utf8) {
-        let lines = text.split(separator: "\n").map(String.init)
-        if lines.count >= 2, let port = Int(lines[0]) {
-          endpoint = URL(string: "ws://127.0.0.1:\(port)\(lines[1])")
+    do {
+      while endpoint == nil {
+        if let text = try? String(contentsOf: portFile, encoding: .utf8) {
+          let lines = text.split(separator: "\n").map(String.init)
+          if lines.count >= 2, let port = Int(lines[0]) {
+            endpoint = URL(string: "ws://127.0.0.1:\(port)\(lines[1])")
+          }
         }
+        if endpoint != nil { break }
+        if !process.isRunning || deadline.hasPassed {
+          throw BrowserUnavailable(engine: .chrome, reason: "Chrome started but never opened its DevTools port.")
+        }
+        try await Task.sleep(for: .milliseconds(50))
       }
-      if endpoint != nil { break }
-      if !process.isRunning || deadline.hasPassed {
-        process.terminate()
-        try? fileManager.removeItem(at: profile)
-        throw BrowserUnavailable(engine: .chrome, reason: "Chrome started but never opened its DevTools port.")
-      }
-      try await Task.sleep(for: .milliseconds(50))
+    } catch {
+      cleanupLaunch()
+      throw error
     }
 
     let connection = CDPConnection(url: endpoint!)
-    let version = try await connection.send("Browser.getVersion")
+    let version: JSONValue
+    do {
+      version = try await connection.send("Browser.getVersion")
+    } catch {
+      cleanupLaunch(connection)
+      throw error
+    }
     return ChromeBrowser(
       connection: connection, process: process, profileDirectory: profile,
       userAgent: version["userAgent"].string ?? "")
@@ -214,14 +234,24 @@ final class ChromeContext: ContextDriver, @unchecked Sendable {
     guard let targetID = target["targetId"].string else {
       throw WebTestError("Chrome opened a tab without a target id.")
     }
-    let attached = try await connection.send("Target.attachToTarget", ["targetId": .string(targetID), "flatten": true])
-    guard let sessionID = attached["sessionId"].string else {
-      throw WebTestError("Chrome attached to a tab without a session id.")
+    do {
+      let attached = try await connection.send("Target.attachToTarget", ["targetId": .string(targetID), "flatten": true])
+      guard let sessionID = attached["sessionId"].string else {
+        throw WebTestError("Chrome attached to a tab without a session id.")
+      }
+      let page = ChromePage(browser: browser, targetID: targetID, sessionID: sessionID)
+      do {
+        try await page.initialize()
+      } catch {
+        await page.close()
+        throw error
+      }
+      pages.withLock { $0.append(page) }
+      return page
+    } catch {
+      _ = try? await connection.send("Target.closeTarget", ["targetId": .string(targetID)], timeout: .seconds(5))
+      throw error
     }
-    let page = ChromePage(browser: browser, targetID: targetID, sessionID: sessionID)
-    try await page.initialize()
-    pages.withLock { $0.append(page) }
-    return page
   }
 
   func addCookies(_ cookies: [Cookie]) async throws {

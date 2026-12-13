@@ -79,7 +79,11 @@ struct TestAdmin: Sendable {
       baseURL.appendingPathComponent("auth/register"),
       ["full-name": "Web Tests", "email": email, "username": username, "password": password, "terms-and-policy": "true"],
       cookie: Cookie(name: "registration_proof", value: proof, url: baseURL))
-    guard registered.statusCode == 201 else {
+    guard registered.statusCode == 201,
+      let token = HTTPCookie.cookies(
+        withResponseHeaderFields: registered.allHeaderFields as? [String: String] ?? [:], for: baseURL
+      ).first(where: { $0.name == "auth_token" })?.value
+    else {
       throw WebTestError("Registering the test admin failed with HTTP \(registered.statusCode).")
     }
 
@@ -87,16 +91,6 @@ struct TestAdmin: Sendable {
       try runSQL("UPDATE users SET role = 'admin' WHERE username = '\(username)' AND email = '\(email)';")
     }
 
-    let (signedIn, _) = try await post(
-      baseURL.appendingPathComponent("auth/sign-in"), ["email-or-username": username, "password": password])
-    guard signedIn.statusCode == 200,
-      let token = HTTPCookie.cookies(
-        withResponseHeaderFields: signedIn.allHeaderFields as? [String: String] ?? [:], for: baseURL
-      ).first(where: { $0.name == "auth_token" })?.value
-    else {
-      try runSQL(deleteStatement(username))
-      throw WebTestError("Signing the test admin in failed with HTTP \(signedIn.statusCode).")
-    }
     return TestAdmin(
       username: username, cookie: Cookie(name: "auth_token", value: token, url: baseURL), password: password,
       baseURL: baseURL)

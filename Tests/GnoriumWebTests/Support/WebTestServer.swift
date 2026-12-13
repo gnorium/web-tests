@@ -42,10 +42,14 @@ enum WebTestServer {
   struct Target: Sendable {
     let baseURL: URL
     let databaseURL: String
+    let publicDirectory: URL
   }
 
   static var baseURL: URL { target.baseURL }
   static var databaseURL: String { target.databaseURL }
+  /// The run's isolated `Public/` directory served by the run's server (never
+  /// live `gnorium-web/Public` when the harness starts its own server).
+  static var publicDirectory: URL { target.publicDirectory }
 
   /// Resolved once, on first use: every test of the run shares it.
   static let target: Target = resolve()
@@ -61,7 +65,9 @@ enum WebTestServer {
     case (let base?, let database?):
       guard let url = URL(string: base) else { refuse("GNORIUM_BASE_URL is not a URL: \(base)") }
       refuseDev(baseURL: url, databaseURL: database)
-      return Target(baseURL: url, databaseURL: database)
+      return Target(
+        baseURL: url, databaseURL: database,
+        publicDirectory: Harness.webDirectory.appendingPathComponent("Public"))
     case (_?, nil):
       refuse(
         "GNORIUM_BASE_URL is set without GNORIUM_DATABASE_URL: the tests seed and read the database their server "
@@ -132,6 +138,7 @@ enum WebTestServer {
       refuseDevName(name)
       let runDirectory = stateDirectory.appendingPathComponent(name)
       try? FileManager.default.createDirectory(at: runDirectory, withIntermediateDirectories: true)
+      let publicDir = prepareIsolatedPublicDirectory(in: runDirectory)
       let log = runDirectory.appendingPathComponent("server.log")
       let binary = webDirectory.appendingPathComponent(".bin/Server")
       guard FileManager.default.isExecutableFile(atPath: binary.path) else {
@@ -173,7 +180,7 @@ enum WebTestServer {
       let process = Process()
       process.executableURL = binary
       process.arguments = ["serve", "--env", "development", "--hostname", "127.0.0.1", "--port", "\(port)"]
-      process.currentDirectoryURL = webDirectory
+      process.currentDirectoryURL = runDirectory
       process.environment = environment
       FileManager.default.createFile(atPath: log.path, contents: nil)
       if let handle = try? FileHandle(forWritingTo: log) {
@@ -195,7 +202,34 @@ enum WebTestServer {
       }
       lock.withLock { served = true }
       FileHandle.standardError.write(Data("web-tests: serving \(name) at \(base) (log \(log.path))\n".utf8))
-      return Target(baseURL: URL(string: base)!, databaseURL: ownerURL(name))
+      return Target(baseURL: URL(string: base)!, databaseURL: ownerURL(name), publicDirectory: publicDir)
+    }
+
+    /// Creates an isolated `runDirectory/Public` containing hard links to
+    /// `gnorium-web/Public`'s top-level files and symlinks to its read-only
+    /// asset subdirectories, so temporary test HTML fixtures never write into
+    /// live `gnorium-web/Public`.
+    private static func prepareIsolatedPublicDirectory(in runDirectory: URL) -> URL {
+      let fm = FileManager.default
+      let source = webDirectory.appendingPathComponent("Public")
+      let target = runDirectory.appendingPathComponent("Public")
+      try? fm.createDirectory(at: target, withIntermediateDirectories: true)
+      let items = (try? fm.contentsOfDirectory(
+        at: source, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+      for item in items {
+        let dest = target.appendingPathComponent(item.lastPathComponent)
+        let isDir = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        if isDir {
+          try? fm.createSymbolicLink(at: dest, withDestinationURL: item)
+        } else {
+          do {
+            try fm.linkItem(at: item, to: dest)
+          } catch {
+            try? fm.copyItem(at: item, to: dest)
+          }
+        }
+      }
+      return target
     }
 
     private static func refuseDevName(_ name: String) {
@@ -228,7 +262,9 @@ enum WebTestServer {
       environment["QUOTES_SERVICE_URL"] = "http://127.0.0.1:9"
       environment["RAZORPAY_SPONSORSHIP_ENABLED"] = "false"
       environment["MANIFEST_FETCH_ALLOW_LOOPBACK"] = "true"
+      environment["GNORIUM_DISABLE_LOOPBACK_RATE_LIMIT"] = "true"
       environment["AVATARS_DIRECTORY"] = runDirectory.appendingPathComponent("avatars").path
+      environment["SENT_IMAGES_DIRECTORY"] = runDirectory.appendingPathComponent("sent-images").path
       return environment
     }
 
@@ -309,6 +345,7 @@ enum WebTestServer {
       let configuration = URLSessionConfiguration.ephemeral
       configuration.timeoutIntervalForRequest = 5
       let session = URLSession(configuration: configuration)
+      defer { session.finishTasksAndInvalidate() }
       while Date() < deadline {
         guard process.isRunning else { return false }
         let done = DispatchSemaphore(value: 0)
@@ -332,21 +369,25 @@ enum WebTestServer {
     }
 
     static func freePort() -> UInt16 {
-      let fd = socket(AF_INET, SOCK_STREAM, 0)
-      defer { close(fd) }
-      var address = sockaddr_in()
-      address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-      address.sin_family = sa_family_t(AF_INET)
-      address.sin_port = 0
-      address.sin_addr.s_addr = inet_addr("127.0.0.1")
-      var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-      withUnsafeMutablePointer(to: &address) { pointer in
-        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddress in
-          _ = bind(fd, socketAddress, length)
-          _ = getsockname(fd, socketAddress, &length)
+      for _ in 0..<5 {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { continue }
+        defer { close(fd) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = 0
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let ok = withUnsafeMutablePointer(to: &address) { pointer in
+          pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddress in
+            bind(fd, socketAddress, length) == 0 && getsockname(fd, socketAddress, &length) == 0
+          }
         }
+        let port = UInt16(bigEndian: address.sin_port)
+        if ok && port != 0 { return port }
       }
-      return UInt16(bigEndian: address.sin_port)
+      refuse("could not bind an ephemeral loopback port for the run's server.")
     }
 
     // MARK: - Ending
@@ -414,17 +455,29 @@ enum WebTestServer {
         let names = try? psql(
           adminURL, "SELECT datname FROM pg_database WHERE datname LIKE 'gnorium\\_webtests\\_%' ORDER BY 1;")
       else { return }
+      var live: Set<String> = []
       for name in names.split(whereSeparator: \.isNewline).map(String.init) {
         let parts = name.split(separator: "_")
-        guard parts.count >= 4, let owner = Int32(parts[2]) else { continue }
-        if kill(owner, 0) == 0 || errno == EPERM { continue }  // its test process still runs
+        guard parts.count >= 4, let owner = Int32(parts[2]) else {
+          live.insert(name)
+          continue
+        }
+        if kill(owner, 0) == 0 || errno == EPERM {
+          live.insert(name)
+          continue  // its test process still runs
+        }
         let pidFile = stateDirectory.appendingPathComponent(name).appendingPathComponent("server.pid")
-        if let text = try? String(contentsOf: pidFile, encoding: .utf8), let pid = Int32(text), isGnoriumServer(pid) {
+        if let text = try? String(contentsOf: pidFile, encoding: .utf8),
+          let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+          isGnoriumServer(pid)
+        {
           kill(pid, SIGTERM)
+          let deadline = Date().addingTimeInterval(5)
+          while Date() < deadline, kill(pid, 0) == 0 { Thread.sleep(forTimeInterval: 0.1) }
+          if kill(pid, 0) == 0, isGnoriumServer(pid) { kill(pid, SIGKILL) }
         }
         drop(name)
       }
-      let live = Set(names.split(whereSeparator: \.isNewline).map(String.init))
       let dayAgo = Date().addingTimeInterval(-86_400)
       for folder in (try? FileManager.default.contentsOfDirectory(
         at: stateDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []

@@ -76,7 +76,7 @@ struct ContextBarTests {
     let antiphonID = UUID().uuidString
     let nocturneID = UUID().uuidString
     let name = "context-bar-\(UUID().uuidString).html"
-    let file = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/gnorium-web/Public").appendingPathComponent(name)
+    let file = WebTestServer.publicDirectory.appendingPathComponent(name)
     func cleanUp() {
       try? FileManager.default.removeItem(at: file)
       _ = try? TestAdmin.query(

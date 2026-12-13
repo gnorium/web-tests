@@ -109,7 +109,7 @@ struct DashboardLayoutTests {
       let worker = ProcessInfo.processInfo.environment["GNORIUM_WORKER_VISUAL_FIXTURE_PATH"] else {
       try Test.cancel("Export styled DashboardLayoutFixtureTests fixtures first.")
     }
-    let directory = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/gnorium-web/Public")
+    let directory = WebTestServer.publicDirectory
     let name = "dashboard-layout-\(UUID().uuidString).html", workerName = "worker-layout-\(UUID().uuidString).html"
     let file = directory.appendingPathComponent(name), workerFile = directory.appendingPathComponent(workerName)
     try Data(contentsOf: URL(fileURLWithPath: dashboard)).write(to: file)
@@ -190,7 +190,7 @@ struct DashboardLayoutTests {
     guard let path = ProcessInfo.processInfo.environment["GNORIUM_NEW_RECORD_FIXTURE_PATH"] else {
       try Test.cancel("Export new record comparison fixture first.")
     }
-    let directory = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/gnorium-web/Public")
+    let directory = WebTestServer.publicDirectory
     let name = "new-record-layout-\(UUID().uuidString).html", ordinaryName = "ordinary-record-layout-\(UUID().uuidString).html"
     let file = directory.appendingPathComponent(name), ordinary = directory.appendingPathComponent(ordinaryName)
     // These isolated layout fixtures have no persisted source UUID or prompt figurant endpoint.

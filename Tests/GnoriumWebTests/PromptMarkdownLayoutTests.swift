@@ -15,7 +15,7 @@ struct PromptMarkdownLayoutTests {
     let html = try Data(contentsOf: URL(fileURLWithPath: path))
     // Serve on the app's origin so the real WASM client can load without CORS.
     let name = "prompt-layout-\(UUID().uuidString).html"
-    let publicFile = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/gnorium-web/Public").appendingPathComponent(name)
+    let publicFile = WebTestServer.publicDirectory.appendingPathComponent(name)
     try html.write(to: publicFile)
     defer { try? FileManager.default.removeItem(at: publicFile) }
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in

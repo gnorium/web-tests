@@ -29,6 +29,7 @@ final class CDPConnection: @unchecked Sendable {
     var nextID = 1
     var pending: [Int: CheckedContinuation<JSONValue, any Error>] = [:]
     var methods: [Int: String] = [:]
+    var timeouts: [Int: Task<Void, Never>] = [:]
     var listeners: [String: [UUID: Listener]] = [:]
     var closed: (any Error)?
   }
@@ -65,22 +66,27 @@ final class CDPConnection: @unchecked Sendable {
 
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
-        let closed: (any Error)? = state.withLock { state in
+        let immediateError: (any Error)? = state.withLock { state in
+          if Task.isCancelled { return CancellationError() }
           if let error = state.closed { return error }
           state.pending[id] = continuation
           state.methods[id] = method
+          state.timeouts[id] = Task { [weak self] in
+            do {
+              try await Task.sleep(for: timeout)
+            } catch {
+              return
+            }
+            self?.complete(id, with: .failure(WebTestError("Chrome did not answer \(method) within \(timeout.secondsText).")))
+          }
           return nil
         }
-        if let closed {
-          continuation.resume(throwing: closed)
+        if let immediateError {
+          continuation.resume(throwing: immediateError)
           return
         }
         task.send(.string(text)) { [weak self] error in
           if let error { self?.complete(id, with: .failure(error)) }
-        }
-        Task { [weak self] in
-          try? await Task.sleep(for: timeout)
-          self?.complete(id, with: .failure(WebTestError("Chrome did not answer \(method) within \(timeout.secondsText).")))
         }
       }
     } onCancel: {
@@ -156,24 +162,25 @@ final class CDPConnection: @unchecked Sendable {
   }
 
   private func complete(_ id: Int, with result: Result<JSONValue, any Error>) {
-    guard
-      let continuation = state.withLock({ state -> CheckedContinuation<JSONValue, any Error>? in
-        state.methods.removeValue(forKey: id)
-        return state.pending.removeValue(forKey: id)
-      })
-    else { return }
-    continuation.resume(with: result)
+    let (continuation, timeoutTask) = state.withLock { state -> (CheckedContinuation<JSONValue, any Error>?, Task<Void, Never>?) in
+      state.methods.removeValue(forKey: id)
+      return (state.pending.removeValue(forKey: id), state.timeouts.removeValue(forKey: id))
+    }
+    timeoutTask?.cancel()
+    continuation?.resume(with: result)
   }
 
   private func fail(_ error: any Error) {
-    let pending = state.withLock { state -> [CheckedContinuation<JSONValue, any Error>] in
+    let (pending, timeouts) = state.withLock { state -> ([CheckedContinuation<JSONValue, any Error>], [Task<Void, Never>]) in
       if state.closed == nil { state.closed = error }
       defer {
         state.pending.removeAll()
         state.methods.removeAll()
+        state.timeouts.removeAll()
       }
-      return Array(state.pending.values)
+      return (Array(state.pending.values), Array(state.timeouts.values))
     }
+    for task in timeouts { task.cancel() }
     for continuation in pending { continuation.resume(throwing: error) }
   }
 }

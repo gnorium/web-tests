@@ -46,7 +46,14 @@ final class FixtureServer: @unchecked Sendable {
     }
   }
 
+  deinit { listener.cancel() }
+
   func stop() { listener.cancel() }
+
+  /// Replaces the full served file table safely on the listener queue.
+  private func setFiles(_ next: [String: File]) {
+    queue.sync { files = next }
+  }
 
   /// Serve `file` at `path` too, from the next request on.
   func serve(_ file: File, at path: String) {
@@ -81,7 +88,7 @@ final class FixtureServer: @unchecked Sendable {
   static func imagedManifest(at path: String) async throws -> FixtureServer {
     let server = try await FixtureServer(files: [:])
     let service = server.baseURL + path + "/page-1"
-    server.files = [
+    server.setFiles([
       path: .init(
         contentType: "application/ld+json",
         body: Data(
@@ -97,7 +104,7 @@ final class FixtureServer: @unchecked Sendable {
         body: Data(
           #"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1400"><rect width="1000" height="1400" fill="white"/><text x="80" y="100">Web tests</text></svg>"#
             .utf8)),
-    ]
+    ])
     return server
   }
 
@@ -114,7 +121,7 @@ final class FixtureServer: @unchecked Sendable {
       files["/page-\(n)/info.json"] = .init(contentType: "application/json", body: Data(#"{"@context":"http://iiif.io/api/image/3/context.json","id":"\#(base)/page-\#(n)","type":"ImageService3","protocol":"http://iiif.io/api/image","profile":"level0","width":800,"height":1100}"#.utf8))
       files["/page-\(n)/*"] = .init(contentType: "image/svg+xml", body: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1100"><rect width="800" height="1100" fill="white"/><text x="80" y="100">Evidence fixture \#(n)</text></svg>"#.utf8))
     }
-    server.files = files
+    server.setFiles(files)
     return server
   }
 
@@ -157,7 +164,7 @@ final class FixtureServer: @unchecked Sendable {
     files["/manifest.json"] = .init(
       contentType: "application/json",
       body: Data(#"{"id":"\#(base)/manifest.json","type":"Manifest","label":{"en":["Skeat"]},"items":[\#(items.joined(separator: ","))]}"#.utf8))
-    server.files = files
+    server.setFiles(files)
     let renditions = try String(contentsOf: skeat.appendingPathComponent("header.xml"), encoding: .utf8)
     let document =
       #"<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><encodingDesc><tagsDecl>"# + renditions

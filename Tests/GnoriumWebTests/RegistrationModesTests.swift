@@ -11,7 +11,7 @@ struct RegistrationModesTests {
     guard let fixture = ProcessInfo.processInfo.environment["GNORIUM_REGISTER_FIXTURE_PATH"] else {
       try Test.cancel("Export both registration modes first.")
     }
-    let publicDirectory = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/gnorium-web/Public")
+    let publicDirectory = WebTestServer.publicDirectory
     for complete in [false, true] {
       let file = publicDirectory.appendingPathComponent("register-fixture-\(UUID()).html")
       try Data(contentsOf: URL(fileURLWithPath: fixture + (complete ? ".complete.html" : ""))).write(to: file)

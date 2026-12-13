@@ -13,7 +13,7 @@ struct SponsorLayoutTests {
       try Test.cancel("Export the actual SponsorGnoriumView fixture first.")
     }
     let name = "sponsor-layout-\(UUID().uuidString).html"
-    let file = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/gnorium-web/Public").appendingPathComponent(name)
+    let file = WebTestServer.publicDirectory.appendingPathComponent(name)
     try Data(contentsOf: URL(fileURLWithPath: path)).write(to: file)
     defer { try? FileManager.default.removeItem(at: file) }
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in

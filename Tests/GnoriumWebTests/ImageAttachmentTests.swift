@@ -13,7 +13,7 @@ struct ImageAttachmentTests {
       try Test.cancel("Export the actual ComputoriumSessionView image fixture first.")
     }
     let name = "image-layout-\(UUID().uuidString).html"
-    let file = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/gnorium-web/Public").appendingPathComponent(name)
+    let file = WebTestServer.publicDirectory.appendingPathComponent(name)
     try Data(contentsOf: URL(fileURLWithPath: path)).write(to: file)
     defer { try? FileManager.default.removeItem(at: file) }
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
@@ -47,11 +47,12 @@ struct ImageAttachmentTests {
     // The region as the trace records it sent: a IIIF request this server
     // answers at any path under the page's service.
     let fixture = try await FixtureServer.threePageManifest()
+    defer { fixture.stop() }
     let sent = fixture.baseURL + "/page-1/pct:0,0,100,100/max/0/default.jpg"
     let nocturneID = UUID().uuidString
     let antiphonID = UUID().uuidString
     let name = "image-live-\(UUID().uuidString).html"
-    let file = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/gnorium-web/Public").appendingPathComponent(name)
+    let file = WebTestServer.publicDirectory.appendingPathComponent(name)
     do {
       let user = try admin.column("id")
       let preparing: [[String: String]] = [["type": "thinking", "content": "Preparing the image fixture."]]

@@ -52,13 +52,22 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
 
     let client = WebDriverClient(baseURL: URL(string: "http://127.0.0.1:\(port)")!)
     let deadline = Deadline(.seconds(10))
-    while true {
-      if let status = try? await client.command("GET", "status", timeout: 2), status["ready"].bool == true { break }
-      if !process.isRunning || deadline.hasPassed {
-        process.terminate()
-        throw BrowserUnavailable(engine: .safari, reason: "safaridriver did not start. \(setupHelp)")
+    do {
+      while true {
+        if let status = try? await client.command("GET", "status", timeout: 2), status["ready"].bool == true { break }
+        if !process.isRunning || deadline.hasPassed {
+          throw BrowserUnavailable(engine: .safari, reason: "safaridriver did not start. \(setupHelp)")
+        }
+        try await Task.sleep(for: .milliseconds(100))
       }
-      try await Task.sleep(for: .milliseconds(100))
+    } catch {
+      if process.isRunning {
+        process.terminate()
+        let end = Date().addingTimeInterval(2)
+        while process.isRunning && Date() < end { usleep(20_000) }
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+      }
+      throw error
     }
     return SafariBrowser(client: client, process: process)
   }
@@ -79,7 +88,12 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
         throw WebTestError("safaridriver created a session without an id.")
       }
       let context = SafariContext(browser: self, sessionID: sessionID)
-      try await context.configure()
+      do {
+        try await context.configure()
+      } catch {
+        _ = try? await client.command("DELETE", "session/\(sessionID)", timeout: 10)
+        throw error
+      }
       return context
     } catch let error as WebDriverError where error.error == "session not created" {
       await gate.release()
@@ -103,6 +117,7 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
       process.terminate()
       let deadline = Date().addingTimeInterval(3)
       while process.isRunning && Date() < deadline { usleep(20_000) }
+      if process.isRunning { kill(process.processIdentifier, SIGKILL) }
     }
   }
 

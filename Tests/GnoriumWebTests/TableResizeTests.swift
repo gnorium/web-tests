@@ -166,7 +166,7 @@ struct TableResizeTests {
         </script>
         """
       let name = "dashboard-live-resize-\(UUID().uuidString).html"
-      let file = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/gnorium-web/Public").appendingPathComponent(name)
+      let file = WebTestServer.publicDirectory.appendingPathComponent(name)
       try original.replacingOccurrences(of: "<head>", with: "<head>" + observer).write(to: file, atomically: true, encoding: .utf8)
       defer { try? FileManager.default.removeItem(at: file) }
       try await page.openHydrated("/\(name)")
@@ -213,7 +213,7 @@ struct TableResizeTests {
       try Test.cancel("Export the actual shared worker admin view first.")
     }
     let name = "workers-layout-\(UUID().uuidString).html"
-    let file = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/gnorium-web/Public").appendingPathComponent(name)
+    let file = WebTestServer.publicDirectory.appendingPathComponent(name)
     try Data(contentsOf: URL(fileURLWithPath: path)).write(to: file)
     defer { try? FileManager.default.removeItem(at: file) }
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in

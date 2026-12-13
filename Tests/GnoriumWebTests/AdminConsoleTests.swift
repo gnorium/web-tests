@@ -132,7 +132,7 @@ struct AdminConsoleTests {
 
         // New codes, shown once; the old ones are gone.
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
-        try await page.locator("#manage-mfa-regenerate-code").fill(try Self.code(secret: secret))
+        try await page.locator("#manage-mfa-regenerate-code").fill(try await Self.code(secret: secret, offset: 0))
         try await page.getByRole(.button, name: "Regenerate Recovery Codes").click()
         try await expect(page.locator(".recovery-codes-view")).toBeVisible()
         try await Self.check(page, sheet: "recovery-codes-view", layout: layout, name: "mfa-regenerated")
@@ -152,7 +152,7 @@ struct AdminConsoleTests {
         try await expect(page.locator("#manage-mfa-code-validation-message")).toContainText("didn't match")
         #expect(try admin.column("totp_enabled") == "true")
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
-        try await page.locator("#manage-mfa-code").fill(try Self.code(secret: secret))
+        try await page.locator("#manage-mfa-code").fill(try await Self.code(secret: secret, offset: 1))
         try await page.getByRole(.button, name: "Turn Off MFA").click()
         try await expect(page).toHaveURL("/admin-console/authentication/setup?notice=disabled")
         try await expect(page.locator(".page-alerts .alert-view")).toContainText("is off")
@@ -233,7 +233,7 @@ struct AdminConsoleTests {
     try await expect(form.getByLabel("Code")).toHaveAttribute("autocomplete", "one-time-code")
     try await expect(page.locator(".setup-mfa-qr-code img")).toBeVisible()
     let secret = try await page.locator(".setup-mfa-secret code").textContent()
-    try await form.getByLabel("Code").fill(try Self.code(secret: secret))
+    try await form.getByLabel("Code").fill(try await Self.code(secret: secret, offset: -1))
     try await form.getByRole(.button, name: "Enable MFA").click()
 
     // The recovery codes, once: to copy, or to download as a text file.
@@ -296,8 +296,17 @@ struct AdminConsoleTests {
     #expect(linked.contains { $0.contains("/style-sheets/\(sheet).") }, "\(name): \(sheet).css is not linked: \(linked)")
   }
 
-  /// The current RFC 6238 code (SHA-1, 30 seconds, 6 digits) for a base32 secret.
-  static func code(secret: String) throws -> String {
+  /// An RFC 6238 code (SHA-1, 30 seconds, 6 digits) for a base32 secret at
+  /// `currentCounter + offset`. When `offset == -1` near the end of a 30s
+  /// tick, waits briefly for the next tick so the `-1` code stays within the
+  /// server's `window: 1` acceptance range.
+  static func code(secret: String, offset: Int64 = 0) async throws -> String {
+    if offset < 0 {
+      let rem = Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 30)
+      if rem > 26.0 {
+        try await Task.sleep(for: .milliseconds(Int((30.2 - rem) * 1000)))
+      }
+    }
     let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
     var bits = 0
     var value = 0
@@ -311,7 +320,8 @@ struct AdminConsoleTests {
         bits -= 8
       }
     }
-    var counter = UInt64(Date().timeIntervalSince1970 / 30).bigEndian
+    let step = Int64(floor(Date().timeIntervalSince1970 / 30)) + offset
+    var counter = UInt64(max(0, step)).bigEndian
     let message = Data(bytes: &counter, count: 8)
     let mac = Array(HMAC<Insecure.SHA1>.authenticationCode(for: message, using: SymmetricKey(data: key)))
     let offset = Int(mac[mac.count - 1] & 0x0F)

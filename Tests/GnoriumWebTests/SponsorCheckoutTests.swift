@@ -14,7 +14,7 @@ struct SponsorCheckoutTests {
     }
     let name = "sponsor-checkout-\(UUID().uuidString).html"
     let receiptName = "sponsor-receipt-\(UUID().uuidString).html"
-    let directory = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/gnorium-web/Public")
+    let directory = WebTestServer.publicDirectory
     let file = directory.appendingPathComponent(name), receiptFile = directory.appendingPathComponent(receiptName)
     try Data(contentsOf: URL(fileURLWithPath: fixture)).write(to: file)
     try Data(contentsOf: URL(fileURLWithPath: receiptFixture)).write(to: receiptFile)

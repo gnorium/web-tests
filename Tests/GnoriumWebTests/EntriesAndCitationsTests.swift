@@ -272,7 +272,7 @@ struct EntriesAndCitationsTests {
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch = try ScratchTestament(owner: admin, tei: Self.tei)
     let name = "early-reader-\(UUID().uuidString).html"
-    let file = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/gnorium-web/Public").appendingPathComponent(name)
+    let file = WebTestServer.publicDirectory.appendingPathComponent(name)
     defer { try? FileManager.default.removeItem(at: file) }
     func cleanUp() async throws {
       scratch.remove()
