@@ -91,7 +91,7 @@ struct TooltipViewportTests {
       // scroll does.
       struct Middles: Decodable { let fromX, fromY, toX, toY: Double }
       let middles = try await page.evaluate("""
-        (() => { const m = e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }
+        (() => { const m = e => { const r = e.getClientRects()[0] || e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] }
           const [fromX, fromY] = m(document.querySelector('.vignette-identifier'))
           const [toX, toY] = m(document.querySelector(".tooltip-view[data-portal='true'][data-visible='true'] .tooltip-content a"))
           return { fromX, fromY, toX, toY } })()

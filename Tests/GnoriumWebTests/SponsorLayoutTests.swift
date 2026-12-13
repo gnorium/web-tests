@@ -24,7 +24,7 @@ struct SponsorLayoutTests {
       try await expect(page.locator(".sponsor-content")).toContainText("$12.50")
       let readable = try await page.evaluate("""
         (() => {
-          const main = document.querySelector('main.sponsor-content');
+          const main = document.querySelector('.sponsor-content');
           const summary = main.querySelector('.sponsor-summary');
           const links = [...document.querySelectorAll('footer a')];
           const last = links[links.length - 1];
@@ -41,7 +41,7 @@ struct SponsorLayoutTests {
       if !readable {
         let diagnostic = try await page.evaluate("""
           (() => {
-            const main = document.querySelector('main.sponsor-content');
+            const main = document.querySelector('.sponsor-content');
             const summary = main.querySelector('.sponsor-summary');
             const last = [...document.querySelectorAll('footer a')].at(-1);
             const rect = main.getBoundingClientRect();

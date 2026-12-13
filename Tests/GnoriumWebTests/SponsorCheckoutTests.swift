@@ -21,8 +21,8 @@ struct SponsorCheckoutTests {
     defer { try? FileManager.default.removeItem(at: file); try? FileManager.default.removeItem(at: receiptFile) }
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated("/\(name)")
-      try await expect(page.locator("main.sponsor-content")).toContainText("Test checkout: no money will be charged")
-      try await expect(page.locator("main.sponsor-content")).toContainText("120 payments")
+      try await expect(page.locator(".sponsor-content")).toContainText("Test checkout: no money will be charged")
+      try await expect(page.locator(".sponsor-content")).toContainText("120 payments")
       _ = try await page.evaluate("""
         (() => {
           window.__sponsorCalls = [];
@@ -64,7 +64,7 @@ struct SponsorCheckoutTests {
       #expect(try await page.evaluate("""
         (()=>{const label=document.querySelector('label[for=sponsor-profile]');
           return getComputedStyle(label).fontSize==='16px' && getComputedStyle(document.querySelector('#sponsor-amount')).fontSize==='16px'
-            && [...document.querySelectorAll('main.sponsor-content > p')].every(p=>getComputedStyle(p).fontSize==='16px');})()
+            && [...document.querySelectorAll('.sponsor-content > p')].every(p=>getComputedStyle(p).fontSize==='16px');})()
         """, as: Bool.self), "Body, amount and explication checkbox use consistent 16px text")
       try await expect(page.locator("#sponsor-profile")).toBeChecked(false)
       try await page.locator("#sponsor-amount").fill("500")
