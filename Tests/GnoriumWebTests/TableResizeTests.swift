@@ -24,7 +24,12 @@ struct TableResizeTests {
 
   /// Drags `column`'s handle `by` pixels along the line, in steps.
   static func drag(_ page: Page, _ column: String, by distance: Double) async throws {
-    let handle = page.locator("main .table-table th[data-table-column-id='\(column)'] .table-resizer")
+    let selector = "main .table-table th[data-table-column-id='\(column)'] .table-resizer"
+    _ = try await page.evaluate(
+      "(() => { document.querySelector(\"\(selector)\")?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); return true; })()",
+      as: Bool.self
+    )
+    let handle = page.locator(selector)
     guard let box = try await handle.boundingBox() else {
       Issue.record("\(column): its resize handle is not shown")
       return
@@ -78,7 +83,7 @@ struct TableResizeTests {
   @Test(arguments: gnorium.engines)
   func aColumnIsDraggedWiderAndFitsOnADoubleClick(engine: BrowserEngine) async throws {
     try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine)) { page in
-      for (path, column) in [("/lexico-records", "language"), ("/biblio-records", "type"), ("/mission-control/lifetimes/bibliographic", nil)] {
+      for (path, column) in [("/lexico-records", "language"), ("/biblio-records", "type"), ("/mission-control/overtures/bibliographic", nil)] {
         try await page.openHydrated(path)
         try await page.expectNoErrors()
         let id: String
