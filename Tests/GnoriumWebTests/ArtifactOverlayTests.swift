@@ -958,6 +958,93 @@ struct ArtifactOverlayTests {
     }
   }
 
+  /// Turning pages while Overlay is on (e.g. zoomed on page 1 -> Overlay ON ->
+  /// page 2 -> Overlay OFF), or toggling Overlay back ON mid-exit and then OFF,
+  /// must leave the active page cleanly fitted and centered in the left pane
+  /// with no leftover overlay `transform`, `data-overlay-registered="true"`, or
+  /// inherited scroll/zoom from the previous page.
+  @Test
+  func overlayOffAfterPageTurnAndMidExitReentryRestoresCleanLayout() async throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let assets = root.appendingPathComponent("gnorium-web/Public")
+    let css = try ["layout-view.css", "tei-view.css", "artifact-view.css", "frame-view.css"].map {
+      try String(contentsOf: assets.appendingPathComponent("style-sheets/" + $0), encoding: .utf8)
+    }.joined(separator: "\n")
+    let lines = (1...30).map { #"<span class="tei-line">Line \#($0) of the witness page.</span>"# }.joined()
+    let page1 = #"<div class="tei-page" data-service-id="/p1" data-active="true" data-has-markup="true" data-text-block="300,240 700,248 694,700 294,692"><div class="tei-page-text" data-layer="rendering" data-type-area="true" style="--tei-type-area-measure: 30; --tei-type-area-height: 40; --tei-type-area-margin: 5; --tei-page-width: 0; --tei-page-height: 0"><div class="tei-text-block">"# + lines + "</div></div></div>"
+    let page2 = #"<div class="tei-page" data-service-id="/p2" data-active="false" data-has-markup="true" data-text-block="339,173 664,180 653,782 327,775"><div class="tei-page-text" data-layer="rendering" data-type-area="true" style="--tei-type-area-measure: 26.45; --tei-type-area-height: 47.83; --tei-type-area-head: 7.28; --tei-type-area-foot: 11.09; --tei-type-area-left: 12.73; --tei-type-area-right: 9.08; --tei-page-width: 0; --tei-page-height: 0"><div class="tei-text-block">"# + lines + "</div></div></div>"
+    let html = "<!doctype html><html><head><meta charset=\"utf-8\"><style>" + css + #"""
+      body{margin:0}.artifact-view{width:100%;height:600px}.artifact-viewer-container{height:560px;flex:none}.tei-line{display:block;font-family:serif!important;white-space:nowrap}</style><link rel="icon" href="data:,"></head><body><div class="artifact-view" data-canvas-shown="true" data-manifest-url="/manifest"><div class="artifact-viewer-container"><div class="artifact-markup-viewport"><div class="artifact-markup"><div class="tei-view">
+      """# + page1 + page2 + #"""
+      </div></div></div><div class="artifact-object"><div class="frame-view" data-service-id="/p1"><div class="frame-viewport"><div class="frame-spinner"></div></div></div></div></div><footer><div class="artifact-overlay-toggle"><button>Overlay</button></div><div class="artifact-detach-toggle"><button class="button-view"><span class="button-icon">Detach</span></button></div></footer></div><script src="/loader.js"></script></body></html>
+      """#
+    let manifest = #"{"canvases":[{"id":"/p1","w":4800,"h":6400,"imgs":["/scan.svg"]},{"id":"/p2","w":6922,"h":6632,"imgs":["/scan2.svg"]}]}"#
+    var files: [String: FixtureServer.File] = [
+      "/": .init(contentType: "text/html", body: Data(html.utf8)),
+      "/loader.js": .init(contentType: "text/javascript", body: try Data(contentsOf: assets.appendingPathComponent("loader.js"))),
+      "/client.wasm": .init(contentType: "application/wasm", body: try Data(contentsOf: assets.appendingPathComponent("client.wasm"))),
+      "/manifest": .init(contentType: "application/json", body: Data(manifest.utf8)),
+      "/scan.svg": .init(contentType: "image/svg+xml", body: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="4800" height="6400"/>"#.utf8)),
+      "/scan2.svg": .init(contentType: "image/svg+xml", body: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="6922" height="6632"/>"#.utf8)),
+      "/fonts/noto-sans.woff2": .init(contentType: "font/woff2", body: try Data(contentsOf: assets.appendingPathComponent("fonts/noto-sans.woff2"))),
+    ]
+    let sheets = assets.appendingPathComponent("style-sheets")
+    for name in try FileManager.default.contentsOfDirectory(atPath: sheets.path)
+    where name.hasSuffix(".css") || name.hasSuffix(".json") {
+      files["/style-sheets/\(name)"] = .init(
+        contentType: name.hasSuffix(".css") ? "text/css" : "application/json",
+        body: try Data(contentsOf: sheets.appendingPathComponent(name)))
+    }
+    let server = try await FixtureServer(files: files)
+    defer { server.stop() }
+    let config = BrowserTestConfiguration(baseURL: URL(string: server.baseURL)!, engines: [.chrome], defaultTimeout: .seconds(30))
+    try await withPage(.chrome, config, viewport: .init(width: 1440, height: 600)) { page in
+      try await page.goto("/")
+      try await expect(page.locator("html")).toHaveAttribute("data-wasm-status", "started")
+      try await page.evaluate("new Promise(resolve=>setTimeout(resolve,700))")
+      let result = try await page.evaluate(#"""
+        (async()=>{
+          const wait=ms=>new Promise(r=>setTimeout(r,ms)),r=document.querySelector('.artifact-view');
+          const pane=r.querySelector('.artifact-markup');
+          const toggle=on=>r.querySelector('.artifact-overlay-toggle').dispatchEvent(new CustomEvent('toggle-button-update',{detail:on?'true':'false'}));
+          const pb=pane.getBoundingClientRect();
+          // 1. Zoom IN on page 1, turn Overlay ON, navigate to page 2 while Overlay is ON, then turn Overlay OFF.
+          for(let i=0;i<8;i++){pane.dispatchEvent(new WheelEvent('wheel',{deltaY:-40,clientX:pb.x+pb.width/2,clientY:pb.y+pb.height/2,bubbles:true,cancelable:true}));await wait(25)}
+          await wait(150);
+          toggle(true);await wait(700);
+          r.dispatchEvent(new CustomEvent('artifact-show-canvas',{detail:'1'}));await wait(300);
+          toggle(false);await wait(900);
+          const p2=r.querySelector('.tei-page[data-active=true]');
+          const sb2=p2.querySelector('[data-page-scale=true]');
+          const l2=p2.querySelector('[data-layer=rendering]');
+          const p2Box=pane.getBoundingClientRect(),l2Box=l2.getBoundingClientRect();
+          const pageTurnClean=p2.dataset.serviceId==='/p2'
+            &&r.dataset.overlayActive==='false'
+            &&r.dataset.overlayRegistered==='false'
+            &&!sb2.style.transform
+            &&pane.scrollLeft===0&&pane.scrollTop===0
+            &&l2Box.left>=p2Box.left-1&&l2Box.right<=p2Box.right+1
+            &&l2Box.width<=p2Box.width+1&&l2Box.height<=p2Box.height+1;
+          // 2. Rapid OFF -> ON mid-exit -> OFF on page 2 keeps page 2 cleanly centered with no leftover transform.
+          const fitBox=l2.getBoundingClientRect();
+          toggle(true);await wait(700);
+          toggle(false);await wait(100);
+          toggle(true);await wait(700);
+          toggle(false);await wait(900);
+          const afterBox=l2.getBoundingClientRect();
+          const reentryClean=r.dataset.overlayActive==='false'
+            &&r.dataset.overlayRegistered==='false'
+            &&!sb2.style.transform
+            &&Math.abs(afterBox.left-fitBox.left)<=2&&Math.abs(afterBox.width-fitBox.width)<=2;
+          return [pageTurnClean,reentryClean];
+        })()
+        """#, as: [Bool].self)
+      #expect(result[0], "Overlay OFF after turning to page 2 while Overlay was ON must land cleanly at page 2's fit")
+      #expect(result[1], "Rapid Overlay OFF -> ON mid-exit -> OFF must preserve pre-overlay layout with no stuck transform")
+      try await page.expectNoErrors()
+    }
+  }
+
   /// How far the scan's laid structure may land from the edition's ink: the
   /// measurement's precision, two pixels (gnorium-python
   /// `type_scale.PIXELS`).

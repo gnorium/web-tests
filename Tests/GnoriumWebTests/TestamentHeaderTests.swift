@@ -282,6 +282,41 @@ struct TestamentHeaderTests {
         try await expect(view).toHaveAttribute("data-header", "false")
         state = try await Self.state(page)
         #expect(!state.shown && state.boxShown && state.raw == "false", "header off: \(state)")
+
+        // Find switches layers live when toggling XML or Header while the bar
+        // stays open (toggle-button-update bubbles to TestamentFindHydration).
+        try await view.locator(".testament-find-button button").click()
+        try await view.locator(".testament-find-input input").fill("first")
+        try await expect(view.locator(".testament-find-count"), timeout: .seconds(10)).toHaveText("1 of 1")
+        try await Self.setXML(page, true)
+        try await expect(view.locator(".testament-find-count"), timeout: .seconds(10)).toHaveText("1 of 1")
+        let inMarkup = try await page.evaluate(
+          """
+          (() => {
+            const h = CSS.highlights?.get('find-current')
+            const first = h ? [...h][0] : null
+            const raw = document.querySelector(".artifact-view .tei-page[data-active='true'] [data-layer='markup'] .code-code")
+            return !!first && !!raw && raw.contains(first.startContainer)
+          })()
+          """, as: Bool.self)
+        #expect(inMarkup, "toggling XML on while Find is open must re-highlight inside [data-layer='markup']")
+        // Header on while Find is open searches the document header pane.
+        try await toggle.click()
+        try await expect(view).toHaveAttribute("data-header", "true")
+        try await view.locator(".testament-find-input input").fill("Web tests header")
+        try await expect(view.locator(".testament-find-count"), timeout: .seconds(10)).toHaveText("1 of 1")
+        let inHeader = try await page.evaluate(
+          """
+          (() => {
+            const h = CSS.highlights?.get('find-current')
+            const first = h ? [...h][0] : null
+            const hdr = document.querySelector(".artifact-view .artifact-document-header .code-code")
+            return !!first && !!hdr && hdr.contains(first.startContainer)
+          })()
+          """, as: Bool.self)
+        #expect(inHeader, "Header XML mode must search inside .artifact-document-header")
+        try await toggle.click()
+        try await view.locator(".testament-find-button button").click()
         try await page.expectNoErrors()
 
         // Revise: the editor never holds the header and is numbered from 1;
@@ -305,6 +340,11 @@ struct TestamentHeaderTests {
         try await expect(reviseView).toHaveAttribute("data-header", "false")
         state = try await Self.state(page)
         #expect(!state.shown && state.boxShown, "revise, XML on again: \(state)")
+        // Editable XML (CodeEditorView) must not double-count matches in its hidden textarea.
+        try await reviseView.locator(".testament-find-button button").click()
+        try await reviseView.locator(".testament-find-input input").fill("first")
+        try await expect(reviseView.locator(".testament-find-count"), timeout: .seconds(10)).toHaveText("1 of 1")
+        try await reviseView.locator(".testament-find-button button").click()
       }
 
       // A document that declares no header: no switch.

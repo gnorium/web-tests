@@ -205,14 +205,19 @@ enum WebTestServer {
       return Target(baseURL: URL(string: base)!, databaseURL: ownerURL(name), publicDirectory: publicDir)
     }
 
-    /// Creates an isolated `runDirectory/Public` containing hard links to
-    /// `gnorium-web/Public`'s top-level files and symlinks to its read-only
-    /// asset subdirectories, so temporary test HTML fixtures never write into
-    /// live `gnorium-web/Public`.
+    /// Creates an isolated `runDirectory/Public` containing real directories and
+    /// hard links to `gnorium-web/Public`'s files (no symlinks escaping the
+    /// public root, matching production and `VersionedAssetURLRegistry`), so
+    /// temporary test HTML fixtures never write into live `gnorium-web/Public`.
     private static func prepareIsolatedPublicDirectory(in runDirectory: URL) -> URL {
-      let fm = FileManager.default
       let source = webDirectory.appendingPathComponent("Public")
       let target = runDirectory.appendingPathComponent("Public")
+      linkTree(from: source, to: target)
+      return target
+    }
+
+    private static func linkTree(from source: URL, to target: URL) {
+      let fm = FileManager.default
       try? fm.createDirectory(at: target, withIntermediateDirectories: true)
       let items = (try? fm.contentsOfDirectory(
         at: source, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
@@ -220,7 +225,7 @@ enum WebTestServer {
         let dest = target.appendingPathComponent(item.lastPathComponent)
         let isDir = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         if isDir {
-          try? fm.createSymbolicLink(at: dest, withDestinationURL: item)
+          linkTree(from: item, to: dest)
         } else {
           do {
             try fm.linkItem(at: item, to: dest)
@@ -229,7 +234,6 @@ enum WebTestServer {
           }
         }
       }
-      return target
     }
 
     private static func refuseDevName(_ name: String) {
