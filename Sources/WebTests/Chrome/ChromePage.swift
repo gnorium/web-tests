@@ -111,11 +111,11 @@ final class ChromePage: PageDriver, @unchecked Sendable {
           url: url, status: status, documentURL: documentURL))
 
     case "Network.loadingFailed":
+      guard let id = params["requestId"].string else { return }
+      let request = state.withLock { $0.requests.removeValue(forKey: id) }
       // A request the page itself dropped (a navigation away, an aborted
       // fetch) is not a failure of the server's.
       if params["canceled"].bool == true { return }
-      guard let id = params["requestId"].string else { return }
-      let request = state.withLock { $0.requests[id] }
       let error = params["errorText"].string ?? "failed"
       let reason = params["blockedReason"].string.map { " (blocked: \($0))" } ?? ""
       append(
@@ -155,8 +155,8 @@ final class ChromePage: PageDriver, @unchecked Sendable {
     }
     // A same-document navigation (a #fragment) has no loader and no load.
     guard let loaderID = result["loaderId"].string else { return NavigationResult(status: nil) }
-    try await waitFor(waitUntil, loaderID: loaderID, timeout: timeout, what: "navigating to \(url.absoluteString)")
-    return NavigationResult(status: state.withLock { $0.documentStatus[loaderID] })
+    let finalLoaderID = try await waitFor(waitUntil, loaderID: loaderID, timeout: timeout, what: "navigating to \(url.absoluteString)")
+    return NavigationResult(status: state.withLock { $0.documentStatus[finalLoaderID] ?? $0.documentStatus[loaderID] })
   }
 
   func reload(waitUntil: LoadState, timeout: Duration) async throws -> NavigationResult {
@@ -169,16 +169,17 @@ final class ChromePage: PageDriver, @unchecked Sendable {
       try await Task.sleep(for: .milliseconds(20))
       loaderID = state.withLock { $0.currentLoaderID }
     }
-    try await waitFor(waitUntil, loaderID: loaderID, timeout: deadline.remaining, what: "reloading")
-    return NavigationResult(status: state.withLock { $0.documentStatus[loaderID] })
+    let finalLoaderID = try await waitFor(waitUntil, loaderID: loaderID, timeout: deadline.remaining, what: "reloading")
+    return NavigationResult(status: state.withLock { $0.documentStatus[finalLoaderID] ?? $0.documentStatus[loaderID] })
   }
 
   func waitForLoadState(_ loadState: LoadState, timeout: Duration) async throws {
     let loaderID = state.withLock { $0.currentLoaderID }
-    try await waitFor(loadState, loaderID: loaderID, timeout: timeout, what: "waiting for \(loadState.rawValue)")
+    _ = try await waitFor(loadState, loaderID: loaderID, timeout: timeout, what: "waiting for \(loadState.rawValue)")
   }
 
-  private func waitFor(_ loadState: LoadState, loaderID: String, timeout: Duration, what: String) async throws {
+  @discardableResult
+  private func waitFor(_ loadState: LoadState, loaderID: String, timeout: Duration, what: String) async throws -> String {
     let deadline = Deadline(timeout)
     let event = loadState == .load ? "load" : "networkIdle"
     while true {
@@ -187,7 +188,7 @@ final class ChromePage: PageDriver, @unchecked Sendable {
         // it; before its init event the current loader is still the old one.
         (state.lifecycle[loaderID]?.contains(event) ?? false, state.lifecycle[loaderID] != nil && state.currentLoaderID != loaderID)
       }
-      if seen { return }
+      if seen { return loaderID }
       // A redirect or a script-driven navigation replaced the document:
       // wait for the one that is loading now.
       if superseded {

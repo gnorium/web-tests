@@ -71,23 +71,32 @@ public struct LocatorAssertions: Sendable {
     return copy
   }
 
+  private enum CheckOutcome {
+    case matched(Bool, actual: String)
+    case resolutionError(String)
+  }
+
   private func check(
-    _ assertion: String, options: JSONValue = [:], _ predicate: @escaping (JSONValue) -> (pass: Bool, actual: String)
+    _ assertion: String, options: JSONValue = [:], _ predicate: @escaping (JSONValue) -> CheckOutcome
   ) async throws {
     let negated = negated
     try await poll(
       (negated ? "not." : "") + assertion, subject: locator.description, timeout: timeout, location: location,
       read: { try await locator.inspect(options) },
       check: { value in
-        let (pass, actual) = predicate(value)
-        return (pass != negated, actual)
+        switch predicate(value) {
+        case .matched(let pass, let actual): return (pass != negated, actual)
+        case .resolutionError(let actual): return (false, actual)
+        }
       })
   }
 
   /// One element matches, and it is visible.
   public func toBeVisible() async throws {
     try await check("toBeVisible()") { result in
-      (result["count"].int == 1 && result["visible"].bool == true, Locator.stateText(result))
+      let count = result["count"].int ?? 0
+      if count > 1 { return .resolutionError(Locator.stateText(result)) }
+      return .matched(count == 1 && result["visible"].bool == true, actual: Locator.stateText(result))
     }
   }
 
@@ -96,9 +105,12 @@ public struct LocatorAssertions: Sendable {
   /// `toBeInViewport({ ratio })`).
   public func toBeInViewport(ratio: Double = 0) async throws {
     try await check("toBeInViewport(ratio: \(ratio))", options: ["viewport": true]) { result in
+      let count = result["count"].int ?? 0
+      if count > 1 { return .resolutionError(Locator.stateText(result)) }
       let share = result["viewportRatio"].double ?? 0
-      let pass = result["count"].int == 1 && (ratio > 0 ? share >= ratio : share > 0)
-      return (pass, result["count"].int == 1 ? "\(Int((share * 100).rounded()))% in the viewport" : Locator.stateText(result))
+      let pass = count == 1 && (ratio > 0 ? share >= ratio : share > 0)
+      return .matched(
+        pass, actual: count == 1 ? "\(Int((share * 100).rounded()))% in the viewport" : Locator.stateText(result))
     }
   }
 
@@ -106,35 +118,42 @@ public struct LocatorAssertions: Sendable {
   public func toBeHidden() async throws {
     try await check("toBeHidden()") { result in
       let count = result["count"].int ?? 0
-      return (count == 0 || (count == 1 && result["visible"].bool == false), Locator.stateText(result))
+      if count > 1 { return .resolutionError(Locator.stateText(result)) }
+      return .matched(count == 0 || result["visible"].bool == false, actual: Locator.stateText(result))
     }
   }
 
   public func toBeAttached() async throws {
-    try await check("toBeAttached()") { result in ((result["count"].int ?? 0) >= 1, Locator.stateText(result)) }
+    try await check("toBeAttached()") { result in
+      .matched((result["count"].int ?? 0) >= 1, actual: Locator.stateText(result))
+    }
   }
 
   public func toBeEnabled() async throws {
     try await check("toBeEnabled()") { result in
-      (result["count"].int == 1 && result["enabled"].bool == true, Self.describe(result, "enabled"))
+      guard result["count"].int == 1 else { return .resolutionError(Locator.stateText(result)) }
+      return .matched(result["enabled"].bool == true, actual: Self.describe(result, "enabled"))
     }
   }
 
   public func toBeDisabled() async throws {
     try await check("toBeDisabled()") { result in
-      (result["count"].int == 1 && result["enabled"].bool == false, Self.describe(result, "enabled"))
+      guard result["count"].int == 1 else { return .resolutionError(Locator.stateText(result)) }
+      return .matched(result["enabled"].bool == false, actual: Self.describe(result, "enabled"))
     }
   }
 
   public func toBeChecked(_ checked: Bool = true) async throws {
     try await check("toBeChecked(\(checked))") { result in
-      (result["count"].int == 1 && result["checked"].bool == checked, Self.describe(result, "checked"))
+      guard result["count"].int == 1 else { return .resolutionError(Locator.stateText(result)) }
+      return .matched(result["checked"].bool == checked, actual: Self.describe(result, "checked"))
     }
   }
 
   public func toBeFocused() async throws {
     try await check("toBeFocused()") { result in
-      (result["count"].int == 1 && result["focused"].bool == true, Self.describe(result, "focused"))
+      guard result["count"].int == 1 else { return .resolutionError(Locator.stateText(result)) }
+      return .matched(result["focused"].bool == true, actual: Self.describe(result, "focused"))
     }
   }
 
@@ -145,9 +164,9 @@ public struct LocatorAssertions: Sendable {
   public func toHaveText(_ text: String, useInnerText: Bool = false) async throws {
     let expected = Self.normalize(text)
     try await check("toHaveText(\(JSONValue.quoted(text)))") { result in
-      guard result["count"].int == 1 else { return (false, Locator.stateText(result)) }
+      guard result["count"].int == 1 else { return .resolutionError(Locator.stateText(result)) }
       let actual = result[useInnerText ? "innerText" : "text"].string ?? ""
-      return (actual == expected, "its text is \(JSONValue.quoted(actual))")
+      return .matched(actual == expected, actual: "its text is \(JSONValue.quoted(actual))")
     }
   }
 
@@ -155,9 +174,9 @@ public struct LocatorAssertions: Sendable {
   public func toContainText(_ text: String, useInnerText: Bool = false) async throws {
     let expected = Self.normalize(text)
     try await check("toContainText(\(JSONValue.quoted(text)))") { result in
-      guard result["count"].int == 1 else { return (false, Locator.stateText(result)) }
+      guard result["count"].int == 1 else { return .resolutionError(Locator.stateText(result)) }
       let actual = result[useInnerText ? "innerText" : "text"].string ?? ""
-      return (actual.contains(expected), "its text is \(JSONValue.quoted(actual))")
+      return .matched(actual.contains(expected), actual: "its text is \(JSONValue.quoted(actual))")
     }
   }
 
@@ -166,7 +185,7 @@ public struct LocatorAssertions: Sendable {
     let expected = texts.map(Self.normalize)
     try await check("toHaveTexts(\(expected))", options: ["all": true]) { result in
       let actual = (result["texts"].array ?? []).compactMap(\.string)
-      return (actual == expected, "the texts are \(actual)")
+      return .matched(actual == expected, actual: "the texts are \(actual)")
     }
   }
 
@@ -177,10 +196,10 @@ public struct LocatorAssertions: Sendable {
       "toHaveAttribute(\(JSONValue.quoted(name))\(value.map { ", \(JSONValue.quoted($0))" } ?? ""))",
       options: ["attribute": .string(name)]
     ) { result in
-      guard result["count"].int == 1 else { return (false, Locator.stateText(result)) }
+      guard result["count"].int == 1 else { return .resolutionError(Locator.stateText(result)) }
       let actual = result["attribute"]
-      guard let string = actual.string else { return (false, "it has no \(name) attribute") }
-      return (value == nil || string == value, "\(name) is \(JSONValue.quoted(string))")
+      guard let string = actual.string else { return .matched(false, actual: "it has no \(name) attribute") }
+      return .matched(value == nil || string == value, actual: "\(name) is \(JSONValue.quoted(string))")
     }
   }
 
@@ -188,7 +207,7 @@ public struct LocatorAssertions: Sendable {
   public func toHaveCount(_ count: Int) async throws {
     try await check("toHaveCount(\(count))") { result in
       let actual = result["count"].int ?? 0
-      return (actual == count, "\(actual) element\(actual == 1 ? "" : "s") match")
+      return .matched(actual == count, actual: "\(actual) element\(actual == 1 ? "" : "s") match")
     }
   }
 
@@ -196,18 +215,18 @@ public struct LocatorAssertions: Sendable {
   /// `getComputedStyle` gives it: "flex", "rgb(0, 0, 0)", "16px").
   public func toHaveCSS(_ property: String, _ value: String) async throws {
     try await check("toHaveCSS(\(JSONValue.quoted(property)), \(JSONValue.quoted(value)))", options: ["css": .string(property)]) { result in
-      guard result["count"].int == 1 else { return (false, Locator.stateText(result)) }
+      guard result["count"].int == 1 else { return .resolutionError(Locator.stateText(result)) }
       let actual = result["css"].string ?? ""
-      return (actual == value, "\(property) is \(JSONValue.quoted(actual))")
+      return .matched(actual == value, actual: "\(property) is \(JSONValue.quoted(actual))")
     }
   }
 
   /// A form control's value is exactly `value`.
   public func toHaveValue(_ value: String) async throws {
     try await check("toHaveValue(\(JSONValue.quoted(value)))") { result in
-      guard result["count"].int == 1 else { return (false, Locator.stateText(result)) }
+      guard result["count"].int == 1 else { return .resolutionError(Locator.stateText(result)) }
       let actual = result["value"].string ?? ""
-      return (actual == value, "its value is \(JSONValue.quoted(actual))")
+      return .matched(actual == value, actual: "its value is \(JSONValue.quoted(actual))")
     }
   }
 
@@ -215,9 +234,9 @@ public struct LocatorAssertions: Sendable {
   public func toHaveAccessibleName(_ name: String) async throws {
     let expected = Self.normalize(name)
     try await check("toHaveAccessibleName(\(JSONValue.quoted(name)))", options: ["name": true]) { result in
-      guard result["count"].int == 1 else { return (false, Locator.stateText(result)) }
+      guard result["count"].int == 1 else { return .resolutionError(Locator.stateText(result)) }
       let actual = result["name"].string ?? ""
-      return (actual == expected, "its name is \(JSONValue.quoted(actual))")
+      return .matched(actual == expected, actual: "its name is \(JSONValue.quoted(actual))")
     }
   }
 

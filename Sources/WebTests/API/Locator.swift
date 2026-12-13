@@ -282,10 +282,23 @@ public struct Locator: Sendable, CustomStringConvertible {
   }
 
   private func setChecked(_ checked: Bool, timeout: Duration?, location: CodeLocation) async throws {
-    if try await inspect()["checked"].bool == checked { return }
-    let point = try await actionPoint(checked ? "check" : "uncheck", options: ActionOptions(), timeout: timeout, location: location)
-    try await page.mouse.click(x: point.x, y: point.y)
     let deadline = Deadline(timeout ?? page.defaultTimeout)
+    let current = try await waitUntilOK(checked ? "check" : "uncheck", timeout: deadline.remaining, location: location) {
+      let result = try await inspect()
+      switch result["count"].int ?? 0 {
+      case 0: return ["status": "notAttached"]
+      case 1:
+        var object = result.object ?? [:]
+        object["status"] = "ok"
+        return .object(object)
+      default:
+        return ["status": "notUnique", "detail": .string("it matches \(result["count"].int ?? 0) elements: \(result["detail"].string ?? "")")]
+      }
+    }
+    if current["checked"].bool == checked { return }
+    let point = try await actionPoint(
+      checked ? "check" : "uncheck", options: ActionOptions(), timeout: deadline.remaining, location: location)
+    try await page.mouse.click(x: point.x, y: point.y)
     while try await inspect()["checked"].bool != checked {
       if deadline.hasPassed {
         throw WebTestError("\(checked ? "check" : "uncheck") on \(self): clicking did not change its state.", location: location)

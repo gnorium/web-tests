@@ -45,7 +45,7 @@ extension JSONValue {
   }
 
   public var int: Int? {
-    double.map { Int($0) }
+    double.flatMap { Int(exactly: $0) }
   }
 
   public var bool: Bool? {

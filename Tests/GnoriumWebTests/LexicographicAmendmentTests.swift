@@ -593,7 +593,10 @@ struct LexicographicAmendmentTests {
           })()
           """, as: String.self)
         #expect(answer.hasPrefix("422 "), "\(answer.prefix(80))")
-        #expect(answer.contains("is held by open overture \(overture)"), "the refusal names the overture")
+        #expect(
+          answer.contains("is held by open overture ")
+            && answer.contains("href=\"/mission-control/overtures/lexicographic/amendments/\(overture)\">\(overture)</a>"),
+          "the refusal names and links the overture")
 
         // Its link opens the overture.
         #expect(try await steps.choose("remove", "Remove sentiment 1.1."))
