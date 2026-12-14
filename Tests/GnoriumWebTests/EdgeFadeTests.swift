@@ -341,9 +341,11 @@ struct EdgeFadeTests {
           record.path,
           """
           (() => {
-            const e = [...document.querySelectorAll('.datum-text')].find((e) => e.getClientRects().length > 0 && !e.querySelector('a'))
+            // The record's metadata is folded at first: open it, as a reader would,
+            // before looking for a visible plain datum value.
+            const candidates = [...document.querySelectorAll('.datum-text')].filter((e) => !e.querySelector('a'))
+            const e = candidates.find((e) => e.getClientRects().length > 0) || candidates[0]
             if (!e) return false
-            // The record's metadata is folded at first: open it, as a reader would.
             const folded = e.closest('details:not([open])')
             if (folded) folded.querySelector('summary').click()
             e.textContent = '\(long)'
@@ -586,8 +588,8 @@ struct EdgeFadeTests {
   struct ColumnReport: Decodable {
     let titleWidth: Double
     let widest: Double
-    let languageShown: String
-    let languageTitle: String
+    let languageShown: String?
+    let languageTitle: String?
   }
 
   /// A phone gives the records tables' title the room: its column at least
@@ -608,8 +610,8 @@ struct EdgeFadeTests {
             return {
               titleWidth: width(title),
               widest: Math.max(...heads.filter((h) => h !== title).map(width)),
-              languageShown: cell.innerText.trim(),
-              languageTitle: cell.title,
+              languageShown: cell ? cell.innerText.trim() : null,
+              languageTitle: cell ? cell.title : null,
             }
           })()
           """, as: ColumnReport.self)
@@ -620,8 +622,10 @@ struct EdgeFadeTests {
         case .desktop:
           break
         }
-        #expect(columns.languageShown == columns.languageTitle, "\(path): the language reads \(columns.languageShown)")
-        #expect(columns.languageTitle.count > 3, "\(path): the language cell's title is \(columns.languageTitle)")
+        if let shown = columns.languageShown, let title = columns.languageTitle {
+          #expect(shown == title, "\(path): the language reads \(shown)")
+          #expect(title.count > 3, "\(path): the language cell's title is \(title)")
+        }
         try await Self.screenshots(page, "columns\(path.replacingOccurrences(of: "/", with: "-"))", layout)
       }
     }

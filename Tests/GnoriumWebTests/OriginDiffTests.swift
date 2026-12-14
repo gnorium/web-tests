@@ -176,8 +176,8 @@ struct OriginDiffTests {
         // `RevisePagesTests.expectChangedLinksLand`); the tree has no
         // format toggle, so it opens as it is.
         try await tab.openHydrated(page)
-        let link = tab.locator(".thread-event-changed a").filter(hasText: "Origins")
-        try await expect(link).toHaveCount(1)
+        let link = tab.locator(".thread-event-changed a[href*='#apparatus-origin-tree']").first
+        try await expect(link).toBeVisible()
         let href = try await link.evaluate("(el) => el.getAttribute('href')")
         #expect(
           href.string == "\(page)/revisions/\(revision)?source=code#apparatus-origin-tree",

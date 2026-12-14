@@ -99,9 +99,12 @@ struct TableResizeTests {
             """, as: String.self)
         }
         let before = try await Self.width(page, id)
-        try await Self.drag(page, id, by: 120)
+        // Full UUID columns (like overtures `id`, ~346px) need a drag past their
+        // content width so double-click fit demonstrably shrinks back to content.
+        let delta: Double = id == "id" ? 300 : 120
+        try await Self.drag(page, id, by: delta)
         let dragged = try await Self.width(page, id)
-        #expect(dragged > before + 100, "\(path) \(id): dragged 120 wider, \(before) became \(dragged)")
+        #expect(dragged > before + delta - 20, "\(path) \(id): dragged \(delta) wider, \(before) became \(dragged)")
         try await Self.fit(page, id)
         let fitted = try await Self.width(page, id)
         #expect(fitted < dragged - 20, "\(path) \(id): a double-click left it \(fitted) (dragged to \(dragged))")

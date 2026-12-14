@@ -60,27 +60,19 @@ struct SearchMenuTests {
         // The title in the link's color, as LinkView's.
         try await Self.expectColor(title, "--color-link", "the title is not in the link's color")
         // The chevron as quiet as the language it follows (user, 2026-10-08),
-        // centered on its lowercase letters' middle (user, 2026-11-01).
+        // centered on the line it stands in (`BreadcrumbSeparatorView`: 1lh box
+        // from the line's top, user 2026-11-03).
         let chevron = row.locator(".breadcrumb-separator-view")
         try await Self.expectColor(chevron, "--color-subtle", "the chevron is not in the subtle color")
         let centered = try await row.evaluate(
           """
           (row) => {
-            const context = row.querySelector('.breadcrumb-label-context');
+            const sep = row.querySelector('.breadcrumb-separator-view').getBoundingClientRect();
             const icon = row.querySelector('.breadcrumb-separator-view svg').getBoundingClientRect();
-            const probe = document.createElement('span');
-            probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
-            context.appendChild(probe);
-            const baseline = probe.getBoundingClientRect().top;
-            probe.remove();
-            const style = getComputedStyle(context);
-            const ctx = document.createElement('canvas').getContext('2d');
-            ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-            const middle = baseline - ctx.measureText('x').actualBoundingBoxAscent / 2;
-            return Math.abs((icon.top + icon.bottom) / 2 - middle) <= 0.5;
+            return Math.abs((icon.top + icon.bottom) / 2 - (sep.top + sep.bottom) / 2) <= 1.0;
           }
           """)
-        #expect(centered.bool == true, "the chevron is off its language's lowercase middle")
+        #expect(centered.bool == true, "the chevron is off its line's middle")
         // Hovered: a link's hover, no fill, not the active row; the pointer
         // gone, nothing stays.
         try await row.hover()

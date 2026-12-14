@@ -95,6 +95,33 @@ struct TextPaneGesturesTests {
         #expect(!selected.selection.isEmpty, "a drag from the text selected nothing")
         #expect(selected.left == panned.left, "a drag from the text panned it")
 
+        // A plain click on empty whitespace clears the text selection without opening a gloss sheet.
+        try await page.mouse.click(x: box.x + box.width / 2, y: blank)
+        let cleared = try await page.evaluate(Self.state, as: Pane.self)
+        #expect(cleared.selection.isEmpty, "clicking blank space in Parse did not clear text selection")
+        try await expect(page.locator(".gloss-sheet[data-state='open']")).toHaveCount(0)
+
+        // Switching Reflow on and off while Find is active keeps CSS highlights painted.
+        try await page.locator(".testament-find-button button, button.testament-find-button").first.click()
+        let findInput = page.locator(".testament-find-input input").first
+        try await findInput.fill("word2")
+        try await Task.sleep(for: .milliseconds(350))
+        let highlightCount = """
+          (() => ({ all: CSS.highlights.get('find-all')?.size ?? 0, current: CSS.highlights.get('find-current')?.size ?? 0 }))()
+          """
+        struct Highlights: Decodable { let all: Int; let current: Int }
+        let beforeReflow = try await page.evaluate(highlightCount, as: Highlights.self)
+        #expect(beforeReflow.all > 0 && beforeReflow.current == 1, "find highlights missing before reflow: \(beforeReflow)")
+        try await page.locator(".artifact-reflow-toggle button").first.click()
+        try await Task.sleep(for: .milliseconds(350))
+        let duringReflow = try await page.evaluate(highlightCount, as: Highlights.self)
+        #expect(duringReflow.all > 0 && duringReflow.current == 1, "find highlights lost when entering reflow: \(duringReflow)")
+        try await page.locator(".artifact-reflow-toggle button").first.click()
+        try await Task.sleep(for: .milliseconds(350))
+        let afterReflow = try await page.evaluate(highlightCount, as: Highlights.self)
+        #expect(afterReflow.all > 0 && afterReflow.current == 1, "find highlights lost when leaving reflow: \(afterReflow)")
+        try await page.locator(".testament-find-button button, button.testament-find-button").first.click()
+
         // A click on a word still opens its gloss.
         _ = try await page.evaluate("(() => { window.getSelection().removeAllRanges(); return 1 })()")
         let word = pane.locator(".tei-word").filter(hasText: "word2").first
@@ -108,12 +135,13 @@ struct TextPaneGesturesTests {
           (async () => { await new Promise((r) => setTimeout(r, 400));
             const m = document.querySelector('.artifact-markup'), sheet = document.querySelector('.gloss-sheet'),
               s = sheet.querySelector('.sheet-panel').getBoundingClientRect();
-            return { left: m.scrollLeft, covers: sheet.dataset.placement === 'popover' && s.width >= 320
-              && s.height >= 320 && s.left >= 0 && s.right <= innerWidth && s.top >= 0 && s.bottom <= innerHeight } })()
+            return { left: m.scrollLeft, width: s.width, height: s.height,
+              covers: sheet.dataset.placement === 'popover' && s.width >= 320
+                && s.height > 0 && s.height <= 320.5 && s.left >= 0 && s.right <= innerWidth && s.top >= 0 && s.bottom <= innerHeight } })()
           """
-        struct Cover: Decodable { let left: Double; let covers: Bool }
+        struct Cover: Decodable { let left: Double; let width: Double; let height: Double; let covers: Bool }
         let actual = try await page.evaluate(covers, as: Cover.self)
-        #expect(actual.covers, "at its actual size, scrolled \(actual.left): the gloss popover is not beside the word on the screen")
+        #expect(actual.covers, "at its actual size, scrolled \(actual.left) (\(actual.width)x\(actual.height)): the gloss popover is not beside the word on the screen")
         try await page.keyboard.press("Escape")
         _ = try await page.evaluate(
           """
@@ -126,7 +154,7 @@ struct TextPaneGesturesTests {
         let zoomedIn = try await page.evaluate(Self.state, as: Pane.self)
         #expect(Double(zoomedIn.zoom ?? "1") ?? 1 < 1, "the wheel did not zoom the text: \(zoomedIn.zoom ?? "—")")
         let zoomedCover = try await page.evaluate(covers, as: Cover.self)
-        #expect(zoomedCover.left > 0 && zoomedCover.covers, "zoomed, scrolled \(zoomedCover.left): the gloss popover is not beside the word on the screen")
+        #expect(zoomedCover.left > 0 && zoomedCover.covers, "zoomed, scrolled \(zoomedCover.left) (\(zoomedCover.width)x\(zoomedCover.height)): the gloss popover is not beside the word on the screen")
         try await page.expectNoErrors()
       }
       testament?.remove()
