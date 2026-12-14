@@ -146,7 +146,7 @@ struct RevisePagesTests {
 
         // Opening the formatted editor alone files no diff or revision.
         try await page.locator("button[type='submit']").filter(hasText: "Suggest").click()
-        try await expect(page.locator(".alert-view").filter(hasText: "Nothing was changed.")).toBeVisible()
+        try await expect(page.locator(".alert-view").filter(hasText: "Nothing was changed."), timeout: .seconds(15)).toBeVisible()
         let untouched = try TestAdmin.query("SELECT count(*) FROM revisions WHERE revisable_id = '\(commit.madrigalID)'")
         #expect(untouched.trimmingCharacters(in: .whitespacesAndNewlines) == "0")
         try await page.openHydrated("\(commit.madrigalPath)/revise")

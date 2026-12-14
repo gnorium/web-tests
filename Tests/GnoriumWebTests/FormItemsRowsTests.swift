@@ -78,7 +78,7 @@ struct FormItemsRowsTests {
   private func run(engine: BrowserEngine, viewport: Viewport, admin: TestAdmin, form: String) async throws {
     try await withPage(engine, gnorium, viewport: viewport, cookies: [admin.cookie]) { page in
       try await page.openHydrated(form)
-      let work = page.locator(".submit-amendment-work").first
+      let work = page.locator(".submit-bibliographic-amendment-work").first
       let authors = work.locator("[data-item-list='work-voice']")
       let active = authors.locator("[data-item-section='true']:not([data-item-template] *)")
       let firstInput = active.first.locator(".text-input-input")

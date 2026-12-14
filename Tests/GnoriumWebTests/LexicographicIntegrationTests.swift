@@ -65,7 +65,7 @@ struct LexicographicIntegrationTests {
           "new URLSearchParams(new FormData(document.querySelector('.lexicographic-integration-keys-form'))).getAll('row-selection').join(',')"
         ).string
         #expect(posted?.split(separator: ",").contains(Substring("eng|noun|\(lemma)")) == true, "\(String(describing: posted))")
-        try await card.locator(".lexicographic-integration-keys-form #select-all").check()
+        try await card.locator(".lexicographic-integration-keys-form input[name='select-all']").check()
         let all = try await page.evaluate(
           "[...document.querySelectorAll('.lexicographic-integration-keys-form input[name=\"row-selection\"]')].every((i) => i.checked)"
         ).bool

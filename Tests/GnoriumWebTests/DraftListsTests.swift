@@ -275,7 +275,7 @@ struct DraftListsTests {
         try await page.openHydrated("\(work.path)/amendments/new")
         try await Self.dropDraft(page)
         try await page.openHydrated("\(work.path)/amendments/new")
-        let workFields = page.locator(".submit-amendment-work")
+        let workFields = page.locator(".submit-bibliographic-amendment-work")
         let add = workFields.locator("[data-item-list='work-voice'] > [data-item-add-btn='true'] .item-add-btn")
         if !(try await add.isVisible()) {
           try await workFields.locator(".accordion-summary").first.click()

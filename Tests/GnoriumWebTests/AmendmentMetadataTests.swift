@@ -14,7 +14,7 @@ struct AmendmentMetadataTests {
     do {
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
         try await page.openHydrated("\(scratch.path)/amendments/new")
-        let work = page.locator(".submit-amendment-work")
+        let work = page.locator(".submit-bibliographic-amendment-work")
         let title = work.locator("input[name='title']").first
         if !(try await title.isVisible()) {
           try await work.locator(".accordion-summary").first.click()
@@ -54,7 +54,7 @@ struct AmendmentMetadataTests {
 
         // Nothing changed: the server turns it back, on the form drawn again.
         try await page.locator(".action-gate-view button[type='submit']").first.click()
-        let refusal = page.locator(".submit-amendment-refusal")
+        let refusal = page.locator(".submit-bibliographic-amendment-refusal")
         try await expect(refusal, timeout: .seconds(15)).toContainText("Nothing was changed.")
         try await page.openHydrated("\(scratch.path)/amendments/new")
 
@@ -65,7 +65,7 @@ struct AmendmentMetadataTests {
         try await expect(stepper.locator(".outliner-stepper-add .outliner-stepper-button")).toBeEnabled()
 
         // The work edited: its own fields are the subject, every testament frozen.
-        let work = page.locator(".submit-amendment-work")
+        let work = page.locator(".submit-bibliographic-amendment-work")
         let title = work.locator("input[name='title']").first
         if !(try await title.isVisible()) {
           try await work.locator(".accordion-summary").first.click()

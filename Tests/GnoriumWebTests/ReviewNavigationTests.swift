@@ -55,7 +55,7 @@ struct ReviewNavigationTests {
         try await rows.first.click()
         #expect(try await page.evaluate("document.querySelector('.compare-button').disabled", as: Bool.self))
         try await rows.first.click()
-        #expect(try await page.evaluate("document.querySelector('#select-all').indeterminate", as: Bool.self))
+        #expect(try await page.evaluate("document.querySelector('input[name=\"select-all\"]').indeterminate", as: Bool.self))
         try await page.locator(".compare-button").click()
         try await expect(page.locator(".prompt-compare-content")).toBeVisible()
         let url = try await page.url()
@@ -74,8 +74,29 @@ struct ReviewNavigationTests {
   @Test(arguments: [BrowserEngine.chrome])
   func baselineTimesSortByLocalClockAcrossMidnightAndNoon(engine: BrowserEngine) async throws {
     guard gnorium.engines.contains(engine) else { return }
-    // The real Baselines page supplies its server-rendered table. Only
-    // browser copies of its rows change; baseline history is read-only.
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    // Seed a single baseline row in the isolated test DB so the Baselines page
+    // renders its server-rendered table; only browser copies of its row change.
+    let datasetID = UUID().uuidString
+    let baselineID = UUID().uuidString
+    _ = try TestAdmin.query("""
+      INSERT INTO baseline_datasets
+        (id, name, version, title, task, provenance, license, item_count, dataset_json, created_at)
+      VALUES
+        ('\(datasetID)', 'web-tests-time-sort-\(datasetID.lowercased())', '1', 'Web tests time sort', 'bibliographic_explication',
+         'Web tests', 'CC-BY-SA-4.0', 1, '{"items":[{"language":"en","script":"Latn","gold_provenance":{"kind":"human-verified"}}]}', now());
+      INSERT INTO baselines
+        (id, baseline_dataset_id, process, provider, model, prompt_version, label, code_json, settings_json,
+         metrics_json, items_json, input_tokens, output_tokens, reasoning_tokens, cached_tokens, total_cost_usd,
+         started_at, finished_at)
+      VALUES
+        ('\(baselineID)', '\(datasetID)', 'bibliographic_explication', 'deepseek', 'deepseek-reasoner', 'v1',
+         'Web tests sort', '{}', '{}', '{"groups":[]}', '[]', 0, 0, 0, 0, 0, now(), now());
+      """)
+    func removeBaseline() {
+      _ = try? TestAdmin.query("DELETE FROM baselines WHERE id = '\(baselineID)'; DELETE FROM baseline_datasets WHERE id = '\(datasetID)';")
+    }
+    defer { removeBaseline() }
     try await withPage(engine, gnorium, viewport: .desktop) { page in
       try await page.setTimeZone("America/New_York")
       try await page.openHydrated("/mission-control/baselines")
