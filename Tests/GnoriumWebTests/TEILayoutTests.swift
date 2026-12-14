@@ -461,4 +461,138 @@ struct TEILayoutTests {
     commit.remove()
     try await contributor.remove()
   }
+
+  /// Reflow keeps a calibrated page's dropped initial inline without colliding
+  /// with wrapped lines, hides the fixed-line drop hang spacer, breaks short
+  /// dramatic/verse lines inside calibrated `<ab>` and explicated `<sp>/<l>`,
+  /// joins margin-wrapped prose continuations, and keeps forme-row catchwords
+  /// inside narrow phone panes with zero horizontal overflow.
+  static let measuredReflowTEI = #"""
+    <TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><encodingDesc><tagsDecl>
+    <rendition xml:id="text-block" scheme="css" selector="text">font-size:85px;inline-size:26.4em;block-size:40em;margin:3em;max-inline-size:60em</rendition>
+    <rendition xml:id="size-1" scheme="css">font-size:1rem</rendition>
+    <rendition xml:id="leading-1" scheme="css">line-height:1.26rem</rendition>
+    </tagsDecl></encodingDesc></teiHeader>
+    <facsimile><surface n="p. 3" ulx="0" uly="0" lrx="1000" lry="1000">
+    <graphic url="https://example.org/iiif/web-tests-reflow/full/max/0/default.jpg" width="6000px" height="6500px"/>
+    <zone xml:id="tb" type="textblock" points="320,180 660,180 660,780 320,780" style="font-size:85px"/>
+    <zone xml:id="z-fig-1" ulx="338" uly="442" lrx="358" lry="476"/>
+    <zone xml:id="z-L1" ulx="320" uly="440" lrx="475" lry="458"/>
+    <zone xml:id="z-L2" ulx="320" uly="460" lrx="400" lry="478"/>
+    <zone xml:id="z-L3" ulx="320" uly="480" lrx="610" lry="498"/>
+    <zone xml:id="z-L4" ulx="320" uly="500" lrx="658" lry="518"/>
+    <zone xml:id="z-L5" ulx="320" uly="520" lrx="420" lry="538"/>
+    <zone xml:id="z-L6" ulx="320" uly="540" lrx="580" lry="558"/>
+    <zone xml:id="z-L7" ulx="320" uly="560" lrx="560" lry="578"/>
+    <zone xml:id="z-L8" ulx="320" uly="580" lrx="590" lry="598"/>
+    <zone xml:id="z-L9" ulx="520" uly="750" lrx="660" lry="770"/>
+    </surface></facsimile>
+    <text><body>
+    <pb n="p. 3" facs="https://example.org/iiif/web-tests-reflow/full/max/0/default.jpg"/>
+    <ab rendition="#size-1 #leading-1">
+      <lb facs="#z-L1"/>1. <hi rend="initial" facs="#z-fig-1">S</hi>Tand: who is that?
+      <lb facs="#z-L2"/>2. Tis I.
+      <lb facs="#z-L3"/>1. O you come most carefully vpon your watch,
+      <lb facs="#z-L4"/>Hor. Wel, sit we downe, and let vs heare Bernardo speake
+      <lb facs="#z-L5"/>of this.
+    </ab>
+    <sp who="#marcellus" rendition="#size-1 #leading-1">
+      <lb facs="#z-L6"/><speaker>Mar.</speaker> <l>Horatio sayes tis but our fantasie,</l>
+      <l><lb facs="#z-L7"/>And wil not let beliefe take hold of him,</l>
+      <l><lb facs="#z-L8"/>Touching this dreaded sight twice seene by vs,</l>
+    </sp>
+    <lb facs="#z-L9"/>
+    <fw type="sig" rend="align(left)" style="margin-inline-start:14.7rem">B</fw>
+    <fw type="catch" rend="align(left)" style="margin-inline-start:23.2rem">There-</fw>
+    </body></text></TEI>
+    """#
+
+  @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
+  func measuredPageReflowKeepsVerseBreaksDropsInitialHangAndAvoidsOverflow(
+    engine: BrowserEngine, layout: Layout
+  ) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    guard gnorium.engines.contains(engine) else { return }
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let reading = try ScratchReading(owner: admin, tei: Self.measuredReflowTEI)
+    do {
+      try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
+        try await page.openHydrated(reading.path)
+        let text = page.locator(".tei-page-text").first
+        // Reflow off: dropped initial spans two lines and drop-hang is visible.
+        try await expect(text.locator(".tei-drop-initial")).toHaveCount(1)
+        try await expect(text.locator(".tei-drop-hang")).toHaveCount(1)
+        let offHangDisplay = try await text.locator(".tei-drop-hang").first.evaluate(
+          "el => getComputedStyle(el).display").string
+        #expect(offHangDisplay == "inline-block")
+
+        // Toggle Reflow ON.
+        try await page.locator(".artifact-reflow-toggle button").first.click()
+        try await expect(page.locator("[data-reflow='true']")).toHaveCount(1)
+
+        // Drop initial flows inline at body size; drop-hang is hidden.
+        let dropCheck = try await page.evaluate(
+          """
+          (() => {
+            const page = document.querySelector('.tei-page-text');
+            const initial = page.querySelector('.tei-drop-initial');
+            const letter = page.querySelector('.tei-drop-letter');
+            const hang = page.querySelector('.tei-drop-hang');
+            const line = initial.closest('.tei-line');
+            return [
+              getComputedStyle(initial).display,
+              getComputedStyle(hang).display,
+              Math.abs(parseFloat(getComputedStyle(letter).fontSize) - parseFloat(getComputedStyle(line).fontSize)) < 0.5 ? 'same-size' : 'diff-size',
+            ].join(' ');
+          })()
+          """, as: String.self)
+        #expect(dropCheck == "inline none same-size", "drop initial in Reflow: \(dropCheck)")
+
+        // Deliberate breaks stand on distinct lines; margin-wrapped "of this." stays joined (no data-reflow-break).
+        let breakSummary = try await page.evaluate(
+          """
+          (() => {
+            const lines = [...document.querySelectorAll('.tei-page-text .tei-block > .tei-line')];
+            const find = (sub) => lines.find(l => l.textContent.includes(sub));
+            const top = (el) => {
+              const r = document.createRange();
+              r.selectNodeContents(el);
+              return Math.round(r.getClientRects()[0].top);
+            };
+            const l1 = find('STand'), l2 = find('Tis I.'), l3 = find('carefully'),
+                  l4 = find('Bernardo'), l5 = find('of this.'),
+                  s1 = find('fantasie'), s2 = find('beliefe'), s3 = find('dreaded');
+            return {
+              l2Breaks: l2.dataset.reflowBreak === 'true' && top(l2) > top(l1),
+              l3Breaks: l3.dataset.reflowBreak === 'true' && top(l3) > top(l2),
+              l4Breaks: l4.dataset.reflowBreak === 'true' && top(l4) > top(l3),
+              l5Joins: l5.dataset.reflowBreak !== 'true',
+              s2Breaks: s2.dataset.reflowBreak === 'true' && top(s2) > top(s1),
+              s3Breaks: s3.dataset.reflowBreak === 'true' && top(s3) > top(s2),
+            };
+          })()
+          """, as: [String: Bool].self)
+        #expect(breakSummary == [
+          "l2Breaks": true, "l3Breaks": true, "l4Breaks": true,
+          "l5Joins": true, "s2Breaks": true, "s3Breaks": true,
+        ], "reflow break checks: \(breakSummary)")
+
+        // No horizontal overflow in the reader pane (including forme-row catchword) or page.
+        let paneOverflow = try await page.evaluate(
+          """
+          (() => {
+            const markup = document.querySelector('.artifact-markup');
+            return markup ? markup.scrollWidth - markup.clientWidth : 0;
+          })()
+          """, as: Int.self)
+        #expect(paneOverflow <= 1, "reader pane overflowed by \(paneOverflow) px in Reflow")
+        try await page.expectNoHorizontalOverflow()
+      }
+    } catch {
+      reading.remove()
+      try await admin.remove(after: error)
+    }
+    reading.remove()
+    try await admin.remove()
+  }
 }
