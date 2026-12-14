@@ -93,14 +93,12 @@ struct OriginDiffTests {
         try await expect(diff.locator(".origin-dag-node[data-diff='added']")).toHaveCount(1)
         try await expect(diff.locator(".origin-dag-node[data-diff='removed']")).toHaveCount(1)
         try await expect(diff.locator(".origin-dag-node[data-diff='modified']")).toHaveCount(2)
-        // Compact changed-item strip lists the 4 changed items (moved, edited, removed, added).
-        let strip = diff.locator(".origin-diff-strip .origin-diff-chip")
-        try await expect(strip).toHaveCount(4)
+        try await expect(diff.locator(".origin-diff-strip")).toHaveCount(0)
         try await expect(diff.locator(".origin-dag-node[data-diff='removed']")).toContainText("webtestsremoved")
         try await expect(diff.locator(".origin-dag-node[data-diff='added']")).toContainText("webtestsadded")
-        // Clicking the moved chip opens its modal showing the order diff 4 -> 1.
-        let movedChip = strip.filter(hasText: "webtestsmoved").first
-        try await movedChip.click()
+        // Clicking the moved node in the DAG opens its modal showing the order diff 4 -> 1.
+        let movedNode = diff.locator(".origin-dag-node[data-diff='modified']").filter(hasText: "webtestsmoved").first
+        try await movedNode.click()
         let movedDialog = diff.locator("dialog.origin-diff-modal[open]")
         try await expect(movedDialog).toHaveCount(1)
         try await expect(movedDialog.locator(".origin-diff-modal-meta .diff-view").first).toContainText("4→1")
