@@ -128,17 +128,17 @@ struct EntriesAndCitationsTests {
         // The works mentioning it in running text, one row each with how many.
         let citations = page.locator("#record-mentioned-by")
         try await citations.locator(".accordion-summary").first.click()
-        let rows = citations.locator(".linked-works-item")
+        let rows = citations.locator(".linked-biblio-records-item")
         try await expect(rows).toHaveCount(2)
         try await expect(citations.locator(".filter-bar-view")).toHaveCount(1)
         let lettersRow = rows.filter(hasText: letters.title)
-        try await expect(lettersRow.locator(".linked-works-count")).toHaveText("3 mentions")
-        try await expect(rows.filter(hasText: catalog.title).locator(".linked-works-count")).toHaveText("1 mention")
-        // Its Mentioned by counts them, its Mentions datum at their head,
+        try await expect(lettersRow.locator(".linked-biblio-records-count")).toHaveText("3 mentions")
+        try await expect(rows.filter(hasText: catalog.title).locator(".linked-biblio-records-count")).toHaveText("1 mention")
+        // Its Mentioned by counts them, its Mentioned by datum at their head,
         // no longer in its Metadata.
         try await expect(
-          citations.locator(".linked-records-body > .datum-view").filter(hasText: "Mentions").locator(".datum-value")
-        ).toHaveText("2 works")
+          citations.locator(".linked-records-body > .datum-view").filter(hasText: "Mentioned by").locator(".datum-value")
+        ).toHaveText("2 biblio-records")
         let metadata = page.locator("#record-metadata")
         try await metadata.locator(".accordion-summary").first.click()
         try await expect(metadata.locator(".datum-label").filter(hasText: "Citations", exact: true)).toHaveCount(0)
@@ -146,8 +146,8 @@ struct EntriesAndCitationsTests {
 
         // Filtered by type: the catalog alone.
         try await page.openHydrated("\(cited.path)?type=catalog#record-mentioned-by")
-        try await expect(page.locator("#record-mentioned-by .linked-works-item")).toHaveCount(1)
-        try await expect(page.locator("#record-mentioned-by .linked-works-item")).toContainText(catalog.title)
+        try await expect(page.locator("#record-mentioned-by .linked-biblio-records-item")).toHaveCount(1)
+        try await expect(page.locator("#record-mentioned-by .linked-biblio-records-item")).toContainText(catalog.title)
 
         // The pair's page: every mention between the two, the catalog's in the entry it stands in.
         try await page.openHydrated(
@@ -215,8 +215,8 @@ struct EntriesAndCitationsTests {
         try await expect(row).toContainText(word.title.uppercased())
         let citations = page.locator("#record-mentioned-by")
         try await citations.locator(".accordion-summary").first.click()
-        try await expect(citations.locator(".linked-works-item")).toHaveCount(1)
-        try await expect(citations.locator(".linked-works-count")).toHaveText("2 mentions")
+        try await expect(citations.locator(".linked-biblio-records-item")).toHaveCount(1)
+        try await expect(citations.locator(".linked-biblio-records-count")).toHaveText("2 mentions")
         try await page.expectNoHorizontalOverflow()
 
         // The biblio-records sidebar's Canons: the list filtered to the reference types.

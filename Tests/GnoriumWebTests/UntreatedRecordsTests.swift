@@ -65,8 +65,8 @@ struct UntreatedRecordsTests {
         // Its Mentioned by: the work that made it.
         let citations = page.locator("#record-mentioned-by")
         try await citations.locator(".accordion-summary").first.click()
-        try await expect(citations.locator(".linked-works-item")).toHaveCount(1)
-        try await expect(citations.locator(".linked-works-count")).toHaveText("2 mentions")
+        try await expect(citations.locator(".linked-biblio-records-item")).toHaveCount(1)
+        try await expect(citations.locator(".linked-biblio-records-count")).toHaveText("2 mentions")
         try await page.expectNoHorizontalOverflow()
 
         // A treated record is indexed and says what it has undergone.

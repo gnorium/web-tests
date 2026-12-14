@@ -46,14 +46,14 @@ struct CitationsTests {
         // Its Mentioned by: the citing work, with how many.
         let citations = page.locator("#record-mentioned-by")
         try await citations.locator(".accordion-summary").first.click()
-        let row = citations.locator(".linked-works-item")
+        let row = citations.locator(".linked-biblio-records-item")
         try await expect(row.locator("a[href='\(citing.path)']")).toHaveCount(1)
-        try await expect(row.locator(".linked-works-count")).toHaveText("1 mention")
-        // How many, its Mention datum: at the head of its Mentioned by
+        try await expect(row.locator(".linked-biblio-records-count")).toHaveText("1 mention")
+        // How many, its Mentioned by datum: at the head of its Mentioned by
         // accordion, no longer in its Metadata.
-        let datum = citations.locator(".linked-records-body > .datum-view").filter(hasText: "Mention")
-        try await expect(datum.locator(".datum-label")).toHaveText("Mention")
-        try await expect(datum.locator(".datum-value")).toHaveText("1 work")
+        let datum = citations.locator(".linked-records-body > .datum-view").filter(hasText: "Mentioned by")
+        try await expect(datum.locator(".datum-label")).toHaveText("Mentioned by")
+        try await expect(datum.locator(".datum-value")).toHaveText("1 biblio-record")
         let metadata = page.locator("#record-metadata")
         try await metadata.locator(".accordion-summary").first.click()
         try await expect(metadata.locator(".datum-label").filter(hasText: "Citations", exact: true)).toHaveCount(0)
@@ -127,10 +127,10 @@ struct CitationsTests {
         try await expect(row).toContainText("WEB TESTS HEADING")
         let citations = page.locator("#record-mentioned-by")
         try await citations.locator(".accordion-summary").first.click()
-        let work = citations.locator(".linked-works-item")
+        let work = citations.locator(".linked-biblio-records-item")
         try await expect(work).toHaveCount(1)
         try await expect(work.locator("a[href='\(catalogPath)']")).toHaveCount(1)
-        try await expect(work.locator(".linked-works-count")).toHaveText("2 mentions")
+        try await expect(work.locator(".linked-biblio-records-count")).toHaveText("2 mentions")
         try await page.expectNoHorizontalOverflow()
       }
     } catch {

@@ -357,7 +357,7 @@ struct GraphTests {
         // "Mentions of [the cited work]", as its Mentioned by opens it.
         try await page.openHydrated(cited.path)
         try await page.locator("#record-mentioned-by .accordion-summary").first.click()
-        let fromCitations = page.locator("#record-mentioned-by a.linked-works-graph")
+        let fromCitations = page.locator("#record-mentioned-by a.linked-biblio-records-graph")
         try await expect(fromCitations).toHaveText("View in graph")
         // Opened by its address: the accordion is still opening under a tap.
         try await page.goto(try await fromCitations.getAttribute("href") ?? "")
