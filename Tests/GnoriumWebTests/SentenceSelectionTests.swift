@@ -67,8 +67,8 @@ struct SentenceSelectionTests {
           """)
         let words = box.locator(".quote-passage-reader .artifact-markup .tei-word")
         try await expect(words.first, timeout: .seconds(20)).toBeAttached()
-        // Each word names its sentence; no tooltip inside a word.
-        try await expect(box.locator(".quote-passage-reader .tei-word[data-sentence='0']")).toHaveCount(3)
+        // Each token (including `<pc>` in tei-line-word-v6) names its sentence; no tooltip inside a word.
+        try await expect(box.locator(".quote-passage-reader .tei-word[data-sentence='0']")).toHaveCount(4)
         try await expect(box.locator(".quote-passage-reader .tei-word .tei-run-alternative")).toHaveCount(0)
         // The Source accordion holds its fields, then its Quote cards and
         // its own row (user, 2026-11-11: "quotes go back inside the
@@ -103,7 +103,7 @@ struct SentenceSelectionTests {
         let quote = box.locator("input[name='quote-s1-quote']")
         let forms = box.locator("input[name='quote-s1-forms']")
         try await expect(box.locator(".quote-passage-reader .tei-word.tei-highlight"), timeout: .seconds(5))
-          .toHaveCount(3)
+          .toHaveCount(4)
         let taken = try await quote.evaluate("(q) => q.value").string ?? ""
         #expect(taken == "The scratchwords stood.", "the sentence taken, its stop too: \(taken)")
         try await expect(box.locator("input[name='quote-s1-start-frame']")).toHaveValue("1")
@@ -188,12 +188,12 @@ struct SentenceSelectionTests {
         // One quote is active (user, 2026-11-03): a sentence apart MOVES
         // it there, what it held let go with its forms; one beside it
         // extends it.
-        try await words.nth(6).click()
-        try await expect(box.locator(".quote-passage-reader .tei-word.tei-highlight")).toHaveCount(3)
+        try await box.locator(Self.word("w1.6")).click()
+        try await expect(box.locator(".quote-passage-reader .tei-word.tei-highlight")).toHaveCount(4)
         let moved = try await quote.evaluate("(q) => q.value").string ?? ""
         #expect(moved == "A scratchword lay.", "the quote moved: \(moved)")
         try await expect(forms).toHaveValue("")
-        try await words.nth(3).click()
+        try await box.locator(Self.word("w1.4")).click()
         let extended = try await quote.evaluate("(q) => q.value").string ?? ""
         #expect(extended == "They fel.\nA scratchword lay.", "the quote extended: \(extended)")
         try await expect(box.locator("input[name='quote-s1-start-frame']")).toHaveValue("1,1")
@@ -202,16 +202,30 @@ struct SentenceSelectionTests {
         // refused, the message at the end of its own Quote card (user,
         // 2026-11-10); a form clears it.
         try await page.addForm(in: box, from: Self.word("w1.7"))
-        let refused = try await box.evaluate(
+        // Fill the form's own required fields so FieldValidationHydration lets
+        // the real trusted submit reach QuoteSentenceSelection's form gate.
+        _ = try await page.evaluate(
           """
-          (b) => { const e = new Event('submit', { cancelable: true, bubbles: true });
-            b.closest('form').dispatchEvent(e); return e.defaultPrevented; }
-          """
-        ).bool
-        #expect(refused == true, "a quote whose first sentence holds no form is refused")
+          (() => {
+            const form = document.querySelector('.submit-sentiment-form');
+            const typeInput = form.querySelector("input[name='type']");
+            if (typeInput) { typeInput.value = 'noun'; }
+            const valueInput = form.querySelector('#sentiment-value');
+            if (valueInput) { valueInput.value = 'A test sense.'; valueInput.dispatchEvent(new Event('input', { bubbles: true })); }
+            window.__quoteSubmitRefused = null;
+            form.addEventListener('submit', (e) => {
+              window.__quoteSubmitRefused = e.defaultPrevented;
+              e.preventDefault();
+            }, { once: true });
+            return true;
+          })()
+          """)
+        try await page.locator(".submit-sentiment-form button[type='submit']").click()
         let message = page.locator(".submit-sentiment-form .node-message")
         try await expect(message).toHaveText(
           "Add a form in the first and the last sentence of this quote, or let those sentences go.")
+        let reachedForm = try await page.evaluate("window.__quoteSubmitRefused === false").bool
+        #expect(reachedForm == false, "a quote whose first sentence holds no form is refused")
         try await page.addForm(in: box, from: Self.word("w1.4"))
         try await expect(message).toHaveCount(0)
         try await expect(forms).toHaveValue(#"[[["w1.4"],["w1.7"]]]"#)
@@ -243,8 +257,8 @@ struct SentenceSelectionTests {
         try await expect(forms).toHaveValue(#"[[["w1.4"],["w1.7"]],[]]"#)
         try await page.addForm(in: groups.nth(1), from: ".tei-word[data-word-id='w1.2']")
         try await expect(forms).toHaveValue(#"[[["w1.4"],["w1.7"]],[["w1.2"]]]"#)
-        try await expect(groups.nth(0).locator(".tei-word.tei-highlight")).toHaveCount(5)
-        try await expect(groups.nth(1).locator(".tei-word.tei-highlight")).toHaveCount(3)
+        try await expect(groups.nth(0).locator(".tei-word.tei-highlight")).toHaveCount(7)
+        try await expect(groups.nth(1).locator(".tei-word.tei-highlight")).toHaveCount(4)
         try await expect(groups.first.locator(".quote-passage-quote-remove")).toBeVisible()
 
         // "− Quote" lets the second go.
@@ -269,7 +283,7 @@ struct SentenceSelectionTests {
         let apart = try await quote.evaluate("(q) => q.value").string ?? ""
         #expect(apart == "The scratchwords stood.\n\nA scratchword lay.", "the middle let go: \(apart)")
         try await expect(groups).toHaveCount(2)
-        try await expect(groups.nth(1).locator(".tei-word.tei-highlight"), timeout: .seconds(20)).toHaveCount(3)
+        try await expect(groups.nth(1).locator(".tei-word.tei-highlight"), timeout: .seconds(20)).toHaveCount(4)
         try await expect(forms).toHaveValue(#"[[],[["w1.7"]]]"#)
         try await removeLast.click()
         let first = try await quote.evaluate("(q) => q.value").string ?? ""

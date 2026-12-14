@@ -188,14 +188,15 @@ struct AdminConsoleTests {
         try await Self.open(page, "/admin-console/database/sessions", sheet: "table-browser-view", layout: layout, name: "sessions")
         try await expect(page.locator("form.table-browser-delete-form[method='post'][action='/admin-console/database/sessions/delete']"))
           .toHaveCount(1)
-        try await page.locator("#row-\(throwaway)").check()
+        let throwawayBox = page.locator("input[name='row-selection'][value='\(throwaway)']")
+        try await throwawayBox.check()
         try await expect(page.locator(".selection-count")).toHaveText("1 selected")
 
         // Unchecking the last selected row must clear selection to 0 (never fall back to callbackId).
-        try await page.locator("#row-\(throwaway)").uncheck()
+        try await throwawayBox.uncheck()
         try await expect(page.locator(".selection-count")).toHaveText("0 selected")
         try await expect(page.locator(".action-delete")).toBeDisabled()
-        try await page.locator("#row-\(throwaway)").check()
+        try await throwawayBox.check()
         try await expect(page.locator(".selection-count")).toHaveText("1 selected")
 
         // Cancel deletes nothing.
@@ -210,7 +211,7 @@ struct AdminConsoleTests {
         try await page.locator(".action-delete").click()
         try await dialog.locator(".dialog-primary-button button").click()
         // The answer is the table again, without the row.
-        try await expect(page.locator("#row-\(throwaway)")).toHaveCount(0)
+        try await expect(throwawayBox).toHaveCount(0)
         try await expect(page).toHaveURL("/admin-console/database/sessions")
         try await expect(page.locator(".table-browser-view")).toBeVisible()
       }

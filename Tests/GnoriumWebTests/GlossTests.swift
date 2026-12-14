@@ -58,7 +58,7 @@ struct GlossTests {
         owner: admin,
         anchor: .init(
           recordID: scratch.reading.work.recordID, versionID: scratch.versionID, imageID: Self.service, page: 1,
-          line: 1, word: 2, surface: "scratchwords"))
+          line: 1, word: 2, surface: "scratchwords", forms: [["webtests-scratchwords"]]))
       words.append(english)
       _ = try TestAdmin.query(
         """

@@ -12,8 +12,9 @@ import WebTestsTesting
 struct EvidenceSelectAllTests {
   static let state = """
     (() => {
-      const box = document.querySelector('.evidence-header-view .evidence-select-all input');
-      const rows = [...document.querySelectorAll('.overture-evidence-items .roster-row input[form=\"commit-form\"]')];
+      const sidebar = document.querySelector('.layout-middle-wrapper > .sidebar-view') || document;
+      const box = sidebar.querySelector('.evidence-header-view .evidence-select-all input');
+      const rows = [...sidebar.querySelectorAll('.overture-evidence-items .roster-row input[form=\"commit-form\"]')];
       return JSON.stringify({
         checked: box.checked, indeterminate: box.indeterminate, disabled: box.disabled,
         ticked: rows.filter(row => row.checked).length, rows: rows.length
@@ -48,8 +49,8 @@ struct EvidenceSelectAllTests {
         try await page.openHydrated(scratch.overturePath)
         let roster = page.locator(".overture-evidence-items").first
         try await expect(roster.locator(".roster-row"), timeout: .seconds(20)).toHaveCount(3)
-        // Left of the heading, in its row.
-        try await expect(page.locator(".evidence-header-view .evidence-select-all")).toHaveCount(1)
+        // Left of the heading, in its row (scoped to the page's sidebar, excluding the mobile slide-menu clone).
+        try await expect(page.locator(".layout-middle-wrapper > .sidebar-view .evidence-header-view .evidence-select-all")).toHaveCount(1)
         let box = try await page.evaluate(
           "(() => { const a = document.querySelector('.evidence-select-all').getBoundingClientRect(); const h = document.querySelector('.evidence-header-view h6').getBoundingClientRect(); return a.right <= h.left && Math.abs((a.top + a.bottom) / 2 - (h.top + h.bottom) / 2) < 8 })()",
           as: Bool.self)
@@ -68,7 +69,7 @@ struct EvidenceSelectAllTests {
 
         // One row cleared: partly.
         _ = try await page.evaluate(
-          "(() => { document.querySelectorAll(\".overture-evidence-items .roster-row input[form='commit-form']\")[1].click(); return true })()",
+          "(() => { document.querySelectorAll(\".layout-middle-wrapper > .sidebar-view .overture-evidence-items .roster-row input[form='commit-form']\")[1].click(); return true })()",
           as: Bool.self)
         now = try await Self.read(page)
         #expect(now.ticked == 2 && !now.checked && now.indeterminate)

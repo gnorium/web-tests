@@ -41,6 +41,20 @@ struct ScratchWord {
     let line: Int
     let word: Int
     let surface: String
+    let forms: [[String]]?
+    init(
+      recordID: String, versionID: String, imageID: String, page: Int,
+      line: Int, word: Int, surface: String, forms: [[String]]? = nil
+    ) {
+      self.recordID = recordID
+      self.versionID = versionID
+      self.imageID = imageID
+      self.page = page
+      self.line = line
+      self.word = word
+      self.surface = surface
+      self.forms = forms
+    }
   }
 
   /// `language` is the record's (ISO 639-3): English unless named.
@@ -73,9 +87,18 @@ struct ScratchWord {
       #"<note type=\"usage\" subtype=\"distinction\">"#
         + $0.replacingOccurrences(of: "{branch}", with: ##"<ptr target=\"#s-1\"/>"##) + "</note>"
     } ?? ""
-    let quotes = anchor.map {
-      (
-        #"[{"biblioRecordID":"\#($0.recordID)","imageID":"\#($0.imageID)","end":{"line":\#($0.line),"surface":"\#($0.surface)","word":\#($0.word)},"id":"u-1","page":\#($0.page),"start":{"line":\#($0.line),"surface":"\#($0.surface)","word":\#($0.word)},"versionID":"\#($0.versionID)"}]"#,
+    let quotes = anchor.map { a -> (String, String, String) in
+      let formsField: String
+      if let forms = a.forms,
+        let data = try? JSONSerialization.data(withJSONObject: forms),
+        let encoded = String(data: data, encoding: .utf8)
+      {
+        formsField = #","forms":\#(encoded)"#
+      } else {
+        formsField = ""
+      }
+      return (
+        #"[{"biblioRecordID":"\#(a.recordID)","imageID":"\#(a.imageID)","end":{"line":\#(a.line),"surface":"\#(a.surface)","word":\#(a.word)}\#(formsField),"id":"u-1","page":\#(a.page),"start":{"line":\#(a.line),"surface":"\#(a.surface)","word":\#(a.word)},"versionID":"\#(a.versionID)"}]"#,
         #"["u-1"]"#,
         #","chronology":[{"testamentTitle":"Web tests testament","text":"The scratch word stood in a sentence.","quoteID":"u-1","year":1901,"yearEnd":1901}]"#)
     } ?? ("[]", "[]", "")
