@@ -4,7 +4,7 @@ import WebTests
 import WebTestsTesting
 
 /// A button group is one row where its buttons fit, and a column of buttons
-/// each the row's full width only where they don't (`WrapToStackViewHydration`
+/// each the row's full width only where they don't (`WrapToStackHydration`
 /// marks it `data-wrap-stacked`). The mark follows the room the row has, both
 /// ways: squeezed, the group stacks; given its room back, it is one row
 /// again, never stuck stretched.
