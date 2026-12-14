@@ -90,12 +90,13 @@ struct CarrierTests {
       }
       try await choose("print")
 
-      // The Origin step's fields, in its row's Metadata, end with its last
-      // typed field: no empty slot after it.
+      // The Origin step's fields, inside its modal, end with its last typed
+      // field: no empty slot after it.
+      try await page.locator(".origin-field-view .origin-field-add-root").click()
       let gaps = try await page.evaluate(
         """
         (() => {
-          const typed = document.querySelector('.origin-field-row .origin-field-typed');
+          const typed = document.querySelector('.origin-field-step .origin-field-typed');
           const last = [...typed.children].filter((c) => getComputedStyle(c).display !== 'none').pop();
           return {
             typedEnd: Math.round(typed.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom),
@@ -103,6 +104,7 @@ struct CarrierTests {
         })()
         """)
       #expect(gaps["typedEnd"].int == 0, "No empty slot at the end of the typed fields.")
+      try await page.locator(".origin-field-step .origin-field-done-step").first.click()
 
       // Chosen as a reader chooses in a long list: its name typed into the
       // menu's search, the match clicked.

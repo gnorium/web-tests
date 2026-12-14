@@ -111,7 +111,7 @@ struct GraphTests {
           """)
         #expect(stacked == .bool(true), "The swap arrows sit one above the other, centered together.")
         let relations = query.locator(".graph-relation [data-dropdown-option='true']")
-        try await expect(relations.first).toHaveAttribute("data-display", "Incoming mentions")
+        try await expect(relations.first).toHaveAttribute("data-display", "Mentions")
         for plural in [
           "Translations", "Expositions", "Derivatives", "Borrowings", "Affixes", "Back-formations", "Eponyms",
           "Containers", "Equivalents", "Etymons",
@@ -149,20 +149,19 @@ struct GraphTests {
         try await suggestion.first.click()
         try await expect(query.locator("input[name='record']")).toHaveValue(cited.path)
 
-        // "Incoming mentions of [the cited work]".
-        try await page.openHydrated(Self.query(["incoming-mention-of"], record: cited.path))
+        // "Mentions of [the cited work]".
+        try await page.openHydrated(Self.query(["mention-of"], record: cited.path))
         try await expect(page.locator("meta[name='robots']")).toHaveAttribute("content", "noindex, follow")
-        try await expect(page.locator(".records-count-view")).toContainText("1 incoming mention")
-        // The same mentions from the work making them (user, 2026-11-13):
-        // "Outgoing mentions of [the citing work]" lists the cited one.
-        try await page.openHydrated(Self.query(["outgoing-mention-of"], record: citing.path))
-        try await expect(page.locator(".records-count-view")).toContainText("1 outgoing mention")
+        try await expect(page.locator(".records-count-view")).toContainText("1 mention")
+        // Flipped (sentence form): "[the citing work] is mention of" lists the cited one.
+        try await page.openHydrated(Self.query(["mention-of"], record: citing.path, extra: "&form=sentence"))
+        try await expect(page.locator(".records-count-view")).toContainText("1 record")
         let named = page.locator(".graph-table tbody tr")
         try await expect(named).toHaveCount(1)
         try await expect(named.locator("a[href='\(cited.path)'] .breadcrumb-label-text")).toHaveText(cited.title)
         try await expect(named.locator("a.graph-count")).toHaveAttribute(
           "href", "\(citing.path)/citations?biblio-record=\(cited.recordID)&direction=cites")
-        try await page.openHydrated(Self.query(["incoming-mention-of"], record: cited.path))
+        try await page.openHydrated(Self.query(["mention-of"], record: cited.path))
         let row = page.locator(".graph-table tbody tr")
         try await expect(row).toHaveCount(1)
         // The record the site's way: "Language › Title" over its type.
@@ -179,7 +178,7 @@ struct GraphTests {
         let drawing = page.locator(".relation-graph-view svg")
         try await expect(drawing).toHaveCount(1)
         try await expectTexts(drawing.locator(".relation-graph-title"), [cited.title, citing.title])
-        try await expectTexts(drawing.locator(".relation-graph-label"), ["incoming mention of"])
+        try await expectTexts(drawing.locator(".relation-graph-label"), ["mention of"])
         try await expect(drawing.locator("marker#relation-graph-arrowhead path")).toHaveCount(1)
         try await expect(drawing.locator(".relation-graph-edge")).toHaveAttribute(
           "marker-end", "url(#relation-graph-arrowhead)")
@@ -191,26 +190,26 @@ struct GraphTests {
         try await expect(filters.getByText("All", exact: true)).toHaveCount(0)
         await shoot(page, "citations-of", layout)
         try await count.click()
-        try await expect(page.locator(".record-citations-citation")).toHaveCount(3)
+        try await expect(page.locator(".record-mentions-row")).toHaveCount(3)
 
         // A filter narrows the records listed.
-        try await page.openHydrated(Self.query(["incoming-mention-of"], record: cited.path, extra: "&language=eng"))
+        try await page.openHydrated(Self.query(["mention-of"], record: cited.path, extra: "&language=eng"))
         try await expect(page.locator(".graph-table tbody tr a[href='\(citing.path)']")).toHaveCount(1)
-        try await page.openHydrated(Self.query(["incoming-mention-of"], record: cited.path, extra: "&language=fra"))
-        try await expect(page.locator(".records-count-view")).toContainText("0 incoming mentions")
-        try await expect(page.locator(".graph-empty-message")).toHaveText("No incoming mentions.")
+        try await page.openHydrated(Self.query(["mention-of"], record: cited.path, extra: "&language=fra"))
+        try await expect(page.locator(".records-count-view")).toContainText("0 mentions")
+        try await expect(page.locator(".graph-empty-message")).toHaveText("No mentions.")
         // Voice name, the paths' records' voice names' atom: one name a row,
         // repeatable, the rows OR'd (user, 2026-10-08).
         let author = citing.author.lowercased().addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         try await page.openHydrated(
-          Self.query(["incoming-mention-of"], record: cited.path, extra: "&voice=\(author)&voice=web%20tests%20nobody"))
+          Self.query(["mention-of"], record: cited.path, extra: "&voice=\(author)&voice=web%20tests%20nobody"))
         try await expect(page.locator(".graph-table tbody tr a[href='\(citing.path)']")).toHaveCount(1)
         try await expect(page.locator(".filter-bar-view .filter-bar-row")).toHaveCount(2)
         try await expect(
           page.locator(".filter-bar-view .filter-bar-field-picker .dropdown-selected-text").filter(hasText: "Voice name")
         ).toHaveCount(2)
-        try await page.openHydrated(Self.query(["incoming-mention-of"], record: cited.path, extra: "&voice=web%20tests%20nobody"))
-        try await expect(page.locator(".records-count-view")).toContainText("0 incoming mentions")
+        try await page.openHydrated(Self.query(["mention-of"], record: cited.path, extra: "&voice=web%20tests%20nobody"))
+        try await expect(page.locator(".records-count-view")).toContainText("0 mentions")
 
         // None: said in words, no drawing.
         try await page.openHydrated(Self.query(["container-of"], record: cited.path))
@@ -229,7 +228,7 @@ struct GraphTests {
         // plural, objects by the noun.
         try await expectHeaders(page, listed: "Translations", last: "Translation of")
 
-        // "+" adds a hop: "Translations of incoming mentions of [the cited work]".
+        // "+" adds a hop: "Translations of mentions of [the cited work]".
         try await page.openHydrated(Self.query(["translation-of"], record: cited.path))
         try await expect(page.locator(".graph-empty-message")).toHaveText("No translations.")
         try await page.locator("form.graph-query button[aria-label='Add a relation']").click()
@@ -238,7 +237,7 @@ struct GraphTests {
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
         try await expect(page.locator("form.graph-query input[name='record']")).toHaveValue(cited.path)
         try await second.locator(".dropdown-trigger").click()
-        try await second.locator(".dropdown-option[data-value='incoming-mention-of']").click()
+        try await second.locator(".dropdown-option[data-value='mention-of']").click()
         try await page.locator("form.graph-query button[type='submit']").filter(hasText: "Search").click()
         try await expect(page.locator(".records-count-view")).toContainText("1 translation")
         let chained = page.locator(".graph-table tbody tr")
@@ -286,7 +285,7 @@ struct GraphTests {
         try await expectHeaders(page, listed: "Translations", last: nil)
         try await expectTexts(
           page.locator(".relation-graph-view .relation-graph-title"), [cited.title, citing.title, translation.title])
-        try await expectTexts(page.locator(".relation-graph-view .relation-graph-label"), ["incoming mention of", "translation of"])
+        try await expectTexts(page.locator(".relation-graph-view .relation-graph-label"), ["mention of", "translation of"])
         await shoot(page, "chain", layout)
         // Every hop after the first removable, by its −.
         let removes = page.locator("form.graph-query a[aria-label='Remove this relation']")
@@ -349,16 +348,16 @@ struct GraphTests {
 
         // Chained, each hop's row "[noun] of".
         try await page.openHydrated(
-          Self.query(["translation-of", "incoming-mention-of"], record: translation.path, extra: "&form=sentence"))
+          Self.query(["translation-of", "mention-of"], record: translation.path, extra: "&form=sentence"))
         try await expectTexts(page.locator("form.graph-query .graph-word"), ["is", "of", "of"])
         try await expectTexts(
-          page.locator("form.graph-query .graph-relation .dropdown-selected-text"), ["translation", "incoming mention"])
-        try await expectTexts(page.locator(".relation-graph-view .relation-graph-label"), ["translation of", "incoming mention of"])
+          page.locator("form.graph-query .graph-relation .dropdown-selected-text"), ["translation", "mention"])
+        try await expectTexts(page.locator(".relation-graph-view .relation-graph-label"), ["translation of", "mention of"])
 
-        // "Incoming mentions of [the cited work]", as its Citations open it.
+        // "Mentions of [the cited work]", as its Mentioned by opens it.
         try await page.openHydrated(cited.path)
-        try await page.locator("#record-citations .accordion-summary").first.click()
-        let fromCitations = page.locator("#record-citations a.citations-graph")
+        try await page.locator("#record-mentioned-by .accordion-summary").first.click()
+        let fromCitations = page.locator("#record-mentioned-by a.linked-works-graph")
         try await expect(fromCitations).toHaveText("View in graph")
         // Opened by its address: the accordion is still opening under a tap.
         try await page.goto(try await fromCitations.getAttribute("href") ?? "")

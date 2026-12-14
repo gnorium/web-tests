@@ -66,14 +66,14 @@ struct QuoteXMLNumbersTests {
       _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
       try await page.openHydrated(form)
 
-      // Incoming supports › + Citation, on the work.
-      let view = page.locator(".outgoing-citations-view:has(#outgoing-citations-0)").first
-      let add = view.locator(".outgoing-citations-actions .outgoing-citations-add").first
+      // Supported by › + Support, on the work.
+      let view = page.locator(".supported-by-view:has(#supported-by-0)").first
+      let add = view.locator(".supported-by-actions .supported-by-add").first
       if !(try await add.isVisible()) {
         try await view.locator(".accordion-summary").first.click()
       }
       try await add.click()
-      let citations = view.locator(".outgoing-citations-list > .outgoing-citation-group")
+      let citations = view.locator(".supported-by-list > .supported-by-group")
       try await expect(citations).toHaveCount(1)
       // A sourceless work: its Quote card's text-only reader.
       let source = citations.first.locator(".evidence-source-view")

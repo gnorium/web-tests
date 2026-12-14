@@ -62,11 +62,11 @@ struct UntreatedRecordsTests {
           "Created by gnorium from the citation “Web tests Journ.” in \(citing.title), page 2.")
         try await expect(provenance.locator("a[href='\(citing.path)']")).toHaveCount(1)
         try await expect(provenance.locator("a").filter(hasText: "page 2")).toHaveCount(1)
-        // Its Citations: the work that made it.
-        let citations = page.locator("#record-citations")
+        // Its Mentioned by: the work that made it.
+        let citations = page.locator("#record-mentioned-by")
         try await citations.locator(".accordion-summary").first.click()
-        try await expect(citations.locator(".citations-work")).toHaveCount(1)
-        try await expect(citations.locator(".citations-count")).toHaveText("2 mentions")
+        try await expect(citations.locator(".linked-works-item")).toHaveCount(1)
+        try await expect(citations.locator(".linked-works-count")).toHaveText("2 mentions")
         try await page.expectNoHorizontalOverflow()
 
         // A treated record is indexed and says what it has undergone.

@@ -43,28 +43,26 @@ struct CitationsTests {
     do {
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated(cited.path)
-        // Its Citations: the citing work, with how many.
-        let citations = page.locator("#record-citations")
+        // Its Mentioned by: the citing work, with how many.
+        let citations = page.locator("#record-mentioned-by")
         try await citations.locator(".accordion-summary").first.click()
-        let row = citations.locator(".citations-work")
+        let row = citations.locator(".linked-works-item")
         try await expect(row.locator("a[href='\(citing.path)']")).toHaveCount(1)
-        try await expect(row.locator(".citations-count")).toHaveText("1 mention")
-        // How many, its Citations datum: at the head of its Incoming
-        // citations (user, 2026-11-03), no longer in its Metadata.
-        let datum = citations.locator(".incoming-citations-body > .datum-view").filter(hasText: "Mentions")
-        try await expect(datum.locator(".datum-label")).toHaveText("Mentions")
+        try await expect(row.locator(".linked-works-count")).toHaveText("1 mention")
+        // How many, its Mention datum: at the head of its Mentioned by
+        // accordion, no longer in its Metadata.
+        let datum = citations.locator(".linked-records-body > .datum-view").filter(hasText: "Mention")
+        try await expect(datum.locator(".datum-label")).toHaveText("Mention")
         try await expect(datum.locator(".datum-value")).toHaveText("1 work")
         let metadata = page.locator("#record-metadata")
         try await metadata.locator(".accordion-summary").first.click()
         try await expect(metadata.locator(".datum-label").filter(hasText: "Citations", exact: true)).toHaveCount(0)
         try await page.expectNoHorizontalOverflow()
-        // The citing work cites; nothing cites it: no Incoming mentions,
-        // the accordion not drawn where nothing cites the record.
+        // The citing work mentions; nothing mentions it: no Mentioned by
+        // accordion drawn where nothing mentions the record.
         try await page.openHydrated(citing.path)
-        // It does name another work: an Outgoing mentions section, never an
-        // Incoming one.
-        try await expect(page.locator("#incoming-citations")).toHaveCount(0)
-        try await expect(page.locator("#record-citations")).toHaveCount(0)
+        try await expect(page.locator("#record-mentioned-by")).toHaveCount(0)
+        try await expect(page.locator("#record-mentions")).toHaveCount(1)
       }
     } catch {
       do { try await cleanUp() } catch let removal {
@@ -105,7 +103,7 @@ struct CitationsTests {
         try await page.openHydrated(reading.path)
         try await expect(page.locator(".disputorium-core-view")).toHaveCount(1)
         try await expect(page.locator("#record-entries")).toHaveCount(0)
-        try await expect(page.locator("#record-citations")).toHaveCount(0)
+        try await expect(page.locator("#record-mentioned-by")).toHaveCount(0)
       }
       // A catalog's entry for it, and two citations of it in the catalog.
       let catalogPath = try EntriesAndCitationsTests.retype(catalog, "catalog")
@@ -116,9 +114,9 @@ struct CitationsTests {
           + EntriesAndCitationsTests.cite(2, by: catalog, work: workID) + "\nCOMMIT;")
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
         try await page.openHydrated(reading.path)
-        // After the work, Entries above Citations.
+        // After the work, Entries above Mentioned by.
         let order = try await page.evaluate(
-          "(() => { const w = document.querySelector('.disputorium-core-object'), e = document.querySelector('.disputorium-core-view #record-entries'), c = document.querySelector('.disputorium-core-view #record-citations'); return w && e && c && (w.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) && (e.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? 'in order' : 'out of order'; })()"
+          "(() => { const w = document.querySelector('.disputorium-core-object'), e = document.querySelector('.disputorium-core-view #record-entries'), c = document.querySelector('.disputorium-core-view #record-mentioned-by'); return w && e && c && (w.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) && (e.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? 'in order' : 'out of order'; })()"
         ).string
         #expect(order == "in order")
         let entries = page.locator("#record-entries")
@@ -127,12 +125,12 @@ struct CitationsTests {
         try await expect(row).toHaveCount(1)
         try await expect(row.locator("a[href='\(catalogPath)']")).toHaveCount(1)
         try await expect(row).toContainText("WEB TESTS HEADING")
-        let citations = page.locator("#record-citations")
+        let citations = page.locator("#record-mentioned-by")
         try await citations.locator(".accordion-summary").first.click()
-        let work = citations.locator(".citations-work")
+        let work = citations.locator(".linked-works-item")
         try await expect(work).toHaveCount(1)
         try await expect(work.locator("a[href='\(catalogPath)']")).toHaveCount(1)
-        try await expect(work.locator(".citations-count")).toHaveText("2 mentions")
+        try await expect(work.locator(".linked-works-count")).toHaveText("2 mentions")
         try await page.expectNoHorizontalOverflow()
       }
     } catch {

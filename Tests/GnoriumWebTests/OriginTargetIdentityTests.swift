@@ -60,20 +60,24 @@ struct OriginTargetIdentityTests {
         """)
       try await withPage(.chrome, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
         try await page.openHydrated("/mission-control/overtures/lexicographic/\(overture)/revisions/\(revision)")
-        let changed = page.locator(".origin-diff-node[data-origin-change='changed']")
+        let diff = page.locator(".origin-diff-view")
+        try await diff.locator(".origin-dag-node[data-diff='modified']").first.click()
+        let openModal = diff.locator("dialog.origin-diff-modal[open]")
+        try await expect(openModal).toHaveCount(1)
+        let changed = openModal.locator(".origin-diff-modal-body[data-origin-change='changed']")
         try await expect(changed).toHaveCount(1)
         let field = changed.locator(".origin-record-field-view .field-diff-view").last
         try await expect(field.locator("input[name$='-node']")).toHaveValue(source.leaf)
         try await expect(field.locator(".dropdown-trigger")).toContainText("1.1 \(unnamed ? "—" : label)")
-        let diff = field.locator(".field-diff-diff")
-        try await expect(diff).toContainText("Diff:")
+        let fieldDiff = field.locator(".field-diff-diff")
+        try await expect(fieldDiff).toContainText("Diff:")
         if unnamed {
           try await expect(changed.locator(".origin-record-field-view .diff-wrap-added")).toHaveCount(1)
-          try await expect(diff).toContainText("1.1 —")
+          try await expect(fieldDiff).toContainText("1.1 —")
         } else {
           try await expect(changed.locator(".origin-record-field-view .diff-wrap-changed")).toHaveCount(1)
-          try await expect(diff).toContainText("1 A shared source label.")
-          try await expect(diff).toContainText("1.1 A shared source label.")
+          try await expect(fieldDiff).toContainText("1 A shared source label.")
+          try await expect(fieldDiff).toContainText("1.1 A shared source label.")
         }
         try await page.expectNoErrors()
         try await page.expectNoHorizontalOverflow()

@@ -24,6 +24,7 @@ struct TypedIdentityPickTests {
       try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine), cookies: [admin.cookie]) {
         page in
         try await page.openHydrated("/mission-control/submit/bibliographic/testament")
+        try await page.locator(".origin-field-view .origin-field-add-root").click()
         let row = page.locator(".origin-field-view [data-origin-row='true']").first
         let key = try await row.getAttribute("data-origin-key") ?? ""
         let record = row.locator(".origin-field-record input[name='\(key)-record']")
@@ -122,6 +123,7 @@ struct TypedIdentityPickTests {
       try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine), cookies: [admin.cookie]) {
         page in
         try await page.openHydrated("/mission-control/submit/lexicographic/sentiment")
+        try await page.locator(".origin-field-view .origin-field-add-root").click()
         let row = page.locator(".origin-field-view [data-origin-row='true']").first
         let key = try await row.getAttribute("data-origin-key") ?? ""
         let record = row.locator(".origin-field-record input[name='\(key)-record']")
@@ -184,6 +186,7 @@ struct TypedIdentityPickTests {
       try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine), cookies: [admin.cookie]) {
         page in
         try await page.openHydrated("/mission-control/submit/lexicographic/sentiment")
+        try await page.locator(".origin-field-view .origin-field-add-root").click()
         let row = page.locator(".origin-field-view [data-origin-row='true']").first
         let key = try await row.getAttribute("data-origin-key") ?? ""
         let record = row.locator(".origin-field-record input[name='\(key)-record']")
@@ -235,6 +238,7 @@ struct TypedIdentityPickTests {
         #expect(searched.contains("Showing the first 100."))
         #expect(!searched.contains("data-value=\"\(work.recordID)\""), "the search lists the work: past its 100?")
 
+        try await page.locator(".origin-field-view .origin-field-add-root").click()
         let row = page.locator(".origin-field-view [data-origin-row='true']").first
         let key = try await row.getAttribute("data-origin-key") ?? ""
         let record = row.locator(".origin-field-record input[name='\(key)-record']")

@@ -83,24 +83,37 @@ struct OriginDiffTests {
         try await tab.expectNoHorizontalOverflow()
         let diff = tab.locator(".origin-diff-view")
         try await expect(diff).toHaveCount(1)
-        func node(_ change: String) -> Locator { diff.locator(".origin-diff-node[data-origin-change='\(change)']") }
-        try await expect(node("unchanged")).toHaveCount(2)
-        try await expect(node("removed")).toHaveCount(1)
-        try await expect(node("changed")).toHaveCount(1)
-        try await expect(node("added")).toHaveCount(1)
-        try await expect(node("removed")).toContainText("webtestsremoved")
-        try await expect(node("added")).toContainText("webtestsadded")
-        // The move, as the testament tree shows one: its frame and its
-        // number's diff; the step it passed only renumbered.
-        let moved = diff.locator(".origin-diff-node[data-tree-change='changed']")
-        try await expect(moved).toHaveCount(1)
-        try await expect(moved).toContainText("webtestsmoved")
-        try await expect(moved.locator(".record-node-view .diff-view").first).toContainText("4→1")
-        try await expect(diff.locator(".origin-diff-node[data-tree-change='removed']")).toHaveCount(1)
-        // The edit is one step, open on the form's own fields: each changed
-        // one framed, its "Diff:" line under it.
-        let changed = node("changed")
-        try await expect(changed).toContainText("webtestsedited")
+        try await expect(diff.locator(".origin-dag-view")).toHaveCount(1)
+        func modalBody(_ change: String) -> Locator { diff.locator(".origin-diff-modal-body[data-origin-change='\(change)']") }
+        try await expect(modalBody("unchanged")).toHaveCount(2)
+        try await expect(modalBody("removed")).toHaveCount(1)
+        try await expect(modalBody("changed")).toHaveCount(1)
+        try await expect(modalBody("added")).toHaveCount(1)
+        // DAG nodes carry diff tokens: 1 added, 1 removed, 2 modified (moved + edited), 1 unchanged (+ current sink).
+        try await expect(diff.locator(".origin-dag-node[data-diff='added']")).toHaveCount(1)
+        try await expect(diff.locator(".origin-dag-node[data-diff='removed']")).toHaveCount(1)
+        try await expect(diff.locator(".origin-dag-node[data-diff='modified']")).toHaveCount(2)
+        // Compact changed-item strip lists the 4 changed items (moved, edited, removed, added).
+        let strip = diff.locator(".origin-diff-strip .origin-diff-chip")
+        try await expect(strip).toHaveCount(4)
+        try await expect(diff.locator(".origin-dag-node[data-diff='removed']")).toContainText("webtestsremoved")
+        try await expect(diff.locator(".origin-dag-node[data-diff='added']")).toContainText("webtestsadded")
+        // Clicking the moved chip opens its modal showing the order diff 4 -> 1.
+        let movedChip = strip.filter(hasText: "webtestsmoved").first
+        try await movedChip.click()
+        let movedDialog = diff.locator("dialog.origin-diff-modal[open]")
+        try await expect(movedDialog).toHaveCount(1)
+        try await expect(movedDialog.locator(".origin-diff-modal-meta .diff-view").first).toContainText("4→1")
+        try await tab.keyboard.press("Escape")
+        try await expect(diff.locator("dialog.origin-diff-modal[open]")).toHaveCount(0)
+
+        // Clicking the edited node in the DAG opens its modal showing the 3 changed fields.
+        let editedNode = diff.locator(".origin-dag-node[data-diff='modified']").filter(hasText: "webtestseditedform").first
+        try await editedNode.click()
+        let changedDialog = diff.locator("dialog.origin-diff-modal[open]")
+        try await expect(changedDialog).toHaveCount(1)
+        let changed = changedDialog.locator(".origin-diff-modal-body[data-origin-change='changed']")
+        try await expect(changed).toHaveCount(1)
         // Its form corrected too: still the same step, by its id. In the
         // form's order (user, 2026-11-02): Certainty, then a word's Value,
         // then its Language, Title and Class.
@@ -111,16 +124,10 @@ struct OriginDiffTests {
         try await expect(lines.nth(1)).toContainText("to bend")
         try await expect(lines.nth(2)).toContainText("webtestseditedform")
         try await expect(changed.locator("input[name$='-meaning']")).toHaveCount(1)
-        // Frames of the diff's own tokens, a border and an outline of one
-        // color, a node's round the flat node; none tinted; the added step's
-        // fields green.
+        // Diff field wraps use design tokens without box-shadows or tinted accordions.
         let colors = try await diff.evaluate(
           """
           (root) => {
-            // The node's frame: the ring its outline item draws round the
-            // whole flat node, its ::after (its own accordion draws none).
-            const card = (frame) => root.querySelector(
-              `.origin-diff-node[data-tree-change='${frame}']`).closest('.outliner-item');
             const probe = (name) => {
               const el = document.createElement('span');
               el.style.color = `var(${name})`;
@@ -130,7 +137,7 @@ struct OriginDiffTests {
               return color;
             };
             const ring = (el, name) => {
-              const style = getComputedStyle(el, el.matches('.outliner-item') ? '::after' : null);
+              const style = getComputedStyle(el);
               return style.borderTopColor === probe(name) && style.outlineColor === probe(name)
                 && style.outlineStyle === 'solid' && style.outlineWidth === style.borderTopWidth
                 && style.boxShadow === 'none';
@@ -140,23 +147,24 @@ struct OriginDiffTests {
               return bg !== probe('--background-color-green-subtle') && bg !== probe('--background-color-red-subtle');
             });
             const meaning = root.querySelector(
-              ".origin-diff-node[data-origin-change='changed'] .diff-wrap-changed input[name$='-meaning']");
-            const added = root.querySelector(
-              ".origin-diff-node[data-origin-change='added'] .diff-wrap-added input[name$='-name']");
+              ".origin-diff-modal-body[data-origin-change='changed'] .diff-wrap-changed input[name$='-meaning']");
+            const dagAdded = root.querySelector(".origin-dag-node[data-diff='added']");
+            const dagRemoved = root.querySelector(".origin-dag-node[data-diff='removed']");
             return {
-              moved: ring(card('changed'), '--border-color-orange'),
-              removed: ring(card('removed'), '--border-color-red'),
               field: !!meaning && ring(meaning, '--border-color-orange'),
-              added: !!added && ring(added, '--border-color-green'),
+              dagAdded: !!dagAdded && getComputedStyle(dagAdded).borderTopColor === probe('--border-color-green'),
+              dagRemoved: !!dagRemoved && getComputedStyle(dagRemoved).borderTopColor === probe('--border-color-red'),
               untinted,
               filled: root.querySelector('.origin-step-old, .origin-step-new') === null,
             };
           }
           """)
         let report = colors.object ?? [:]
-        for key in ["moved", "removed", "field", "added", "untinted", "filled"] {
-          #expect(report[key]?.bool == true, "\(key) is not drawn as the testament tree draws it: \(colors)")
+        for key in ["field", "dagAdded", "dagRemoved", "untinted", "filled"] {
+          #expect(report[key]?.bool == true, "\(key) is not drawn with diff tokens: \(colors)")
         }
+        try await tab.keyboard.press("Escape")
+        try await expect(diff.locator("dialog.origin-diff-modal[open]")).toHaveCount(0)
         if let folder = ProcessInfo.processInfo.environment["ORIGIN_DIFF_SCREENSHOTS"] {
           // From the tree's top: moved, kept, removed, changed and added.
           _ = try await diff.evaluate("(el) => el.scrollIntoView({ block: 'start' })")

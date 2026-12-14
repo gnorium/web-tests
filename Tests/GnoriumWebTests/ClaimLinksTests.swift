@@ -28,7 +28,7 @@ struct ClaimLinksTests {
       _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
       try await page.openHydrated(Self.form)
 
-      let view = page.locator(".outgoing-citations-view:has(#outgoing-citations-5)")
+      let view = page.locator(".supported-by-view:has(#supported-by-5)")
       try await expect(view).toHaveCount(1)
       let label = page.locator("[data-claim='copyLabel'] .text-input-label")
       try await expect(label).toHaveCount(1)
@@ -37,12 +37,12 @@ struct ClaimLinksTests {
       try await expect(label.locator("a.claim-link")).toHaveCount(0)
       try await expect(page.locator(".claim-link")).toHaveCount(0)
 
-      // A citation claiming the Copy field.
-      try await view.locator(".outgoing-citations-actions .outgoing-citations-add").click()
-      let cards = view.locator(".outgoing-citations-list > .outgoing-citation-group")
+      // A support claiming the Copy field.
+      try await view.locator(".supported-by-actions .supported-by-add").click()
+      let cards = view.locator(".supported-by-list > .supported-by-group")
       try await expect(cards).toHaveCount(1)
       let card = cards.first
-      let claim = card.locator(".outgoing-citation-claim")
+      let claim = card.locator(".supported-by-claim")
       try await claim.locator(".dropdown-trigger").click()
       try await claim.locator(".dropdown-option[data-value='copyLabel']").filter(visible: true).first.click()
       let cardID = try await card.evaluate("(c) => c.id").string ?? ""
@@ -108,11 +108,11 @@ struct ClaimLinksTests {
 
       // A former owner's row, claimed, links from its legend.
       try await page.locator("input[name='former-owner-item1-text-input']").fill("Henry E. Huntington")
-      try await view.locator(".outgoing-citations-actions .outgoing-citations-add").click()
+      try await view.locator(".supported-by-actions .supported-by-add").click()
       try await expect(cards).toHaveCount(2)
       let ownerID = try await cards.nth(1).evaluate("(c) => c.id").string ?? ""
       #expect(!ownerID.isEmpty, "a new card has an id of its own")
-      let ownerClaim = page.locator("#" + ownerID + " .outgoing-citation-claim")
+      let ownerClaim = page.locator("#" + ownerID + " .supported-by-claim")
       try await ownerClaim.locator(".dropdown-trigger").click()
       try await ownerClaim.locator(".dropdown-option[data-value^='formerOwners:']").filter(visible: true).first.click()
       let legend = page.locator(

@@ -39,12 +39,15 @@ struct SubmitTestamentDraftTests {
       try await expect(section("work-genre")).toHaveCount(2)
       try await typed("work-genre", 1).fill("Web tests genre two")
 
-      // Origins 1, 2 (with 2.1 under it) and 3.
-      try await title("origin-1").fill("Web tests origin one")
-      // The tree's steppers add and remove (user, 2026-11-03).
-      let origins = TreeStepper(in: field)
+      // Origins 1, 2 (with 2.1 under it) and 3 via live DAG modals.
       let testaments = TreeStepper(page, tree: "submission-tree-outliner")
-      try await origins.add("Add origin 2.")
+      try await field.locator(".origin-field-add-root").click()
+      try await expect(rows).toHaveCount(1)
+      let first = try #require(try await rows.nth(0).getAttribute("data-origin-key"))
+      try await title(first).fill("Web tests origin one")
+      try await rows.nth(0).locator(".origin-field-done-step").click()
+
+      try await field.locator(".origin-field-add-root").click()
       try await expect(rows).toHaveCount(2)
       let second = try #require(try await rows.nth(1).getAttribute("data-origin-key"))
       try await title(second).fill("Web tests origin two")
@@ -56,14 +59,18 @@ struct SubmitTestamentDraftTests {
       try await page.keyboard.press("Escape")
       try await expect(field.locator("input[name='\(second)-relation']"))
         .toHaveValue("translation_of,abridgment_of")
-      try await origins.add("Add origin 2.1.")
+      // Nested origin 2.1 under origin 2 via "+ Origin" inside origin 2's modal.
+      try await rows.nth(1).locator(".origin-field-add-child").click()
       try await expect(rows).toHaveCount(3)
       let nested = try #require(try await rows.nth(2).getAttribute("data-origin-key"))
       try await title(nested).fill("Web tests origin two one")
-      try await origins.add("Add origin 3.")
+      try await rows.nth(2).locator(".origin-field-done-step").click()
+
+      try await field.locator(".origin-field-add-root").click()
       try await expect(rows).toHaveCount(4)
       let third = try #require(try await rows.nth(3).getAttribute("data-origin-key"))
       try await title(third).fill("Web tests origin three")
+      try await rows.nth(3).locator(".origin-field-done-step").click()
 
       // A testament node taken out: the impression (1.1).
       // The volume (1.1) first: the level right under an edition.
@@ -87,23 +94,17 @@ struct SubmitTestamentDraftTests {
       _ = try await page.reload()
       try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
 
-      // Every step back, by its own key, numbered as before.
+      // Every step back, by its own key, wired under its parent and drawn in the live DAG.
       try await expect(rows, timeout: .seconds(15)).toHaveCount(4)
-      try await expect(title("origin-1")).toHaveValue("Web tests origin one")
+      try await expect(title(first)).toHaveValue("Web tests origin one")
       try await expect(title(second)).toHaveValue("Web tests origin two")
       try await expect(title(nested)).toHaveValue("Web tests origin two one")
       try await expect(title(third)).toHaveValue("Web tests origin three")
-      try await expect(field.locator(".origin-field-steps .record-node-number")).toHaveTexts(["1.", "2.", "2.1.", "3."])
-      // 2.1 stands under origin 2.
-      let parent = try await rows.nth(2).evaluate(
-        "(row) => row.closest('.outliner-item').parentElement.closest('.outliner-item').querySelector('[data-origin-row]').dataset.originKey"
-      ).string
-      #expect(parent == second, "2.1 is under origin 2")
+      try await expect(rows.nth(2)).toHaveAttribute("data-origin-parent", second)
       try await expect(field.locator("input[name='\(second)-relation']")).toHaveValue("translation_of,abridgment_of")
       try await expect(relation.locator(".dropdown-selected-text")).toContainText("Abridgment")
-      try await expect(origins.addButton).toHaveAttribute("aria-label", "Add origin 4.")
-      #expect(try await origins.choices("add").contains("Add origin 2.2."))
-      try await expect(field.locator(".origin-sentence-view")).toContainText("Web tests origin two one")
+      try await expect(field.locator(".origin-dag-view")).toContainText("Web tests origin two one")
+      try await expect(field.locator(".origin-dag-edge-label").filter(hasText: "translation and abridgment")).toHaveCount(1)
 
       // The voices and genres, each row back with its value.
       try await expect(section("work-voice")).toHaveCount(2)
@@ -184,15 +185,14 @@ struct SubmitTestamentDraftTests {
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.form)
       _ = try await page.evaluate(
-        #"localStorage.setItem('gnorium:draft:' + location.pathname, '{"rows:origins-biblio-record":"|origin-1\'];x|||\n|a|b|c|d|e\nzz","rows:testament":"9:3,abc","origin-1-title":"Kept", "x":')"#)
+        #"localStorage.setItem('gnorium:draft:' + location.pathname, '{"rows:origins-biblio-record":"|origin-1\'];x|||\n|a|b|c|d|e\nzz","rows:testament":"9:3,abc","title":"Kept", "x":')"#)
       try await page.openHydrated(Self.form)
       let field = page.locator(".origin-field-view")
-      try await expect(field.locator("[data-origin-row='true']")).toHaveCount(1)
-      try await expect(field.locator("input[name='origin-1-title']")).toHaveValue("Kept")
+      try await expect(field.locator("[data-origin-row='true']")).toHaveCount(0)
       try await expect(page.locator(".outliner-item[data-testament-draft='true'][data-outliner-removed='true']"))
         .toHaveCount(0)
-      try await TreeStepper(in: field).add("Add origin 2.")
-      try await expect(field.locator("[data-origin-row='true']")).toHaveCount(2)
+      try await field.locator(".origin-field-add-root").click()
+      try await expect(field.locator("[data-origin-row='true']")).toHaveCount(1)
       _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
     }
   }
@@ -220,22 +220,28 @@ struct SubmitTestamentDraftTests {
       try await page.locator("[data-item-list='work-voice'] > [data-item-add-btn='true'] .item-add-btn").click()
       try await expect(voices).toHaveCount(2)
       try await voices.nth(1).locator(".combobox-view input[type='text']").first.fill("Web tests Voice Two")
-      try await title("origin-1").fill("Web tests origin one")
-      // The tree's steppers add and remove (user, 2026-11-03).
-      let origins = TreeStepper(in: field)
       let testaments = TreeStepper(page, tree: "submission-tree-outliner")
-      try await origins.add("Add origin 2.")
+      try await field.locator(".origin-field-add-root").click()
+      try await expect(rows).toHaveCount(1)
+      let first = try #require(try await rows.nth(0).getAttribute("data-origin-key"))
+      try await title(first).fill("Web tests origin one")
+      try await rows.nth(0).locator(".origin-field-done-step").click()
+
+      try await field.locator(".origin-field-add-root").click()
       try await expect(rows).toHaveCount(2)
       let second = try #require(try await rows.nth(1).getAttribute("data-origin-key"))
       try await title(second).fill("Web tests origin two")
-      try await origins.add("Add origin 2.1.")
+      try await rows.nth(1).locator(".origin-field-add-child").click()
       try await expect(rows).toHaveCount(3)
       let nested = try #require(try await rows.nth(2).getAttribute("data-origin-key"))
       try await title(nested).fill("Web tests origin two one")
-      try await origins.add("Add origin 3.")
+      try await rows.nth(2).locator(".origin-field-done-step").click()
+
+      try await field.locator(".origin-field-add-root").click()
       try await expect(rows).toHaveCount(4)
       let third = try #require(try await rows.nth(3).getAttribute("data-origin-key"))
       try await title(third).fill("Web tests origin three")
+      try await rows.nth(3).locator(".origin-field-done-step").click()
       let carrier = page.locator(".dropdown-view:has(#testament-carrier)")
       try await carrier.locator(".dropdown-trigger").click()
       try await carrier.locator(".dropdown-option[data-value='print']").click()
@@ -264,12 +270,12 @@ struct SubmitTestamentDraftTests {
       try await expect(page.locator(".alert-view").filter(hasText: "Sign in to submit a testament.")).toHaveCount(1)
 
       try await expect(rows, timeout: .seconds(15)).toHaveCount(4)
-      try await expect(title("origin-1")).toHaveValue("Web tests origin one")
+      try await expect(title(first)).toHaveValue("Web tests origin one")
       try await expect(title(second)).toHaveValue("Web tests origin two")
       try await expect(title(nested)).toHaveValue("Web tests origin two one")
       try await expect(title(third)).toHaveValue("Web tests origin three")
-      try await expect(field.locator(".origin-field-steps .record-node-number")).toHaveTexts(["1.", "2.", "2.1.", "3."])
-      try await expect(origins.addButton).toHaveAttribute("aria-label", "Add origin 4.")
+      try await expect(rows.nth(2)).toHaveAttribute("data-origin-parent", second)
+      try await expect(field.locator(".origin-dag-view")).toContainText("Web tests origin two one")
       try await expect(voices).toHaveCount(2)
       try await expect(page.locator("input[name='work-voice-item2-text-input']")).toHaveValue("Web tests Voice Two")
       try await expect(page.locator("#testament-carrier")).toHaveValue("print")

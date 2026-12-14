@@ -119,14 +119,13 @@ struct DraftSourcesTests {
       try await name.fill("Sir Henry Bunbury")
       let owner = page.locator("[data-item-list='former-owner'] > [data-item-section='true']").first
       let row = try #require(try await owner.getAttribute("data-row-id"))
-      // The copy cites the owner: a sourceless work, two quotes, the second
-      // only probable.
-      let view = page.locator(".outgoing-citations-view:has(#outgoing-citations-5)")
-      try await view.locator(".outgoing-citations-actions .outgoing-citations-add").click()
-      let citations = view.locator(".outgoing-citations-list > .outgoing-citation-group")
+      // The copy supports the owner: a sourceless work, two quotes.
+      let view = page.locator(".supported-by-view:has(#supported-by-5)")
+      try await view.locator(".supported-by-actions .supported-by-add").click()
+      let citations = view.locator(".supported-by-list > .supported-by-group")
       try await expect(citations).toHaveCount(1)
       let card = citations.first
-      let claim = card.locator(".outgoing-citation-claim")
+      let claim = card.locator(".supported-by-claim")
       try await claim.locator(".dropdown-trigger").click()
       try await claim.locator(".dropdown-option[data-value='formerOwners:\(row)']").filter(visible: true).first.click()
       let source = card.locator(".evidence-source-view")
@@ -138,20 +137,25 @@ struct DraftSourcesTests {
       try await expect(quotes).toHaveCount(2)
       try await expect(Self.pane(quotes.nth(1)), timeout: .seconds(15)).toBeAttached()
       try await Self.pane(quotes.nth(1)).fill("Sold by Sir Henry Bunbury.")
-      // Origin 1 cites its own source, its claim the step itself.
-      try await page.locator(".origin-field-view input[name='origin-1-title']").fill("Web tests draft origin")
+      // Origin 1 cites its own source, its claim the step itself (opened in its modal).
+      try await page.locator(".origin-field-view .origin-field-add-root").click()
       let step = page.locator(".origin-field-view [data-origin-row='true']").first
-      let stepView = step.locator(".outgoing-citations-view")
-      try await stepView.locator(".outgoing-citations-actions .outgoing-citations-add").click()
-      let stepCitations = stepView.locator(".outgoing-citations-list > .outgoing-citation-group")
+      try await expect(step.locator("dialog.origin-field-modal")).toHaveAttribute("open")
+      let stepKey = try #require(try await step.getAttribute("data-origin-key"))
+      try await step.locator("input[name='\(stepKey)-title']").fill("Web tests draft origin")
+      let stepView = step.locator(".supported-by-view")
+      try await stepView.locator(".supported-by-actions .supported-by-add").click()
+      let stepCitations = stepView.locator(".supported-by-list > .supported-by-group")
       try await expect(stepCitations).toHaveCount(1)
       let stepSource = stepCitations.first.locator(".evidence-source-view")
       try await stepSource.locator("input[name$='-source-url-title']").fill("A History of the Origin")
       try await expect(Self.pane(Self.cards(stepSource).first), timeout: .seconds(15)).toBeAttached()
       try await Self.pane(Self.cards(stepSource).first).fill("Translated from the Latin.")
+      try await step.locator(".origin-field-done-step").click()
+      try await expect(step.locator("dialog.origin-field-modal")).not.toHaveAttribute("open")
 
       let kept = try await Self.kept(page, holding: "Translated from the Latin.")
-      #expect(kept.contains("rows:citations") && kept.contains("rows:row-ids"), "the draft records the citations and rows")
+      #expect(kept.contains("rows:supports") && kept.contains("rows:row-ids"), "the draft records the supports and rows")
 
       _ = try await page.reload()
       try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
@@ -181,13 +185,15 @@ struct DraftSourcesTests {
       #expect(posted.contains("\"claims\":[\"formerOwners:\(row)\"]"), "its claim: \(posted)")
       #expect(posted.contains("Bought of Sir Henry Bunbury.") && posted.contains("Sold by Sir Henry Bunbury."), "both quotes: \(posted)")
       #expect(!posted.contains("certaint"), "no quote's certainty is posted: \(posted)")
-      // The step's citation back, posted in its row.
+      // The step's support back (open its modal from the restored live DAG), posted in its row.
+      try await page.locator(".origin-field-view .origin-dag-node[data-origin-step-key='\(stepKey)']").click()
+      try await expect(step.locator("dialog.origin-field-modal")).toHaveAttribute("open")
       try await expect(stepCitations).toHaveCount(1)
       try await expect(stepSource.locator("input[name$='-source-url-title']")).toHaveValue("A History of the Origin")
       try await expect(Self.pane(Self.cards(stepSource).first), timeout: .seconds(15))
         .toHaveText("Translated from the Latin.")
       let origins = try await Self.posted(page, "input[name='origins-json']", holding: "Translated from the Latin.")
-      #expect(origins.contains("Translated from the Latin."), "the step posts its citation: \(origins)")
+      #expect(origins.contains("Translated from the Latin."), "the step posts its support: \(origins)")
 
       _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
       try await page.expectNoErrors()

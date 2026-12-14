@@ -33,8 +33,12 @@ struct OriginFormStampTests {
       try await page.openHydrated(Self.form)
       let field = page.locator(".origin-field-view").first
       let rows = field.locator("[data-origin-row='true']")
+      try await expect(rows).toHaveCount(0)
+      try await field.locator(".origin-field-add-root").click()
       try await expect(rows).toHaveCount(1)
       let row = rows.first
+      let modal = row.locator("dialog.origin-field-modal")
+      try await expect(modal).toHaveAttribute("open")
       let key = try #require(try await row.getAttribute("data-origin-key"))
 
       // An exact date offers a Month and a Day, as a work's date does.
@@ -55,19 +59,20 @@ struct OriginFormStampTests {
       let json = field.locator("input[name='origins-json']")
       let posted = try await json.inputValue()
       #expect(posted.contains("\"month\":\"january\",\"day\":28"))
+      try await row.locator(".origin-field-done-step").click()
+      try await expect(modal).not.toHaveAttribute("open")
 
-      // The tree's stepper at its first place, "+ Origin 2." after the
-      // first step: the new step is there within one frame of the click,
-      // with its own Month and Day.
-      try await expect(TreeStepper(in: field).addButton).toHaveAttribute("aria-label", "Add origin 2.")
+      // "+ Origin" stamps a second step within one frame of the click, with its
+      // own Month and Day.
       let added = try await page.evaluate(
         Self.addedWithinAFrame(
-          "'.origin-field-view .outliner-stepper-add .outliner-stepper-button'",
+          "'.origin-field-view .origin-field-add-root'",
           "'.origin-field-view [data-origin-row=\"true\"]'"), as: Int.self)
       #expect(added == 1)
       try await expect(rows).toHaveCount(2)
       let second = try #require(try await rows.nth(1).getAttribute("data-origin-key"))
       #expect(second != key)
+      try await expect(rows.nth(1).locator("dialog.origin-field-modal")).toHaveAttribute("open")
       try await expect(rows.nth(1).locator("input[name='\(second)-day']")).toHaveCount(1)
       try await expect(rows.nth(1).locator("input[name='\(second)-month']")).toHaveCount(1)
       // Its controls bound: its date's qualifier works.
@@ -76,27 +81,30 @@ struct OriginFormStampTests {
       try await secondQualifier.locator(".dropdown-option[data-value='exact']").filter(visible: true).first.click()
       try await expect(rows.nth(1).locator(".form-date-day-group")).toBeVisible()
 
-      // "+ Origin 2.1.", stepped to: a step under it, at once too.
-      #expect(try await TreeStepper(in: field).choose("add", "Add origin 2.1."))
+      // "+ Origin" inside step 2's "Origins of this step" stamps a child step
+      // within one frame too.
       let nested = try await page.evaluate(
         Self.addedWithinAFrame(
-          "'.origin-field-view .outliner-stepper-add .outliner-stepper-button'",
+          "'.origin-field-view [data-origin-key=\"\(second)\"] .origin-field-add-child'",
           "'.origin-field-view [data-origin-row=\"true\"]'"), as: Int.self)
       #expect(nested == 1)
       try await expect(rows).toHaveCount(3)
+      try await rows.nth(2).locator(".origin-field-done-step").click()
+      try await expect(rows.nth(2).locator("dialog.origin-field-modal")).not.toHaveAttribute("open")
 
-      // No citations yet: the empty list takes no gap above "+ Support".
-      try await expect(row.locator(".outgoing-citations-list")).toHaveCSS("display", "none")
-      // "+ Support" (user, 2026-11-03): a card at once, its claim the step,
-      // its Source's accordion of fields, its record field asked for; its
-      // quote under them, its artifact alone; then "+ Quote", "− Quote" and
-      // "− Source".
+      // Reopen the first step from the live DAG and stamp a Support card.
+      try await field.locator(".origin-dag-node[data-origin-step-key='\(key)']").click()
+      try await expect(modal).toHaveAttribute("open")
+      // No supports yet: the empty list takes no gap above "+ Support".
+      try await expect(row.locator(".supported-by-list")).toHaveCSS("display", "none")
+      // "+ Support": a card at once, its claim the step, its Source accordion
+      // of fields, its record field asked for; its quote under them.
       let quotes = try await page.evaluate(
         Self.addedWithinAFrame(
-          "'.origin-field-view [data-origin-row=\"true\"] .outgoing-citations-add'",
-          "'.origin-field-view .outgoing-citation'"), as: Int.self)
+          "'.origin-field-view [data-origin-key=\"\(key)\"] .supported-by-add'",
+          "'.origin-field-view .supported-by-citation'"), as: Int.self)
       #expect(quotes == 1)
-      let citation = field.locator(".outgoing-citation").first
+      let citation = row.locator(".supported-by-citation").first
       let source = citation.locator(".evidence-source-view")
       try await expect(source.locator(".source-accordion-view .accordion-title").first).toHaveText("Source")
       try await expect(source.locator(".quote-passage-record .origin-record-field-view"), timeout: .seconds(15))
@@ -106,11 +114,11 @@ struct OriginFormStampTests {
       // No quote asks a Certainty (user, 2026-11-11): the step's own says it.
       try await expect(source.locator("input[name$='-certainty']")).toHaveCount(0)
       try await expect(source.locator(".source-accordion-view .quote-passage-quote")).toHaveCount(1)
-      // A new source's row: "+ Quote", then "− Source".
+      // Remove citation removes its support card.
       let remove = citation.locator(".quote-passage-actions .quote-passage-citation-remove")
-      try await expect(remove).toHaveText("Source")
+      try await expect(remove).toHaveText("Citation")
       try await remove.click()
-      try await expect(field.locator(".outgoing-citation")).toHaveCount(0)
+      try await expect(field.locator(".supported-by-citation")).toHaveCount(0)
     }
   }
 

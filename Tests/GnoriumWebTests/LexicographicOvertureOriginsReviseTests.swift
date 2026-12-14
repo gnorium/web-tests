@@ -51,12 +51,16 @@ struct LexicographicOvertureOriginsReviseTests {
         try await tab.expectNoHorizontalOverflow()
         let block = tab.locator("[data-revise-form] .origin-field-view")
         try await expect(block).toHaveCount(1)
+        try await block.locator(".origin-field-add-root").click()
         let row = block.locator("[data-origin-row='true']").first
+        try await expect(row.locator("dialog.origin-field-modal")).toHaveAttribute("open")
         let relation = row.locator(".dropdown-view").first
         try await relation.locator(".dropdown-trigger").click()
         try await relation.locator(".dropdown-option[data-value='inherited_from']").click()
         try await relation.locator(".dropdown-trigger").click()
         try await row.locator("input[name$='-form']").first.fill("webtestsetymon")
+        try await row.locator(".origin-field-done-step").click()
+        try await expect(row.locator("dialog.origin-field-modal")).not.toHaveAttribute("open")
         try await tab.locator("button[type='submit']").filter(hasText: "Suggest").click()
         // Suggest lands on the overture, at the suggestion's locution.
         try await expect(tab, timeout: .seconds(15)).toHaveURL("the overture at its locution") { url in
@@ -72,7 +76,7 @@ struct LexicographicOvertureOriginsReviseTests {
         try await expect(tab.locator("main")).toContainText("webtestsetymon")
         // The thread's line names Origins among what changed.
         try await tab.openHydrated(page)
-        try await expect(tab.locator(".thread")).toContainText("Origins")
+        try await expect(tab.locator(".thread")).toContainText("Origin")
       }
     } catch {
       remove()

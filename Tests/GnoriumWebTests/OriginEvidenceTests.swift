@@ -150,30 +150,36 @@ struct OriginEvidenceTests {
       let overture = scratch.path
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
         try await page.openHydrated("\(overture)/revise")
-        let rows = page.locator("[data-revise-form] .origin-field-view [data-origin-row='true']")
+        let field = page.locator("[data-revise-form] .origin-field-view")
+        let rows = field.locator("[data-origin-row='true']")
         try await expect(rows).toHaveCount(2)
         let second = rows.nth(1)
-        // Its Incoming supports (user, 2026-11-03): "+ Support" stamps a
-        // card, its claim the step itself, its Source the form's.
-        let add = second.locator(".outgoing-citations-actions .outgoing-citations-add")
+        let secondKey = try #require(try await second.getAttribute("data-origin-key"))
+        // Open the second origin step's modal from the live DAG.
+        try await field.locator(".origin-dag-node[data-origin-step-key='\(secondKey)']").click()
+        try await expect(second.locator("dialog.origin-field-modal")).toHaveAttribute("open")
+        // Open Supported by inside the step modal if closed.
+        let supSummary = second.locator(".supported-by-accordion > .accordion-details > .accordion-summary").first
+        let add = second.locator(".supported-by-actions .supported-by-add")
+        if !(try await add.isVisible()) { try await supSummary.click() }
         try await expect(add).toHaveText("Support")
         try await expect(add).toHaveAttribute("aria-label", "Add support")
         try await add.click()
-        let citation = second.locator(".outgoing-citations-list > .outgoing-citation-group")
+        let citation = second.locator(".supported-by-list > .supported-by-group")
         let card = citation.locator(".evidence-source-view")
         try await expect(card).toHaveCount(1)
         // Its record field in place (it is asked for as the box comes),
         // so nothing moves under the next press.
         try await expect(card.locator(".quote-passage-record .origin-record-field-view"), timeout: .seconds(15))
           .toHaveCount(1)
-        // Removed by its own "− Support", added again.
+        // Removed by its own "− Citation", added again.
         try await citation.locator(".quote-passage-actions .quote-passage-citation-remove").click()
         try await expect(card).toHaveCount(0)
         try await add.click()
         try await expect(card).toHaveCount(1)
         try await expect(card.locator(".quote-passage-record .origin-record-field-view"), timeout: .seconds(15))
           .toHaveCount(1)
-        try await expect(rows.nth(0).locator(".outgoing-citation")).toHaveCount(0)
+        try await expect(rows.nth(0).locator(".supported-by-citation")).toHaveCount(0)
         // Its Source: its URL in its accordion, the quote typed in its Quote
         // card's text pane.
         try await expect(card.locator(".source-accordion-view .accordion-title").first).toHaveText("Source")
@@ -186,9 +192,11 @@ struct OriginEvidenceTests {
         // into.
         try await page.addForm(in: card, from: ".quote-typed-word[data-typed-word='2']")
         try await expect(card.locator(".quote-typed-word[data-highlight='title']")).toHaveText("quartos")
+        try await second.locator(".origin-field-done-step").click()
+        try await expect(second.locator("dialog.origin-field-modal")).not.toHaveAttribute("open")
         try await page.expectNoHorizontalOverflow()
         if let folder = ProcessInfo.processInfo.environment["NOTE_SCREENSHOTS"] {
-          _ = try await card.evaluate("(el) => el.scrollIntoView({ block: 'center' })")
+          _ = try await field.evaluate("(el) => el.scrollIntoView({ block: 'center' })")
           try await page.screenshot(
             to: URL(fileURLWithPath: folder).appendingPathComponent("origin-quote-revise-\(layout).png"))
         }
@@ -220,9 +228,9 @@ struct OriginEvidenceTests {
             to: URL(fileURLWithPath: folder).appendingPathComponent("origin-quote-thread-\(layout).png"))
         }
 
-        // The revision's page draws the quote under its origin.
+        // The revision's page draws the quote inside its origin step modal.
         try await page.openHydrated("\(overture)/revisions/\(revision)")
-        try await expect(page.locator(".outgoing-citations-view .attestation-view").first).toBeAttached()
+        try await expect(page.locator(".supported-by-view .attestation-view").first).toBeAttached()
         try await page.expectNoHorizontalOverflow()
 
         // A madrigal whose origin is the one revised.
@@ -261,23 +269,21 @@ struct OriginEvidenceTests {
         try await expect(page.locator(".mission-control-object-header-status-chip"), timeout: .seconds(15))
           .toHaveText("Permitted")
         try await page.openHydrated(revised.work.path)
-        let evidence = page.locator(".origin-view .outgoing-citations-view")
+        // Open the second origin step's modal from the DAG and verify its Supported by attestation.
+        try await page.locator(".origin-view .origin-dag-node").filter(hasText: "Web tests source two").first.click()
+        let openModal = page.locator(".origin-view dialog.origin-step-modal[open]")
+        try await expect(openModal).toHaveCount(1)
+        let evidence = openModal.locator(".supported-by-view")
         try await expect(evidence.locator(".attestation-view")).toHaveCount(1)
         // Under the second origin, the first has none.
-        let order = try await page.evaluate(
-          """
-          (() => {
-            const quote = document.querySelector('.origin-view .outgoing-citations-view .attestation-view');
-            const step = quote && quote.closest('.outliner-item, [data-origin-id]');
-            return step ? step.textContent.includes('Web tests source two') && !step.textContent.includes('Web tests source one') : false;
-          })()
-          """)
-        #expect(order == .bool(true), "the quote is not under its origin")
+        try await expect(openModal).toContainText("Web tests source two")
+        try await expect(openModal).not.toContainText("Web tests source one")
+        try await expect(page.locator(".origin-view .supported-by-view .attestation-view")).toHaveCount(1)
         if let folder = ProcessInfo.processInfo.environment["NOTE_SCREENSHOTS"] {
-          _ = try await evidence.first.evaluate("(el) => el.scrollIntoView({ block: 'center' })")
           try await page.screenshot(
             to: URL(fileURLWithPath: folder).appendingPathComponent("origin-quote-record-\(layout).png"))
         }
+        try await page.keyboard.press("Escape")
         try await page.expectNoHorizontalOverflow()
       }
     } catch {

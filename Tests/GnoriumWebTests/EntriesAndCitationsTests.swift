@@ -109,9 +109,9 @@ struct EntriesAndCitationsTests {
         """)
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated(cited.path)
-        // Entries always come above Citations (user, 2026-09-30).
+        // Entries always come above Mentioned by (user, 2026-09-30).
         let order = try await page.evaluate(
-          "(() => { const e = document.querySelector('#record-entries'), c = document.querySelector('#record-citations'); return e && c && (e.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? 'above' : 'not above'; })()"
+          "(() => { const e = document.querySelector('#record-entries'), c = document.querySelector('#record-mentioned-by'); return e && c && (e.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? 'above' : 'not above'; })()"
         ).string
         #expect(order == "above")
         // Its entries in canons: the catalog's, referred to as a record is.
@@ -125,19 +125,19 @@ struct EntriesAndCitationsTests {
         try await expect(row).toContainText("WEB TESTS HEADING")
         try await expect(row.locator("a[href='\(catalogPath)/vignettes/\(catalog.versionID)?frame=2']")).toHaveCount(1)
         try await expect(row).not.toContainText("Canon")
-        // The works citing it in running text, one row each with how many.
-        let citations = page.locator("#record-citations")
+        // The works mentioning it in running text, one row each with how many.
+        let citations = page.locator("#record-mentioned-by")
         try await citations.locator(".accordion-summary").first.click()
-        let rows = citations.locator(".citations-work")
+        let rows = citations.locator(".linked-works-item")
         try await expect(rows).toHaveCount(2)
         try await expect(citations.locator(".filter-bar-view")).toHaveCount(1)
         let lettersRow = rows.filter(hasText: letters.title)
-        try await expect(lettersRow.locator(".citations-count")).toHaveText("3 mentions")
-        try await expect(rows.filter(hasText: catalog.title).locator(".citations-count")).toHaveText("1 mention")
-        // Its Incoming mentions count them, its Citations datum at their
-        // head (user, 2026-11-03), no longer in its Metadata.
+        try await expect(lettersRow.locator(".linked-works-count")).toHaveText("3 mentions")
+        try await expect(rows.filter(hasText: catalog.title).locator(".linked-works-count")).toHaveText("1 mention")
+        // Its Mentioned by counts them, its Mentions datum at their head,
+        // no longer in its Metadata.
         try await expect(
-          citations.locator(".incoming-citations-body > .datum-view").filter(hasText: "Mentions").locator(".datum-value")
+          citations.locator(".linked-records-body > .datum-view").filter(hasText: "Mentions").locator(".datum-value")
         ).toHaveText("2 works")
         let metadata = page.locator("#record-metadata")
         try await metadata.locator(".accordion-summary").first.click()
@@ -145,22 +145,22 @@ struct EntriesAndCitationsTests {
         try await page.expectNoHorizontalOverflow()
 
         // Filtered by type: the catalog alone.
-        try await page.openHydrated("\(cited.path)?type=catalog#record-citations")
-        try await expect(page.locator("#record-citations .citations-work")).toHaveCount(1)
-        try await expect(page.locator("#record-citations .citations-work")).toContainText(catalog.title)
+        try await page.openHydrated("\(cited.path)?type=catalog#record-mentioned-by")
+        try await expect(page.locator("#record-mentioned-by .linked-works-item")).toHaveCount(1)
+        try await expect(page.locator("#record-mentioned-by .linked-works-item")).toContainText(catalog.title)
 
-        // The pair's page: every citation between the two, the catalog's in the entry it stands in.
+        // The pair's page: every mention between the two, the catalog's in the entry it stands in.
         try await page.openHydrated(
           "\(cited.path)/citations?biblio-record=\(catalog.recordID)&direction=citations")
-        try await expect(page.locator("h1")).toHaveText("Incoming mentions from \(catalog.title)")
-        let table = page.locator(".record-citations-table")
+        try await expect(page.locator("h1")).toHaveText("Mentioned by \(catalog.title)")
+        let table = page.locator(".record-mentions-table")
         try await expect(table).toContainText("ANOTHER HEADING")
         try await expect(table).toContainText("Cited 1")
         try await expect(table.locator("th[data-table-column-id='testament']")).toHaveText("Testament")
         try await expect(table.locator("a[href='\(cited.path)#record-row-\(targetNode)']")).toHaveCount(1)
         try await expect(table).toContainText("Inferred: surrounding sentence; similarity 0.750 (not a probability); separation 0.250")
         let inferenceSize = try await page.evaluate(
-          "getComputedStyle(document.querySelector('.record-citations-placement small')).fontSize"
+          "getComputedStyle(document.querySelector('.record-mentions-placement small')).fontSize"
         ).string
         #expect(inferenceSize == "16px")
         // Machine work needs no mark: no column says who linked it.
@@ -203,9 +203,9 @@ struct EntriesAndCitationsTests {
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated(word.path)
         let order = try await page.evaluate(
-          "(() => { const e = document.querySelector('#record-entries'), c = document.querySelector('#record-citations'); return e && c && (e.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? 'above' : 'not above'; })()"
+          "(() => { const e = document.querySelector('#record-entries'), c = document.querySelector('#record-mentioned-by'); return e && c && (e.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) ? 'above' : 'not above'; })()"
         ).string
-        #expect(order == "above", "Entries always come above Citations.")
+        #expect(order == "above", "Entries always come above Mentioned by.")
         let entries = page.locator("#record-entries")
         try await entries.locator(".accordion-summary").first.click()
         let row = entries.locator(".entries-entry")
@@ -213,10 +213,10 @@ struct EntriesAndCitationsTests {
         try await expect(row.locator("a[href='\(dictionaryPath)']")).toHaveCount(1)
         try await expect(row).toContainText("Dictionary")
         try await expect(row).toContainText(word.title.uppercased())
-        let citations = page.locator("#record-citations")
+        let citations = page.locator("#record-mentioned-by")
         try await citations.locator(".accordion-summary").first.click()
-        try await expect(citations.locator(".citations-work")).toHaveCount(1)
-        try await expect(citations.locator(".citations-count")).toHaveText("2 mentions")
+        try await expect(citations.locator(".linked-works-item")).toHaveCount(1)
+        try await expect(citations.locator(".linked-works-count")).toHaveText("2 mentions")
         try await page.expectNoHorizontalOverflow()
 
         // The biblio-records sidebar's Canons: the list filtered to the reference types.

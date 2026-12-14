@@ -17,6 +17,7 @@ struct DropdownCheckboxTests {
     do {
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
         try await page.openHydrated("/mission-control/submit/bibliographic/testament")
+        try await page.locator(".submit-testament-form .origin-field-view .origin-field-add-root").click()
         let relation = page.locator(".submit-testament-form .origin-field-view [data-origin-row='true'] .dropdown-view").first
         try await relation.locator(".dropdown-trigger").click()
         try await expect(relation.locator(".dropdown-menu")).toHaveAttribute("data-open", "true")

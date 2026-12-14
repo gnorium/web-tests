@@ -13,7 +13,7 @@ import WebTestsTesting
 /// are picked as any quote's (a text selection and "+ Form"), never
 /// matched by the owner's name. The copy's list posts as JSON, each new
 /// card its claim and its Source, its forms by place.
-@Suite("Incoming supports")
+@Suite("Supported by")
 struct FormerOwnerSourcesTests {
   static let form = "/mission-control/submit/bibliographic/testament"
 
@@ -26,7 +26,7 @@ struct FormerOwnerSourcesTests {
       try await page.openHydrated(Self.form)
 
       try await page.locator("input[name='former-owner-item1-text-input']").fill("Sir Henry Bunbury")
-      let view = page.locator(".outgoing-citations-view:has(#outgoing-citations-5)")
+      let view = page.locator(".supported-by-view:has(#supported-by-5)")
       try await expect(view).toHaveCount(1)
       // Its owners' Start and End cards stacked, one column.
       let owner = page.locator("[data-item-list='former-owner'] > [data-item-section='true']").first
@@ -40,14 +40,14 @@ struct FormerOwnerSourcesTests {
       #expect(stacked == true, "Start over End, one column")
 
       // "+ Support": a card, its Claim offering the owner by name.
-      let add = view.locator(".outgoing-citations-actions .outgoing-citations-add")
+      let add = view.locator(".supported-by-actions .supported-by-add")
       try await expect(add).toHaveText("Support")
       try await expect(add).toHaveAttribute("aria-label", "Add support")
       try await add.click()
-      let cards = view.locator(".outgoing-citations-list > .outgoing-citation-group")
+      let cards = view.locator(".supported-by-list > .supported-by-group")
       try await expect(cards).toHaveCount(1)
       let card = cards.first
-      let claim = card.locator(".outgoing-citation-claim")
+      let claim = card.locator(".supported-by-claim")
       // A trail (`BreadcrumbLabelView`): "Former owner", its chevron, the
       // owner's name.
       let offered = claim.locator(".dropdown-option[data-value^='formerOwners:'] .breadcrumb-label-view")
@@ -158,7 +158,7 @@ struct FormerOwnerSourcesTests {
       // Its card holds "+ Citation" and "− Support" (user, 2026-11-16);
       // its one citation's "− Citation" lets the citation go, and its card with
       // its last.
-      try await expect(card.locator(".outgoing-citation-card-actions .button-label")).toHaveTexts(["Citation", "Support"])
+      try await expect(card.locator(".supported-by-card-actions .button-label")).toHaveTexts(["Citation", "Support"])
       let remove = card.locator(".quote-passage-actions .quote-passage-citation-remove")
       try await expect(remove).toHaveText("Citation")
       try await expect(remove).toHaveAttribute("aria-label", "Remove citation")
@@ -186,10 +186,10 @@ struct FormerOwnerSourcesTests {
       try await page.openHydrated(Self.form)
 
       try await page.locator("input[name='former-owner-item1-text-input']").fill("Sir Henry Cavendish")
-      let view = page.locator(".outgoing-citations-view:has(#outgoing-citations-5)")
-      try await view.locator(".outgoing-citations-actions .outgoing-citations-add").click()
-      let card = view.locator(".outgoing-citations-list > .outgoing-citation-group").first
-      let claim = card.locator(".outgoing-citation-claim")
+      let view = page.locator(".supported-by-view:has(#supported-by-5)")
+      try await view.locator(".supported-by-actions .supported-by-add").click()
+      let card = view.locator(".supported-by-list > .supported-by-group").first
+      let claim = card.locator(".supported-by-claim")
       try await claim.locator(".dropdown-trigger").click()
       try await claim.locator(".dropdown-option[data-value^='formerOwners:']").filter(visible: true).first.click()
       let source = card.locator(".evidence-source-view")
@@ -241,9 +241,9 @@ struct FormerOwnerSourcesTests {
         try await page.openHydrated(Self.form)
 
         try await page.locator("input[name='former-owner-item1-text-input']").fill("Sir Henry Bunbury")
-        let view = page.locator(".outgoing-citations-view:has(#outgoing-citations-5)")
-        try await view.locator(".outgoing-citations-actions .outgoing-citations-add").click()
-        let card = view.locator(".outgoing-citations-list > .outgoing-citation-group").first
+        let view = page.locator(".supported-by-view:has(#supported-by-5)")
+        try await view.locator(".supported-by-actions .supported-by-add").click()
+        let card = view.locator(".supported-by-list > .supported-by-group").first
         let source = card.locator(".evidence-source-view")
         try await expect(source.locator(".quote-passage-accessed, input[name$='-source-url-accessed']")).toHaveCount(0)
 

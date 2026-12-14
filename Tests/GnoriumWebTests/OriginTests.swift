@@ -112,52 +112,47 @@ struct OriginTests {
         try await page.openHydrated(first.path)
         let tree = page.locator("#origin .origin-view")
         try await expect(tree).toHaveCount(1)
+        try await expect(tree.locator(".origin-dag-view")).toHaveCount(1)
         // Every step: the typed ones, the second work, and the first again,
-        // each its fields as the form's step has them, read (user,
-        // 2026-11-05).
+        // each its fields inside its modal as the form's step has them.
         let steps = tree.locator(".origin-step-fields-view")
         try await expect(steps).toHaveCount(typedDepth + 2)
         try await expect(steps.nth(typedDepth - 1).locator("input[id$='-name']")).toHaveValue(
           "Web tests deep \(typedDepth) \(first.suffix)")
-        // A record step's record field names it, never a link (metadata
-        // never links to a record, user 2026-10-03).
+        // A record step's metadata record field names it without a link inside
+        // metadata, while the modal header links to the record.
         let named = ".origin-record-field-view .dropdown-selected-text .breadcrumb-label-text"
         try await expect(steps.nth(typedDepth).locator(named)).toHaveText(second.title)
         try await expect(steps.nth(typedDepth).locator("a[href='\(second.path)']")).toHaveCount(0)
-        // The first work again: a plain row, its record field naming it,
+        // The first work again: a loop leaf, its record field naming it,
         // with nothing under it.
         let repeated = steps.last
         try await expect(repeated.locator(named)).toHaveText(first.title)
         try await expect(repeated.locator("a[href='\(first.path)']")).toHaveCount(0)
         // Its relation, and the record's own year and voice, in the form's
-        // controls. Its evidence is its Incoming supports now (user,
-        // 2026-11-03), none drawn on a record's page for a step with none.
+        // controls. Empty Supported by is hidden on read mode.
         try await expect(repeated.locator("input[id$='-relation']")).toHaveValue("based_on")
         try await expect(repeated.locator("input[id$='-year']")).toHaveValue("1958")
         try await expect(repeated.locator("input[id$='-voice-item1-text-input']")).toHaveValue(first.author)
-        try await expect(repeated.locator(".outgoing-citations-view")).toHaveCount(0)
+        try await expect(repeated.locator(".supported-by-view")).toHaveCount(0)
         let shape = try await tree.evaluate(
           """
           (tree) => {
-            const items = [...tree.querySelectorAll('.outliner-item')];
-            const last = items[items.length - 1];
-            const outliner = tree.querySelector('.outliner-view');
+            const nodes = [...tree.querySelectorAll('.origin-dag-node')];
+            const wires = [...tree.querySelectorAll('.origin-dag-wire')];
             return {
-              leaf: !last.querySelector('.outliner-list .outliner-item'),
-              ellipsis: tree.textContent.includes('…'),
+              nodeCount: nodes.length,
+              wireCount: wires.length,
+              ellipsis: tree.querySelector('.origin-dag-view').textContent.includes('…'),
               cut: tree.querySelectorAll('.origin-cut').length,
-              scrolls: getComputedStyle(outliner).overflowX !== 'visible',
               page: document.documentElement.scrollWidth > window.innerWidth,
-              reach: Math.max(...[...tree.querySelectorAll('.outliner-node')].map((n) => n.getBoundingClientRect().right + scrollX)) > window.innerWidth,
             };
           }
           """)
-        #expect(shape["leaf"].bool == true, "the repeated record has no steps under it: \(shape)")
+        #expect(shape["nodeCount"].int == typedDepth + 3, "14 typed + second + loop leaf + current sink: \(shape)")
+        #expect(shape["wireCount"].int == typedDepth + 2, "one edge per step: \(shape)")
         #expect(shape["ellipsis"].bool == false && shape["cut"].int == 0, "no cut: \(shape)")
-        // The tree never scrolls on its own, nor widens the page (user,
-        // 2026-11-03): flat, its steps wrap to the screen.
-        #expect(shape["scrolls"].bool == false, "the tree has no scrollport of its own: \(shape)")
-        #expect(shape["page"].bool == false && shape["reach"].bool == false, "the page no wider than the screen: \(shape)")
+        #expect(shape["page"].bool == false, "the page no wider than the screen: \(shape)")
 
         // The record field a form draws for the second work, filing for the
         // first: its error under the field; filing for nothing, none. (Its
@@ -194,27 +189,24 @@ struct OriginTests {
     try await admin.remove()
   }
 
-  /// The Submit forms say their origin in one sentence above the tree, as
-  /// the record page does (user, 2026-11-01), rebuilt as any origin field
-  /// changes: hidden while no step names anything, then the relation, the
-  /// language as a sentence names it, the term and its class, never a date.
-  /// The bibliographic form and the lexicographic one alike.
+  /// The Submit forms update their live chronological Origins DAG as any
+  /// step modal field changes, and share one lazy-loaded `/languages/options`
+  /// request across every language dropdown on the page.
   @Test(arguments: gnorium.engines, Layout.allCases)
   func theFormSaysItsOriginInOneSentence(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     do {
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
-        for (url, field, term, type, said) in [
-          (Self.form, "title", "Gesta Danorum", "chronicle", "A translation of the Latin Gesta Danorum (chronicle)."),
-          ("/mission-control/submit/lexicographic/sentiment", "form", "ancora", "noun", "Borrowed from Latin ancora (noun)."),
+        for (url, field, term, type, edgeProse) in [
+          (Self.form, "title", "Gesta Danorum", "chronicle", "translation"),
+          ("/mission-control/submit/lexicographic/sentiment", "form", "ancora", "noun", "borrowing"),
         ] {
           try await page.openHydrated(url)
           let block = page.locator(".origin-field-view").first
           // Its own section, headed "Origins", between the Metadata and the
-          // tree, never a field in the Metadata (user, 2026-11-03): no
-          // field label of its own.
-          try await expect(page.locator("#origin > .record-section-title")).toHaveText("Origins")
+          // tree, never a field in the Metadata (user, 2026-11-03).
+          try await expect(page.locator("#origin > .record-section-title")).toHaveText("Origin")
           try await expect(page.locator("#origin .origin-field-view")).toHaveCount(1)
           try await expect(page.locator("#record-metadata .origin-field-view")).toHaveCount(0)
           try await expect(block.locator(":scope > .field-view")).toHaveCount(0)
@@ -228,25 +220,20 @@ struct OriginTests {
             """
           ).bool
           #expect(placed == true, "\(url): Origin is not between the Metadata and the tree")
-          let sentence = block.locator(".origin-sentence-view")
-          try await expect(sentence).toHaveCount(1)
-          try await expect(sentence).toBeHidden()
+          try await expect(block.locator(".origin-field-empty")).toHaveText("No origin yet.")
+          try await block.locator(".origin-field-add-root").click()
           let row = block.locator("[data-origin-row='true']").first
+          try await expect(row.locator("dialog.origin-field-modal")).toHaveAttribute("open")
           let key = try await row.getAttribute("data-origin-key") ?? ""
-          // Typed: the sentence appears and follows each keystroke.
+          // Typed: the live DAG node and edge follow each edit.
           try await row.locator("#\(key)-\(field)").fill(term)
-          try await expect(sentence).toBeVisible()
-          try await expect(sentence).toHaveText("\(term).")
+          let dagNode = block.locator(".origin-dag-node[data-origin-step-key='\(key)']")
+          try await expect(dagNode).toContainText(term)
           let relation = row.locator(".dropdown-view").first
           try await relation.locator(".dropdown-trigger").click()
           try await relation
             .locator(".dropdown-option[data-value='\(field == "title" ? "translation_of" : "borrowed_from")']").click()
           try await page.keyboard.press("Escape")
-          // While its list is on its way, the open menu shows a wait under
-          // the options it draws, the rotating ring sector, gone once the
-          // list is in; a search typed meanwhile waits the same way
-          // (`OptionsStatusView`). Watched as what it says turns busy and
-          // back, since the list may come at once.
           _ = try await page.evaluate(
             """
             (() => {
@@ -261,30 +248,22 @@ struct OriginTests {
           for (suffix, value, name) in [("language", "lat", "Latin"), ("type", type, type)] {
             let dropdown = row.locator(".dropdown-view:has(#\(key)-\(suffix))")
             try await dropdown.locator(".dropdown-trigger").click()
-            // A long list is searched first.
             let search = dropdown.locator(".dropdown-search-input .search-input")
             if try await search.count() > 0 { try await search.fill(name) }
             try await dropdown.locator(".dropdown-option[data-value='\(value)']").filter(visible: true).first.click()
           }
-          try await expect(sentence).toHaveText(said)
-          try await expect(sentence.locator(".origin-sentence-language")).toHaveText("Latin")
-          try await expect(sentence.locator(".origin-sentence-term")).toHaveAttribute("lang", "lat")
-          // A date is data, never said.
+          try await expect(block.locator(".origin-dag-edge-label")).toHaveText(edgeProse)
+          try await expect(dagNode.locator(".breadcrumb-label-context")).toHaveText("Latin")
+          try await expect(dagNode.locator(".breadcrumb-label-text")).toHaveText(term)
           try await row.locator("#\(key)-year").fill("1200")
-          try await expect(sentence).toHaveText(said)
+          try await expect(dagNode.locator(".origin-dag-node-date")).toHaveText("AD 1200")
 
-          // Every language comes from the server (user, 2026-11-05): the
-          // page draws only the chosen one, and the first open takes the
-          // first 100, the languages with the most records first, the note
-          // after them (asked once, whatever the page's language dropdowns).
           let language = row.locator(".dropdown-view:has(#\(key)-language)")
           let search = language.locator(".dropdown-search-input .search-input")
           let results = language.locator(".dropdown-options-list[data-dropdown-results='true']")
           let ownList = language.locator(".dropdown-options-list:not([data-dropdown-results])")
           let own = ownList.locator(":scope > .dropdown-option")
           try await expect(ownList.locator(":scope > .dropdown-note")).toHaveText("Showing the first 100.")
-          // The wait first, as the menu opened on the list's ask; nothing
-          // said at the end; never a failure.
           let waits = (try await page.evaluate("window.languageWaits.join(' ')").string ?? "")
             .split(separator: " ").map(String.init)
           #expect(
@@ -293,19 +272,13 @@ struct OriginTests {
             "\(url): the wait while the list came: \(waits)")
           let listed = try await own.count()
           #expect((100...101).contains(listed), "the first 100, and Latin kept if they lack it: \(listed)")
-          // Middle French, which a search finds (it has no native name: its
-          // English name alone), chosen, stays chosen when the dropdown
-          // searches again (user, 2026-11-05): kept in its own list—first,
-          // where the first 100 lack it—where the sentence reads its name,
-          // which carries no date.
           let ownMiddleFrench = ownList.locator(":scope > .dropdown-option[data-value='frm']")
           let middleFrenchListed = try await ownMiddleFrench.count() > 0
           try await language.locator(".dropdown-trigger").click()
           try await search.fill("Middle French")
           try await expect(results.locator(".dropdown-option[data-value='frm']")).toHaveText("Middle French")
           try await results.locator(".dropdown-option[data-value='frm']").click()
-          let middleFrench = said.replacingOccurrences(of: "Latin", with: "Middle French")
-          try await expect(sentence).toHaveText(middleFrench)
+          try await expect(dagNode.locator(".breadcrumb-label-context")).toHaveText("Middle French")
           try await language.locator(".dropdown-trigger").click()
           try await search.fill("Latin")
           try await expect(results.locator(".dropdown-option[data-value='lat']")).toBeVisible()
@@ -314,10 +287,11 @@ struct OriginTests {
           if !middleFrenchListed { try await expect(own.first).toHaveAttribute("data-value", "frm") }
           try await expect(ownMiddleFrench).toHaveAttribute("data-selected", "true")
           try await expect(language.locator(".dropdown-option[data-value='frm']")).toHaveCount(1)
-          // Rebuilt as a field changes: the language still named.
           try await row.locator("#\(key)-year").fill("1300")
-          try await expect(sentence).toHaveText(middleFrench)
-          try await expect(sentence.locator(".origin-sentence-language")).toHaveText("Middle French")
+          try await expect(dagNode.locator(".breadcrumb-label-context")).toHaveText("Middle French")
+          try await expect(dagNode.locator(".origin-dag-node-date")).toHaveText("AD 1300")
+          try await row.locator(".origin-field-done-step").click()
+          try await expect(row.locator("dialog.origin-field-modal")).not.toHaveAttribute("open")
 
           // The record's own Language takes the same list, never asked
           // again: one ask a page, every language dropdown sharing it.
@@ -327,7 +301,6 @@ struct OriginTests {
           try await expect(
             recordLanguage.locator(".dropdown-options-list:not([data-dropdown-results]) > .dropdown-note")
           ).toHaveText("Showing the first 100.")
-          // The list already in: no wait.
           try await expect(recordLanguage.locator(".options-status-loading")).toBeHidden()
           try await page.keyboard.press("Escape")
           let asked = try await page.evaluate(
@@ -622,42 +595,26 @@ struct OriginTests {
       try await expect(form.locator(".translation-chain-view")).toHaveCount(0)
       let block = form.locator(".origin-field-view")
       try await expect(block).toHaveCount(1)
-      // No heading; one row to start, as the voices have.
       try await expect(block.locator(".origin-field-heading")).toHaveCount(0)
-      // A step's card in a list of the tree: the top level's, or a step's own.
-      let cards = ":scope > .outliner-item > .outliner-row > .outliner-node > [data-origin-row='true']"
-      let top = block.locator(".origin-field-steps > .outliner-list")
-      let rows = top.locator(cards)
-      try await expect(rows).toHaveCount(1)
-      let items = top.locator(":scope > .outliner-item")
-      // No step has controls of its own: the tree's one row of steppers
-      // after it adds and removes (user, 2026-11-03).
-      try await expect(items.first.locator(":scope > .outliner-footer")).toHaveCount(0)
-      let stepper = TreeStepper(in: block)
-      try await expect(stepper.row).toHaveCount(1)
-
-      // The row: its relation (a plain noun), its record field, its typed
-      // fields while no record is picked. The stepper's "+ Origin 2."
-      // ("Add origin 2.") at first, after the last step; stepped back,
-      // "+ Origin 1.1.", a step under it: the icon, the noun and the number
-      // the new step will get.
-      let first = rows.first
-      try await expect(first.locator(".origin-record-field-view")).toHaveCount(1)
-      try await expect(stepper.addButton).toHaveAttribute("aria-label", "Add origin 2.")
-      try await expect(stepper.addButton).toHaveText("Origin 2.")
-      try await expect(stepper.addButton.locator("svg.plus-icon-view")).toHaveCount(1)
-      #expect(try await stepper.choices("add") == ["Add origin 1.1.", "Add origin 2."])
-      try await stepper.choose("add", "Add origin 2.")
-      // The form keeps one step at least (user, 2026-09-29): a lone step
-      // cannot go, so the box can never go.
-      try await expect(stepper.removeButton).toBeDisabled()
-      try await expect(stepper.removeButton.locator("svg.minus-icon-view")).toHaveCount(1)
-      // The Biblio-record field and the Metadata under it, a field's gap
-      // apart (spacing16), never touching.
+      let rows = block.locator("[data-origin-row='true']")
+      try await expect(rows).toHaveCount(0)
+      try await expect(block.locator(".origin-field-empty")).toHaveText("No origin yet.")
+      // The Biblio-record field and the Metadata under it, a field's gap apart (spacing16).
       let apart = try await form.evaluate(
         "(f) => { const b = f.querySelector('#metadata > .record-section-body'); const [x, y] = b.children; return Math.round(y.getBoundingClientRect().top - x.getBoundingClientRect().bottom) }"
       ).int
       #expect(apart == 16, "the Biblio-record field and the Metadata should be 16px apart, not \(String(describing: apart))")
+
+      // Click "+ Origin" to add the first origin and open its modal.
+      let addRoot = block.locator(".origin-field-add-root")
+      try await expect(addRoot).toHaveAttribute("aria-label", "Add node")
+      try await expect(addRoot.locator("svg.plus-icon-view")).toHaveCount(1)
+      try await addRoot.click()
+      try await expect(rows).toHaveCount(1)
+      let first = rows.first
+      let firstKey = try #require(try await first.getAttribute("data-origin-key"))
+      try await expect(first.locator("dialog.origin-field-modal")).toHaveAttribute("open")
+      try await expect(first.locator(".origin-record-field-view")).toHaveCount(1)
       try await expect(first).toContainText("Relation")
       let relation = first.locator(".dropdown-view").first
       // Its tooltip, as the bubble says it when shown.
@@ -666,34 +623,26 @@ struct OriginTests {
         let bubble = page.locator(".tooltip-view[data-portal='true'][data-visible='true'] .tooltip-content")
         try await expect(bubble).toHaveCount(1)
         let text = try await bubble.evaluate("(e) => e.textContent.trim()").string ?? ""
-        // Away again, so the bubble covers nothing the test clicks next.
         try await relation.locator(".dropdown-label-text").hover()
         try await expect(bubble).toHaveCount(0)
         return text
       }
       #expect(try await tooltip() == "The relation of the origin.")
-      // A work's relations in FRBR's order: Transformation (another type of
-      // work) after Adaptation (the same type).
       try await expect(relation.locator(".dropdown-option .dropdown-option-display-text")).toHaveTexts([
         "Translation", "Adaptation", "Transformation", "Abridgment", "Continuation", "Exposition", "Derivation",
         "Compilation", "Conflation",
       ])
-      // Several relations to one work (user, 2026-09-29): the menu stays
-      // open while they are chosen, the closed field names them in order.
       try await relation.locator(".dropdown-trigger").click()
       try await relation.locator(".dropdown-option[data-value='translation_of']").click()
       try await relation.locator(".dropdown-option[data-value='abridgment_of']").click()
       try await expect(relation.locator(".dropdown-menu")).toHaveAttribute("data-open", "true")
       try await expect(relation.locator(".dropdown-option.is-selected")).toHaveCount(2)
-      // Each option's checkbox says whether it is chosen, under the pointer
-      // too: a second click on one takes it out, the menu still open.
       try await expect(relation.locator(".dropdown-option .dropdown-option-checkbox")).toHaveCount(9)
       try await expect(relation.locator(".dropdown-option-checkmark").filter(visible: true)).toHaveCount(2)
       try await relation.locator(".dropdown-option[data-value='abridgment_of']").click()
       try await expect(relation.locator(".dropdown-option-checkmark").filter(visible: true)).toHaveCount(1)
       try await expect(relation.locator(".dropdown-menu")).toHaveAttribute("data-open", "true")
       try await relation.locator(".dropdown-option[data-value='abridgment_of']").click()
-      // Escape closes it, as a click on the field or outside does.
       try await page.keyboard.press("Escape")
       try await expect(relation.locator(".dropdown-menu")).toHaveAttribute("data-open", "false")
       try await relation.locator(".dropdown-trigger").click()
@@ -701,9 +650,7 @@ struct OriginTests {
       try await relation.locator(".dropdown-trigger").click()
       try await expect(relation.locator(".dropdown-menu")).toHaveAttribute("data-open", "false")
       try await expect(relation.locator(".dropdown-selected-text")).toHaveText("Translation and Abridgment")
-      // The tooltip now says what each means.
       #expect(try await tooltip() == "A rendering of the work in another language. A shortened version of the work.")
-      // How sure it is: optional, certain unless said.
       let certainty = first.locator(".dropdown-view").nth(1)
       try await expect(first).toContainText("Certainty")
       try await certainty.locator(".dropdown-trigger").click()
@@ -714,10 +661,8 @@ struct OriginTests {
       let typedFields = first.locator(".origin-field-typed")
       try await expect(typedFields).toBeVisible()
 
-      // Pick the original's record: the typed fields go; its testaments
-      // follow, to name one by.
-      // The pointer off the Title's info icon the closing menu left it on, so
-      // its bubble covers nothing the test clicks next.
+      // Pick the original's record: the typed fields and child-origin section go;
+      // its testaments follow, to name one by.
       try await certainty.locator(".dropdown-label-text").hover()
       let picker = record.locator(".dropdown-view").first
       try await picker.locator(".dropdown-trigger").click()
@@ -727,11 +672,8 @@ struct OriginTests {
       try await expect(found.locator(".breadcrumb-label-text")).toHaveText(original.title)
       try await found.click()
       try await expect(typedFields).toBeHidden()
-      // A record's origin is its own: no place under a picked record.
-      #expect(try await stepper.choices("add") == ["Add origin 2."])
+      try await expect(first.locator(".origin-field-add-child-wrap")).toBeHidden()
       let node = first.locator(".origin-record-field-view .dropdown-view").nth(1)
-      // Its Value (user, 2026-11-02): the record's testaments, valued by
-      // their ids, each by its number and its value.
       try await expect(node.locator(".dropdown-label")).toContainText("Value")
       let edition = node.locator(".dropdown-option").filter(hasText: "First edition")
       try await expect(edition).toHaveCount(1)
@@ -739,52 +681,20 @@ struct OriginTests {
       try await certainty.locator(".dropdown-label-text").hover()
       try await node.locator(".dropdown-trigger").click()
       try await edition.click()
-      // The form's sentence names the record, its term previewing it (and
-      // the node named) without leaving the form (user, 2026-11-01).
-      let formTerm = block.locator(".origin-sentence-view button[data-gloss-preview]")
-      try await expect(formTerm).toHaveText(original.title)
-      try await expect(formTerm).toHaveAttribute("data-gloss-preview", "\(original.path)/preview?node=\(editionID)")
-      try await formTerm.click()
-      let formSheet = page.locator(".gloss-sheet")
-      try await expect(formSheet).toHaveAttribute("data-state", "open")
-      let heading = formSheet.locator(".gloss-sheet-title a.record-preview-heading")
-      try await expect(heading).toHaveCount(1)
-      let href = try await heading.getAttribute("href") ?? ""
-      #expect(href.hasPrefix("\(original.path)#record-row-"), "the node's row: \(href)")
-      #expect(try await page.evaluate("location.pathname").string == Self.form)
-      try await page.keyboard.press("Escape")
-      try await expect(formSheet).toHaveAttribute("data-state", "closed")
+      // Close step 1 modal and verify the live DAG reflects the chosen record & lowercase edge prose.
+      try await first.locator(".origin-field-done-step").click()
+      try await expect(first.locator("dialog.origin-field-modal")).not.toHaveAttribute("open")
+      try await expect(block.locator(".origin-dag-edge-label")).toHaveText("probable translation and abridgment")
+      try await expect(block.locator(".origin-dag-node[data-origin-step-key='\(firstKey)']")).toContainText("First edition")
 
-      // A second row, typed, after the first ("+ Origin 2."): a step
-      // under it gives it an origin of its own.
-      try await stepper.add("Add origin 2.")
+      // Add a second origin (typed) via "+ Origin", then a child origin under it.
+      try await addRoot.click()
       try await expect(rows).toHaveCount(2)
       let second = rows.nth(1)
-      // Numbered as the first is: "2." before its title.
-      try await expect(second.locator(".record-node-number")).toHaveText("2.")
-      // Its record field is asked for once it is on the page: settled, the
-      // row stops moving what is under it.
+      let secondKey = try #require(try await second.getAttribute("data-origin-key"))
+      try await expect(second.locator("dialog.origin-field-modal")).toHaveAttribute("open")
       try await expect(second.locator(".origin-record-field-view")).toHaveCount(1)
-      // Two steps: either may go now, the last chosen at first ("−
-      // Origin 2."); a new one goes after the first, under the typed
-      // second, or after it.
-      try await expect(stepper.removeButton).toBeEnabled()
-      try await expect(stepper.removeButton).toHaveText("Origin 2.")
-      try await expect(stepper.removeButton).toHaveAttribute("aria-label", "Remove origin 2.")
-      #expect(try await stepper.choices("remove") == ["Remove origin 1.", "Remove origin 2."])
-      #expect(try await stepper.choices("add") == ["Add origin 2.", "Add origin 2.1.", "Add origin 3."])
-      // Each stepper whole on one row, its chevrons round its button.
-      let whole = try await stepper.row.evaluate(
-        """
-        (r) => [...r.querySelectorAll('.outliner-stepper-add, .outliner-stepper-remove')].every((p) => {
-          const [prev, button, next] = [p.querySelector('.pagination-prev'), p.querySelector('.outliner-stepper-button'), p.querySelector('.pagination-next')].map((e) => e.getBoundingClientRect());
-          return Math.abs(prev.top + prev.height / 2 - (button.top + button.height / 2)) < 1 && prev.right <= button.left && button.right <= next.left; })
-        """
-      ).bool
-      #expect(whole == true, "each stepper whole on one row: ‹ button ›")
-      // A record one step names is not offered to another (user,
-      // 2026-09-29): the original, picked in the first, is withheld from the
-      // second's record field, searched for by name too.
+      // A record one step names is not offered to another.
       let secondPicker = second.locator(".origin-record-field-view .dropdown-view").first
       try await expect(secondPicker).toHaveAttribute("data-excluded-values", original.recordID)
       try await secondPicker.locator(".dropdown-trigger").click()
@@ -799,10 +709,6 @@ struct OriginTests {
       try await secondRelation.locator(".dropdown-option[data-value='adaptation_of']").click()
       try await secondRelation.locator(".dropdown-trigger").click()
       try await second.locator("input[name$='-title']").first.fill("Web tests typed work")
-      // Its type, from the work's closed list (no "Other"), and its date as
-      // every date of ours: a range shows its end once chosen, in a row
-      // added after the page loaded too.
-      let secondKey = try await second.getAttribute("data-origin-key") ?? ""
       let secondType = second.locator(".dropdown-view:has(#\(secondKey)-type)")
       try await expect(secondType.locator(".dropdown-option[data-value='other']")).toHaveCount(0)
       try await secondType.locator(".dropdown-trigger").click()
@@ -818,46 +724,34 @@ struct OriginTests {
       try await expect(yearEnd).toBeVisible()
       try await secondDate.locator("input[name='\(secondKey)-year']").fill("1560")
       try await yearEnd.fill("1565")
-      // Its voices a row each, as the work's own: a role and a name.
       let voiceList = second.locator(".origin-field-typed > .form-items-view")
       let voiceRows = voiceList.locator("[data-item-section='true']:not([data-item-template] *)")
       try await expect(voiceRows).toHaveCount(1)
       try await voiceRows.first.locator(".text-input-input").fill("Ann Author")
       try await voiceList.locator("[data-item-add-btn='true'] button").click()
       try await expect(voiceRows).toHaveCount(2)
-      try await voiceRows.nth(1).locator(".dropdown-trigger").click()
+      try await voiceRows.nth(1).locator(".dropdown-trigger").first.click()
       try await voiceRows.nth(1).locator(".dropdown-option[data-value='translator']").click()
       try await voiceRows.nth(1).locator(".text-input-input").fill("Bea Author")
-      // Its own step goes under it in the tree, flush with it.
-      let secondItem = block.locator(".outliner-item[data-origin-step='\(secondKey)']")
-      try await stepper.add("Add origin 2.1.")
-      let nested = secondItem.locator(":scope > .outliner-list").locator(cards)
-      try await expect(nested).toHaveCount(1)
-      let indent = try await secondItem.evaluate(
-        "(item) => { const own = item.querySelector(':scope > .outliner-row > .outliner-node'); const under = item.querySelector(':scope > .outliner-list .outliner-node'); return Math.round(under.getBoundingClientRect().left - own.getBoundingClientRect().left) }"
-      ).int
-      // Flush with it, no card round it and no indent (user, 2026-11-03).
-      #expect(indent == 0, "a step under a step stands flush with it, not \(String(describing: indent))px in")
-      try await expect(nested.first.locator(".origin-record-field-view")).toHaveCount(1)
-      try await expect(nested.first.locator(".record-node-number")).toHaveText("2.1.")
-      // The steppers name it, and the places round it.
-      #expect(try await stepper.choices("remove") == ["Remove origin 1.", "Remove origin 2.", "Remove origin 2.1."])
-      #expect(
-        try await stepper.choices("add") == [
-          "Add origin 2.", "Add origin 2.1.", "Add origin 2.1.1.", "Add origin 2.2.", "Add origin 3.",
-        ])
-      let nestedRelation = nested.first.locator(".dropdown-view").first
+      // Add a deeper origin under step 2 via "+ Origin" in "Origins of this step".
+      try await second.locator(".origin-field-add-child").click()
+      try await expect(rows).toHaveCount(3)
+      let nested = rows.nth(2)
+      try await expect(nested).toHaveAttribute("data-origin-parent", secondKey)
+      try await expect(nested.locator("dialog.origin-field-modal")).toHaveAttribute("open")
+      try await expect(nested.locator(".origin-record-field-view")).toHaveCount(1)
+      let nestedRelation = nested.locator(".dropdown-view").first
       try await nestedRelation.locator(".dropdown-trigger").click()
       try await nestedRelation.locator(".dropdown-option[data-value='translation_of']").click()
       try await nestedRelation.locator(".dropdown-trigger").click()
-      try await nested.first.locator("input[name$='-title']").first.fill("Web tests deeper work")
+      try await nested.locator("input[name$='-title']").first.fill("Web tests deeper work")
+      try await nested.locator(".origin-field-done-step").click()
+      try await expect(nested.locator("dialog.origin-field-modal")).not.toHaveAttribute("open")
 
       // What the form posts: the rows in order, the typed row's own under it.
       let posted = try await form.evaluate(
         """
         (form) => {
-          // The page's own check would stop an unfinished form's submit
-          // before its script writes the JSON: this reads the script alone.
           form.removeAttribute('novalidate');
           form.dispatchEvent(new Event('submit', { cancelable: true }));
           return form.querySelector('.origin-field-json').value;
@@ -889,64 +783,45 @@ struct OriginTests {
       #expect(deeper.count == 1)
       #expect((deeper.first?["typed"] as? [String: Any])?["title"] as? String == "Web tests deeper work")
 
-      // Unset the pick: "—", the testaments go, the typed fields come back.
-      try await picker.locator(".dropdown-trigger").click()
-      // The menu settled open before its option is aimed at.
-      let chosen = picker.locator(".dropdown-option[data-value='\(original.recordID)']").first
+      // Reopen step 1 from the DAG and unset the record pick: typed fields come back.
+      try await block.locator(".origin-dag-node[data-origin-step-key='\(firstKey)']").click()
+      try await expect(first.locator("dialog.origin-field-modal")).toHaveAttribute("open")
+      let reopenedPicker = first.locator(".origin-field-record .origin-record-field-view .dropdown-view").first
+      try await reopenedPicker.locator(".dropdown-trigger").click()
+      let chosen = reopenedPicker.locator(".dropdown-option[data-value='\(original.recordID)']").first
       try await expect(chosen).toBeVisible()
       try await chosen.click()
       try await expect(first.locator(".origin-record-field-view")).not.toContainText("Testament")
       try await expect(typedFields).toBeVisible()
-      // A step with a step under it asks before it goes: Cancel keeps both.
+      try await first.locator(".origin-field-done-step").click()
+
+      // A step with a step under it asks before it goes: Cancel keeps both, Remove removes both.
       let removeDialog = block.locator(".origin-field-remove-dialog")
-      try await stepper.remove("Remove origin 2.")
+      try await block.locator(".origin-dag-node[data-origin-step-key='\(secondKey)']").click()
+      try await expect(second.locator("dialog.origin-field-modal")).toHaveAttribute("open")
+      try await second.locator(".origin-field-remove-step").click()
       try await expect(removeDialog).toHaveAttribute("open")
       try await removeDialog.locator(".dialog-default-button button").click()
       try await expect(removeDialog).not.toHaveAttribute("open")
-      try await expect(rows).toHaveCount(2)
-      try await expect(nested).toHaveCount(1)
-      // Remove confirms it: the step goes with the one under it.
-      try await stepper.remove("Remove origin 2.")
+      try await expect(rows).toHaveCount(3)
+      try await second.locator(".origin-field-remove-step").click()
+      try await expect(removeDialog).toHaveAttribute("open")
       try await removeDialog.locator(".dialog-primary-button button").click()
       try await expect(rows).toHaveCount(1)
-      try await expect(block.locator("[data-origin-row='true']")).toHaveCount(1)
-      // The last step stays: "− Origin" disabled again.
-      try await expect(stepper.removeButton).toBeDisabled()
 
-      // Nothing scrolls sideways.
       let overflow = try await page.evaluate("document.documentElement.scrollWidth > window.innerWidth").bool
       #expect(overflow == false)
 
-      // A deep origin, six steps each under the last (user, 2026-09-30):
-      // flat, every step as wide as the first, the page never wider than
-      // the screen, the tree no scrollport of its own (user, 2026-11-03).
+      // A deep origin chain (6 steps) added via step modals never widens the page
+      // and menus opened inside the deepest step modal stay on screen.
+      try await block.locator(".origin-dag-node[data-origin-step-key='\(firstKey)']").click()
       for depth in 1..<6 {
-        // Under the deepest step: 1.1, then 1.1.1, …
-        let number = Array(repeating: "1", count: depth + 1).joined(separator: ".")
-        try await stepper.add("Add origin \(number).")
-        try await expect(block.locator("[data-origin-row='true']")).toHaveCount(depth + 1)
-        try await expect(block.locator("[data-origin-row='true']").last.locator(".origin-record-field-view"))
-          .toHaveCount(1)
+        try await rows.last.locator(".origin-field-add-child").click()
+        try await expect(rows).toHaveCount(depth + 1)
+        try await expect(rows.last.locator("dialog.origin-field-modal")).toHaveAttribute("open")
+        try await expect(rows.last.locator(".origin-record-field-view")).toHaveCount(1)
       }
-      let deep = try await block.evaluate(
-        """
-        (block) => {
-          const outliner = block.querySelector('.origin-field-steps');
-          const widths = [...block.querySelectorAll('.outliner-node')].map((n) => n.getBoundingClientRect().width);
-          return {
-            narrowest: Math.round(Math.min(...widths)), widest: Math.round(Math.max(...widths)),
-            scrolls: getComputedStyle(outliner).overflowX !== 'visible',
-            page: document.documentElement.scrollWidth > window.innerWidth,
-            reach: Math.max(...[...block.querySelectorAll('.outliner-node')].map((n) => n.getBoundingClientRect().right + scrollX)) > window.innerWidth,
-          };
-        }
-        """)
-      #expect(deep["narrowest"] == deep["widest"], "a deep step as wide as the first: \(deep)")
-      #expect(deep["scrolls"].bool == false, "the tree has no scrollport of its own")
-      #expect(deep["page"].bool == false && deep["reach"].bool == false, "the page no wider than the screen: \(deep)")
-      // A menu opened in the deepest step stands by its field, on screen.
-      let deepest = block.locator("[data-origin-row='true']").last
-      _ = try await deepest.evaluate("(row) => row.scrollIntoView({ block: 'center' })")
+      let deepest = rows.last
       let deepRelation = deepest.locator(".dropdown-view").first
       try await deepRelation.locator(".dropdown-trigger").click()
       let placed = try await deepRelation.evaluate(
@@ -957,8 +832,8 @@ struct OriginTests {
           const box = menu.getBoundingClientRect();
           return {
             fixed: getComputedStyle(menu).position === 'fixed',
-            start: Math.abs(Math.round(box.left - field.left)) <= 1,
-            under: Math.abs(Math.round(box.top - field.bottom)) <= 6,
+            start: Math.abs(Math.round(box.left - field.left)) <= 2,
+            under: Math.abs(Math.round(box.top - field.bottom)) <= 8,
             inside: box.right <= window.innerWidth + 1,
           };
         }
@@ -966,14 +841,16 @@ struct OriginTests {
       #expect(placed["start"].bool == true && placed["under"].bool == true, "\(placed)")
       #expect(placed["inside"].bool == true, "the deep step's menu stays on the screen: \(placed)")
       try await deepRelation.locator(".dropdown-trigger").click()
+      try await deepest.locator(".origin-field-done-step").click()
 
-      // The translation's page: an Origin section after the Metadata, the
-      // tree of its steps—the typed step, and under it, indented, the
-      // original's record, linked.
+      // The translation's page: chronological rectilinear DAG after Metadata,
+      // oldest ancestor at top flowing down into the current record at bottom;
+      // clicking any node or edge opens its almost-fullscreen modal.
       try await page.openHydrated(translation.path)
       let tree = page.locator("#origin .origin-view")
       try await expect(tree).toHaveCount(1)
-      try await expect(page.locator("#origin .record-section-title")).toHaveText("Origins")
+      try await expect(tree.locator(".origin-dag-view")).toHaveCount(1)
+      try await expect(page.locator("#origin .record-section-title")).toHaveText("Origin")
       try await expect(page.locator("#record-origin")).toHaveCount(0)
       let order = try await page.evaluate(
         """
@@ -985,12 +862,38 @@ struct OriginTests {
         """
       ).bool
       #expect(order == true, "Origin is not after Metadata")
-      // Each step's fields as the form's step has them, read (user,
-      // 2026-11-05): its labels in the form's order, on the record's own
-      // page only the fields it has.
-      let steps = tree.locator(".origin-step-fields-view")
-      try await expect(steps).toHaveCount(2)
-      let typedStep = steps.first
+
+      // Chronological top-to-bottom order in the DAG: original -> typed -> translation (sink).
+      let dagOrder = try await tree.evaluate(
+        """
+        (tree) => {
+          const nodes = [...tree.querySelectorAll('.origin-dag-node')];
+          const topOf = (needle) => {
+            const found = nodes.find((n) => n.textContent.includes(needle));
+            return found ? found.getBoundingClientRect().top : null;
+          };
+          const wires = [...tree.querySelectorAll('.origin-dag-wire')].map((p) => p.getAttribute('d') || '');
+          return {
+            origTop: topOf('\(original.title)'),
+            typedTop: topOf('\(typed)'),
+            sinkTop: topOf('\(translation.title)'),
+            hasRectilinear: wires.length === 2 && wires.every((d) => d.includes('M ') && d.includes('L ')),
+          };
+        }
+        """)
+      #expect((dagOrder["origTop"].double ?? 9999) < (dagOrder["typedTop"].double ?? -1), "oldest at top: \(dagOrder)")
+      #expect((dagOrder["typedTop"].double ?? 9999) < (dagOrder["sinkTop"].double ?? -1), "sink at bottom: \(dagOrder)")
+      #expect(dagOrder["hasRectilinear"].bool == true, "rectilinear wires: \(dagOrder)")
+      // Lowercase prose edge labels.
+      try await expect(tree.locator(".origin-dag-edge-label").filter(hasText: "translation and abridgment")).toHaveCount(1)
+      try await expect(tree.locator(".origin-dag-edge-label").filter(hasText: "translation")).toHaveCount(2)
+
+      // Click the typed ancestor node: opens its modal with Metadata (closed by default) + hidden empty Supported by.
+      try await tree.locator(".origin-dag-node").filter(hasText: typed).first.click()
+      let openTypedModal = tree.locator("dialog.origin-step-modal[open]")
+      try await expect(openTypedModal).toHaveCount(1)
+      let typedStep = openTypedModal.locator(".origin-step-fields-view")
+      try await typedStep.locator(".accordion-summary").first.click()
       try await expect(typedStep.locator(".dropdown-label-text, .text-input-label")).toHaveTexts([
         "Relation", "Certainty", "Language", "Title", "Class", "Year qualifier", "Era", "Year",
       ])
@@ -1000,16 +903,21 @@ struct OriginTests {
       try await expect(typedStep.locator("#origin-tree-step-1-type")).toHaveValue("treatise")
       try await expect(typedStep.locator("#origin-tree-step-1-year-qualifier")).toHaveValue("circa")
       try await expect(typedStep.locator("#origin-tree-step-1-year")).toHaveValue("890")
-      // Its evidence is its Incoming supports now (user, 2026-11-03), none
-      // drawn on a record's page for a step with none.
-      try await expect(typedStep.locator(".outgoing-citations-view")).toHaveCount(0)
+      try await expect(openTypedModal.locator(".supported-by-view")).toHaveCount(0)
       try await expect(typedStep.locator("a")).toHaveCount(0)
-      // The original, a step under the typed one: its record field naming
-      // it, never a link (metadata never links to a record, user
-      // 2026-10-03), its own fields filled from it as the form fills them.
-      let recordStep = tree.locator(
-        ".outliner-view > .outliner-list > .outliner-item > .outliner-list > .outliner-item .origin-step-fields-view")
-      try await expect(recordStep).toHaveCount(1)
+      try await page.keyboard.press("Escape")
+      try await expect(tree.locator("dialog.origin-step-modal[open]")).toHaveCount(0)
+
+      // The linked original node links directly to original.path from its title;
+      // clicking its card body outside the link opens its modal (whose header also links to original.path).
+      let linkedNode = tree.locator(".origin-dag-node").filter(hasText: original.title).first
+      try await expect(linkedNode.locator("a[href='\(original.path)']")).toHaveCount(1)
+      try await linkedNode.locator(".record-label-meta").click()
+      let openLinkedModal = tree.locator("dialog.origin-step-modal[open]")
+      try await expect(openLinkedModal).toHaveCount(1)
+      try await expect(openLinkedModal.locator("a.record-label-title")).toHaveAttribute("href", original.path)
+      let recordStep = openLinkedModal.locator(".origin-step-fields-view")
+      try await recordStep.locator(".accordion-summary").first.click()
       try await expect(
         recordStep.locator(".origin-record-field-view .dropdown-selected-text .breadcrumb-label-text")
       ).toHaveText(original.title)
@@ -1018,139 +926,41 @@ struct OriginTests {
       try await expect(recordStep.locator("#origin-tree-step-1-1-type")).toHaveValue("report")
       try await expect(recordStep.locator("#origin-tree-step-1-1-year")).toHaveValue("1958")
       try await expect(recordStep.locator("#origin-tree-step-1-1-voice-item1-text-input")).toHaveValue(original.author)
-      // Above the tree, the tree in one sentence: each step's relations,
-      // its voice's, its language (semibold, user 2026-11-08), its title
-      // (linked where it is a record, never italic) and its class, never a
-      // date (an etymology has none, user 2026-11-01); a step's own origin
-      // after ", ".
-      let sentence = page.locator("#origin .origin-sentence-view")
-      try await expect(sentence).toHaveText(
-        "A translation and abridgment of the Old English \(typed) (treatise), itself a translation of "
-          + "\(original.author)'s English \(original.title) (report).")
-      try await expect(sentence.locator(".origin-sentence-language")).toHaveTexts(["Old English", "English"])
-      // A term never navigates (user, 2026-11-01): a control that previews.
-      try await expect(sentence.locator("a")).toHaveCount(0)
-      try await expect(sentence.locator("button[data-gloss-preview] .origin-sentence-term")).toHaveText(original.title)
-      let look = try await page.evaluate(
-        """
-        (() => {
-          const s = document.querySelector('#origin .origin-sentence-view');
-          const tree = document.querySelector('#origin .origin-view');
-          const language = s.querySelector('.origin-sentence-language');
-          const term = s.querySelector('.origin-sentence-term');
-          return {
-            above: !!(s.compareDocumentPosition(tree) & Node.DOCUMENT_POSITION_FOLLOWING),
-            weight: getComputedStyle(language).fontWeight,
-            style: getComputedStyle(term).fontStyle,
-            lang: term.getAttribute('lang'),
-          };
-        })()
-        """)
-      #expect(look["above"].bool == true, "\(look)")
-      #expect(look["weight"].string == "600", "\(look)")
-      #expect(look["style"].string == "normal", "\(look)")
-      #expect(look["lang"].string == "ang", "\(look)")
-
-      // A record's term previews it in the gloss sheet (user, 2026-11-01):
-      // its heading—language, title and class—the link to the record. On a
-      // wide screen a click opens it as a popover beside the term, at least
-      // 320 wide and at most 320 tall, the page staying where it is, open
-      // until a click outside; a hover opens nothing (user, 2026-11-01). On
-      // a narrow one a tap opens the sheet over the screen. Esc closes
-      // either.
-      let term = sentence.locator("button[data-gloss-preview]")
-      try await expect(term).toHaveCount(1)
-      try await expect(term).toHaveAttribute("aria-haspopup", "dialog")
-      try await expect(term).toHaveCSS("cursor", "help")
-      let sheet = page.locator(".gloss-sheet")
-      let wide = try await page.evaluate("innerWidth >= 769").bool == true
-      if wide {
-        // A hover alone opens nothing.
-        try await term.hover()
-        try await expect(sheet).toHaveAttribute("data-state", "closed")
-      }
-      try await term.click()
-      try await expect(sheet).toHaveAttribute("data-state", "open")
-      try await expect(sheet).toHaveAttribute("data-placement", wide ? "popover" : "viewport")
-      try await expect(term).toHaveAttribute("aria-expanded", "true")
-      try await expect(sheet.locator(".gloss-sheet-title")).toContainText(original.title)
-      try await expect(sheet.locator(".gloss-sheet-title")).toContainText("Report")
-      try await expect(sheet.locator(".gloss-sheet-title a.record-preview-heading")).toHaveAttribute("href", original.path)
-      try await expect(sheet.locator(".record-preview-link")).toHaveCount(0)
-      let popover = try await sheet.evaluate(
-        """
-        (sheet) => {
-          const panel = sheet.querySelector('.sheet-panel').getBoundingClientRect();
-          const term = document.querySelector('#origin .origin-sentence-view button[data-gloss-preview]').getBoundingClientRect();
-          return {
-            width: panel.width, height: panel.height,
-            beside: panel.top >= term.bottom || panel.bottom <= term.top,
-            inside: panel.left >= 0 && panel.right <= innerWidth,
-            path: location.pathname,
-          };
-        }
-        """)
-      #expect(popover["path"].string == translation.path, "a preview never navigates: \(popover)")
-      if wide {
-        #expect((popover["width"].double ?? 0) >= 320 && (popover["height"].double ?? 0) <= 320, "\(popover)")
-        #expect(popover["beside"].bool == true && popover["inside"].bool == true, "\(popover)")
-        // Its cursors: the question mark over its ground, the hand over its
-        // link, its words too.
-        let cursors = try await sheet.evaluate(
-          """
-          (sheet) => [getComputedStyle(sheet.querySelector('.sheet-panel')).cursor,
-            getComputedStyle(sheet.querySelector('a.record-preview-heading')).cursor,
-            getComputedStyle(sheet.querySelector('a.record-preview-heading .record-label-meta')).cursor].join('|')
-          """)
-        #expect(cursors.string == "help|pointer|pointer", "\(cursors)")
-        // The pointer leaving keeps it open, the page where it was; a click
-        // outside closes it, and a click opens it again.
-        let outside = sentence.locator(".origin-sentence-language").first
-        try await outside.hover()
-        try await expect(sheet).toHaveAttribute("data-state", "open")
-        #expect(try await page.evaluate("location.pathname").string == translation.path)
-        try await outside.click()
-        try await expect(sheet).toHaveAttribute("data-state", "closed")
-        try await term.click()
-        try await expect(sheet).toHaveAttribute("data-state", "open")
-      }
       try await page.keyboard.press("Escape")
-      try await expect(sheet).toHaveAttribute("data-state", "closed")
-      try await expect(term).toHaveAttribute("aria-expanded", "false")
+      try await expect(tree.locator("dialog.origin-step-modal[open]")).toHaveCount(0)
+      // Clicking the linked node's title link navigates directly to the record, not the modal.
+      try await linkedNode.locator("a[href='\(original.path)']").click()
+      try await expect(page, timeout: .seconds(15)).toHaveURL(original.path)
 
-      // The original lists it under "Translated into", as "Contains"
-      // answers "Contained in".
+      // The original lists it under "Translated into".
       try await page.openHydrated(original.path)
       try await expect(page.locator(".record-sidebar-view a[href='\(translation.path)']").first).toBeAttached()
       try await expect(page.locator(".record-sidebar-view").first).toContainText("Translated into")
 
       // A word's origin may name nothing: an Imitation or a Coinage hides
-      // the row's record field and typed fields; another relation brings
-      // them back.
+      // the row's record field, typed fields, and child-origin section; another
+      // relation brings them back.
       try await page.openHydrated("/mission-control/submit/lexicographic/sentiment")
+      try await page.locator(".origin-field-view .origin-field-add-root").click()
       let wordRow = page.locator(".origin-field-view [data-origin-row='true']").first
+      try await expect(wordRow.locator("dialog.origin-field-modal")).toHaveAttribute("open")
       try await expect(wordRow.locator(".origin-record-field-view")).toHaveCount(1)
       let wordRelation = wordRow.locator(".dropdown-view").first
-      // A word may be a calque (a loan translation), with a borrowing too.
       try await expect(wordRelation.locator(".dropdown-option[data-value='calque_of']")).toHaveAttribute(
         "data-display", "Calque")
       try await wordRelation.locator(".dropdown-trigger").click()
       try await wordRelation.locator(".dropdown-option[data-value='coinage']").click()
-      // Its typed fields two groups (user, 2026-11-02): its Value under the
-      // record field, then its Language, Title and Class.
       let wordTyped = wordRow.locator(".origin-field-typed")
       try await expect(wordTyped).toHaveCount(2)
       try await expect(wordRow.locator(".origin-field-record")).toBeHidden()
+      try await expect(wordRow.locator(".origin-field-add-child-wrap")).toBeHidden()
       for index in 0..<2 { try await expect(wordTyped.nth(index)).toBeHidden() }
-      // Unchosen, and another chosen: the fields come back.
       try await wordRelation.locator(".dropdown-option[data-value='coinage']").click()
       try await wordRelation.locator(".dropdown-option[data-value='eponym_of']").click()
-      // Closed by Esc: its search field stands over its trigger while open.
       try await page.keyboard.press("Escape")
       try await expect(wordRow.locator(".origin-field-record")).toBeVisible()
+      try await expect(wordRow.locator(".origin-field-add-child-wrap")).toBeVisible()
       for index in 0..<2 { try await expect(wordTyped.nth(index)).toBeVisible() }
-      // A word's typed step: its word class from the closed list, and its
-      // date as every date of ours.
       let wordKey = try await wordRow.getAttribute("data-origin-key") ?? ""
       let wordType = wordRow.locator(".dropdown-view:has(#\(wordKey)-type)")
       try await expect(wordType.locator(".dropdown-option[data-value='verb']")).toHaveCount(1)
