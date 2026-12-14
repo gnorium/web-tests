@@ -1045,6 +1045,131 @@ struct ArtifactOverlayTests {
     }
   }
 
+  /// A `<gap/>`-only line (`<lb facs="#z-L1"/><fw type="header"><gap reason="cut"/></fw>`,
+  /// e.g. Hamlet Q1 p. 4, 18, 56) carries its scan zone on `.tei-line-gap[data-zone]` so Overlay
+  /// suppresses its scan row instead of flagging it red/missing; and an unwrapped main-flow
+  /// `<note type="binding">` filed under `subtype="marginalia"` (Hamlet Q1 p. 81 Spine) promotes
+  /// its measured block into `scanMain` so Overlay pairs it cleanly (`within: 1, extra: 0, missing: 0`).
+  @Test
+  func gapOnlyHeaderSuppressedAndBindingNotePaired() async throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let assets = root.appendingPathComponent("gnorium-web/Public")
+    let css = try [
+      "layout-view.css", "tei-view.css", "artifact-view.css", "frame-view.css", "tooltip-view.css",
+    ].map {
+      try String(contentsOf: assets.appendingPathComponent("style-sheets/" + $0), encoding: .utf8)
+    }.joined(separator: "\n")
+
+    let gapHeaderTEI = #"""
+      <TEI xmlns="http://www.tei-c.org/ns/1.0">
+        <teiHeader><encodingDesc><tagsDecl>
+          <rendition xml:id="text-block" scheme="css" selector="text">font-size:20px;inline-size:28em;block-size:20em;margin:4em;max-inline-size:32em</rendition>
+          <rendition xml:id="size-1" scheme="css">font-size:1rem</rendition>
+          <rendition xml:id="leading-1" scheme="css">line-height:1.3rem</rendition>
+        </tagsDecl></encodingDesc></teiHeader>
+        <facsimile><surface n="p. 4" ulx="0" uly="0" lrx="1000" lry="1000">
+          <graphic url="https://example.org/iiif/2/scan/full/max/0/default.jpg" width="1000px" height="1000px"/>
+          <zone xml:id="z-L1" ulx="420" uly="174" lrx="580" lry="194"/>
+          <zone xml:id="z-L2" ulx="200" uly="200" lrx="760" lry="226"/>
+          <zone xml:id="z-L3" ulx="200" uly="226" lrx="740" lry="252"/>
+          <zone xml:id="textblock" type="textblock" points="200,200 800,200 800,600 200,600" style="font-size:20px"/>
+          <zone type="block" subtype="main" points="200,174 800,174 800,600 200,600"/>
+          <zone type="line" points="420,174 580,174 580,194 420,194"/>
+          <zone type="line" points="200,200 760,200 760,226 200,226"/>
+          <zone type="line" points="200,226 740,226 740,252 200,252"/>
+          <zone type="leaf" points="0,0 1000,0 1000,1000 0,1000"/>
+        </surface></facsimile>
+        <text><body>
+          <pb n="p. 4" facs="https://example.org/iiif/2/scan/full/max/0/default.jpg"/>
+          <lb facs="#z-L1"/>
+          <fw type="header" rend="align(center)"><gap extent="1" reason="cut" unit="lines"/></fw>
+          <ab rendition="#size-1 #leading-1"><lb facs="#z-L2"/>Therefore I haue intreated him a long with vs<lb facs="#z-L3"/>To watch the minutes of this night</ab>
+        </body></text>
+      </TEI>
+      """#
+
+    let spineBindingTEI = #"""
+      <TEI xmlns="http://www.tei-c.org/ns/1.0">
+        <teiHeader><encodingDesc><tagsDecl>
+          <rendition xml:id="text-block" scheme="css" selector="text">font-size:20px;inline-size:28em;block-size:10em;margin:4em;max-inline-size:32em</rendition>
+          <rendition xml:id="size-1" scheme="css">font-size:1rem</rendition>
+          <rendition xml:id="leading-1" scheme="css">line-height:1.3rem</rendition>
+        </tagsDecl></encodingDesc></teiHeader>
+        <facsimile><surface n="Spine" ulx="0" uly="0" lrx="1000" lry="1000">
+          <graphic url="https://example.org/iiif/2/scan/full/max/0/default.jpg" width="1000px" height="1000px"/>
+          <zone xml:id="z-L1" ulx="220" uly="220" lrx="760" lry="260"/>
+          <zone xml:id="textblock" type="textblock" points="200,200 800,200 800,360 200,360" style="font-size:20px"/>
+          <zone type="block" subtype="marginalia" points="200,200 800,200 800,360 200,360"/>
+          <zone type="line" points="220,220 760,220 760,260 220,260"/>
+          <zone type="leaf" points="0,0 1000,0 1000,1000 0,1000"/>
+        </surface></facsimile>
+        <text><body>
+          <pb n="Spine" facs="https://example.org/iiif/2/scan/full/max/0/default.jpg"/>
+          <lb facs="#z-L1"/>
+          <note type="binding" subtype="copy">HAMLET — SHAKESPEARE — 1603</note>
+        </body></text>
+      </TEI>
+      """#
+
+    func checkPreview(
+      _ document: String,
+      verify: @escaping @Sendable (Bool, Scene) -> Void
+    ) async throws {
+      var request = URLRequest(url: gnorium.baseURL.appendingPathComponent("testaments/tei-preview"))
+      request.httpMethod = "POST"
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = try JSONSerialization.data(withJSONObject: ["tei": document, "words": false])
+      let preview = String(decoding: try await URLSession.shared.data(for: request).0, as: UTF8.self)
+      guard let open = preview.range(of: "<body>"), let close = preview.range(of: "</body>", options: .backwards) else {
+        Issue.record("the TEI preview has no body")
+        return
+      }
+      let styles = preview[..<open.lowerBound].matches(of: #/<style[^>]*>[\s\S]*?<\/style>/#).map { String($0.output) }.joined()
+      let view = String(preview[open.upperBound..<close.lowerBound]).replacing(#/data-service-id="[^"]*"/#, with: #"data-service-id="/scan""#)
+      let html = "<!doctype html><html><head><meta charset=\"utf-8\"><style>" + css + "</style>" + styles + #"""
+        <style>body{margin:0}.artifact-view{width:100%;height:700px}.artifact-viewer-container{height:660px;flex:none}</style><link rel="icon" href="data:,"></head><body><script type="application/json" id="manifest-size">[1000,1000]</script><div class="artifact-view" data-canvas-shown="true" data-manifest-url="/manifest"><div class="artifact-viewer-container"><div class="artifact-markup-viewport"><div class="artifact-markup">
+        """# + view + #"""
+        </div></div><div class="artifact-object"><div class="frame-view" data-service-id="/scan"><div class="frame-viewport"><div class="frame-spinner"></div></div></div></div></div><footer><div class="artifact-overlay-toggle"><button>Overlay</button></div><div class="artifact-detach-toggle"><button class="button-view"><span class="button-icon">Detach</span></button></div></footer></div><script src="/loader.js"></script></body></html>
+        """#
+      var files: [String: FixtureServer.File] = [
+        "/": .init(contentType: "text/html", body: Data(html.utf8)),
+        "/loader.js": .init(contentType: "text/javascript", body: try Data(contentsOf: assets.appendingPathComponent("loader.js"))),
+        "/client.wasm": .init(contentType: "application/wasm", body: try Data(contentsOf: assets.appendingPathComponent("client.wasm"))),
+        "/manifest": .init(contentType: "application/json", body: Data(#"{"canvases":[{"id":"/scan","w":1000,"h":1000,"imgs":["/scan.svg"]}]}"#.utf8)),
+        "/scan.svg": .init(contentType: "image/svg+xml", body: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"/>"#.utf8)),
+      ]
+      for font in ["noto-serif.woff2", "noto-serif-italic.woff2", "noto-sans.woff2", "noto-sans-italic.woff2"] {
+        files["/fonts/" + font] = .init(contentType: "font/woff2", body: try Data(contentsOf: assets.appendingPathComponent("fonts/" + font)))
+      }
+      let server = try await FixtureServer(files: files)
+      defer { server.stop() }
+      let config = BrowserTestConfiguration(baseURL: URL(string: server.baseURL)!, engines: [.chrome], defaultTimeout: .seconds(30))
+      try await withPage(.chrome, config, viewport: .init(width: 1280, height: 700)) { page in
+        try await page.goto("/")
+        try await expect(page.locator("html")).toHaveAttribute("data-wasm-status", "started")
+        try await page.evaluate("document.fonts.ready.then(()=>new Promise(resolve=>setTimeout(resolve,400)))")
+        let hasGapZone = try await page.evaluate("!!document.querySelector('.tei-line-gap[data-zone]')", as: Bool.self)
+        try await page.evaluate("document.querySelector('.artifact-overlay-toggle').dispatchEvent(new CustomEvent('toggle-button-update',{detail:'true'}))")
+        try await page.evaluate("new Promise(resolve=>setTimeout(resolve,900))")
+        let scene = try await page.evaluate("(()=>{" + Self.drawnScript + "})()", as: Scene.self)
+        try await page.expectNoErrors()
+        verify(hasGapZone, scene)
+      }
+    }
+
+    try await checkPreview(gapHeaderTEI) { hasGapZone, scene in
+      #expect(hasGapZone, "gap-only header must emit .tei-line-gap[data-zone]")
+      #expect((scene.drawn["scan"]?["missing"] ?? 0) == 0, "gap-only header scan row must not be flagged missing: \(scene.drawn)")
+      #expect((scene.drawn["edition"]?["within"] ?? 0) + (scene.drawn["edition"]?["off"] ?? 0) == 2, "both body lines must pair cleanly: \(scene.drawn)")
+    }
+
+    try await checkPreview(spineBindingTEI) { _, scene in
+      #expect((scene.drawn["edition"]?["extra"] ?? 0) == 0, "Spine binding note must not be flagged extra: \(scene.drawn)")
+      #expect((scene.drawn["scan"]?["missing"] ?? 0) == 0, "Spine binding note scan row must not be flagged missing: \(scene.drawn)")
+      #expect((scene.drawn["edition"]?["within"] ?? 0) + (scene.drawn["edition"]?["off"] ?? 0) == 1, "Spine binding note must pair its single row: \(scene.drawn)")
+    }
+  }
+
   /// How far the scan's laid structure may land from the edition's ink: the
   /// measurement's precision, two pixels (gnorium-python
   /// `type_scale.PIXELS`).
