@@ -82,15 +82,17 @@ struct OriginFormStampTests {
       try await expect(rows.nth(1).locator(".form-date-day-group")).toBeVisible()
 
       // "+ Origin" inside step 2's "Origins of this step" stamps a child step
-      // within one frame too.
+      // within one frame too, with "—" (never "origin") on its unset edge; closing
+      // a freshly added node while completely empty discards the blank stub.
       let nested = try await page.evaluate(
         Self.addedWithinAFrame(
           "'.origin-field-view [data-origin-key=\"\(second)\"] .origin-field-add-child'",
           "'.origin-field-view [data-origin-row=\"true\"]'"), as: Int.self)
       #expect(nested == 1)
       try await expect(rows).toHaveCount(3)
+      try await expect(field.locator(".origin-dag-edge-label").filter(hasText: "—").first).toBeAttached()
       try await rows.nth(2).locator(".origin-field-done-step").click()
-      try await expect(rows.nth(2).locator("dialog.origin-field-modal")).not.toHaveAttribute("open")
+      try await expect(rows).toHaveCount(2)
 
       // Reopen the first step from the live DAG and stamp a Support card.
       try await field.locator(".origin-dag-node[data-origin-step-key='\(key)']").click()
@@ -106,13 +108,13 @@ struct OriginFormStampTests {
       #expect(quotes == 1)
       let citation = row.locator(".supported-by-citation").first
       let source = citation.locator(".evidence-source-view")
-      try await expect(source.locator(".source-accordion-view .accordion-title").first).toHaveText("Source")
+      try await expect(source.locator(".source-accordion-view .accordion-title").first).toHaveText("Citation")
       try await expect(source.locator(".quote-passage-record .origin-record-field-view"), timeout: .seconds(15))
         .toHaveCount(1)
       let card = source.locator(".quote-passage-quotes > .quote-passage-quote").first
       try await expect(card.locator(":scope > .quote-passage-reader")).toHaveCount(1)
-      // No quote asks a Certainty (user, 2026-11-11): the step's own says it.
-      try await expect(source.locator("input[name$='-certainty']")).toHaveCount(0)
+      // No quote asks a Certainty (user, 2026-11-11): the step's own says it (voices keep their own certainty).
+      try await expect(source.locator("input[name$='-certainty']:not([name*='-voice-'])")).toHaveCount(0)
       try await expect(source.locator(".source-accordion-view .quote-passage-quote")).toHaveCount(1)
       // Remove citation removes its support card.
       let remove = citation.locator(".quote-passage-actions .quote-passage-citation-remove")
