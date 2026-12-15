@@ -15,7 +15,7 @@ import WebTestsTesting
 /// submits).
 @Suite("Sentiment form", .serialized)
 struct SentimentFormTests {
-  static let path = "/mission-control/submit/lexicographic/sentiment"
+  static let path = "/mission-control/submit/sentiment"
 
   @Test(arguments: gnorium.engines, Layout.allCases)
   func theRecordThenTheSentiment(engine: BrowserEngine, layout: Layout) async throws {

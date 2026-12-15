@@ -42,9 +42,10 @@ struct ScratchWord {
     let word: Int
     let surface: String
     let forms: [[String]]?
+    let following: [Anchor]
     init(
       recordID: String, versionID: String, imageID: String, page: Int,
-      line: Int, word: Int, surface: String, forms: [[String]]? = nil
+      line: Int, word: Int, surface: String, forms: [[String]]? = nil, following: [Anchor] = []
     ) {
       self.recordID = recordID
       self.versionID = versionID
@@ -54,6 +55,7 @@ struct ScratchWord {
       self.word = word
       self.surface = surface
       self.forms = forms
+      self.following = following
     }
   }
 
@@ -87,18 +89,20 @@ struct ScratchWord {
       #"<note type=\"usage\" subtype=\"distinction\">"#
         + $0.replacingOccurrences(of: "{branch}", with: ##"<ptr target=\"#s-1\"/>"##) + "</note>"
     } ?? ""
-    let quotes = anchor.map { a -> (String, String, String) in
-      let formsField: String
-      if let forms = a.forms,
-        let data = try? JSONSerialization.data(withJSONObject: forms),
-        let encoded = String(data: data, encoding: .utf8)
-      {
-        formsField = #","forms":\#(encoded)"#
-      } else {
-        formsField = ""
+    let quotes = try anchor.map { a -> (String, String, String) in
+      func sentence(_ pick: Anchor) -> [String: Any] {
+        let at: [String: Any] = ["line": pick.line, "surface": pick.surface, "word": pick.word]
+        return ["imageID": pick.imageID, "page": pick.page, "start": at, "end": at]
       }
+      var value = sentence(a)
+      value["id"] = "u-1"
+      value["biblioRecordID"] = a.recordID
+      value["versionID"] = a.versionID
+      value["forms"] = a.forms
+      if !a.following.isEmpty { value["following"] = a.following.map(sentence) }
+      let json = try JSONSerialization.data(withJSONObject: [value], options: [.sortedKeys, .withoutEscapingSlashes])
       return (
-        #"[{"biblioRecordID":"\#(a.recordID)","imageID":"\#(a.imageID)","end":{"line":\#(a.line),"surface":"\#(a.surface)","word":\#(a.word)}\#(formsField),"id":"u-1","page":\#(a.page),"start":{"line":\#(a.line),"surface":"\#(a.surface)","word":\#(a.word)},"versionID":"\#(a.versionID)"}]"#,
+        String(decoding: json, as: UTF8.self),
         #"["u-1"]"#,
         #","chronology":[{"testamentTitle":"Web tests testament","text":"The scratch word stood in a sentence.","quoteID":"u-1","year":1901,"yearEnd":1901}]"#)
     } ?? ("[]", "[]", "")

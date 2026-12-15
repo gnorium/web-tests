@@ -38,6 +38,158 @@ struct QuoteTests {
       + "</body></text></TEI>"
   }()
 
+  /// More destinations than fit in one header. The unquoted gap is still
+  /// reachable by the ordinary pager. Searching and returning preserve the
+  /// original highlights and the currently displayed page.
+  @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
+  func quotedPageMenu(engine: BrowserEngine, layout: Layout) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    guard gnorium.engines.contains(engine) else { return }
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    do {
+      let body = (1...22).map { n in
+        let label = n == 18 ? "Illustrated title page, verso of the second leaf" : "p. \(n)"
+        return #"<pb n="\#(label)" facs="https://example.org/iiif/many-p\#(n)/full/1300,/0/default.jpg"/><p><s><w>scratchword</w> on page \#(n).</s></p>"#
+      }.joined()
+      let scratch = try ScratchTestament(owner: admin, tei: "<TEI><text><body>\(body)</body></text></TEI>")
+      defer { scratch.remove() }
+      func pick(_ n: Int, following: [ScratchWord.Anchor] = []) -> ScratchWord.Anchor {
+        .init(
+          recordID: scratch.reading.work.recordID, versionID: scratch.versionID,
+          imageID: "https://example.org/iiif/many-p\(n)", page: n, line: 1, word: 1, surface: "scratchword",
+          following: following)
+      }
+      let word = try ScratchWord(owner: admin, anchor: pick(1, following: (12...22).map { pick($0) }))
+      defer { word.remove() }
+      try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
+        try await page.openHydrated(word.path)
+        try await page.locator("#record-row-\(word.leaf)-fold").click()
+        let reader = page.locator("#record-row-\(word.leaf) .attestation-view .testament-view")
+        let header = reader.locator(".artifact-header-row")
+        let picker = header.locator(".testament-quoted-pages")
+        let trigger = picker.locator(".dropdown-trigger")
+        let active = reader.locator(".artifact-markup .tei-page[data-active='true']")
+        let pager = reader.locator(".artifact-page-nav .page-box").first
+        try await expect(trigger).toHaveText("p. 1")
+        if layout == .desktop {
+          try await expect(trigger).toHaveCSS("height", "40px")
+          try await expect(trigger).toHaveCSS("border-top-width", "1px")
+          try await trigger.focus()
+          try await page.keyboard.press("Tab")
+          try await page.keyboard.press("Shift+Tab")
+          try await expect(trigger).toHaveCSS("outline-width", "1px")
+          let ring = """
+            async el => {
+              await Promise.allSettled(el.getAnimations().map(a => a.finished));
+              const s = getComputedStyle(el);
+              return el.matches(':focus-visible') && s.borderTopWidth === '1px'
+                && s.outlineStyle === 'solid' && s.outlineWidth === s.borderTopWidth
+                && s.outlineColor === s.borderTopColor && s.outlineColor !== 'rgba(0, 0, 0, 0)'
+            }
+            """
+          let beforeHover = try await trigger.evaluate(ring)
+          #expect(beforeHover.bool == true)
+          try await trigger.hover()
+          let onHover = try await trigger.evaluate(ring)
+          #expect(onHover.bool == true)
+        }
+        try await expect(picker.locator("[data-dropdown-option]")).toHaveCount(12)
+        let current = picker.locator("[role='listbox'] [role='option'][aria-selected='true']")
+        try await expect(current).toHaveText("p. 1")
+        try await expect(reader.locator(".artifact-markup .tei-page")).toHaveCount(12)
+        let fits = try await header.evaluate(
+          """
+          el => {
+            const page = el.querySelector('.dropdown-trigger').getBoundingClientRect()
+            const info = el.querySelector('.quote-source-tooltip-view').getBoundingClientRect()
+            return el.scrollWidth <= el.clientWidth + 1 && page.right <= info.left + 1
+              && !el.innerText.includes('Quotes')
+          }
+          """)
+        #expect(fits == .bool(true))
+        try await trigger.click()
+        if layout == .desktop {
+          let option = picker.locator("[data-dropdown-option]").nth(1)
+          try await expect(option).toHaveCSS("height", "40px")
+          try await option.hover()
+          let solid = try await option.evaluate(
+            """
+            async el => {
+              const selected = el.closest('.dropdown-view').querySelector("[data-selected='true'].dropdown-option");
+              await Promise.allSettled([el, selected].flatMap(n => n.getAnimations()).map(a => a.finished));
+              const bg = getComputedStyle(el).backgroundColor;
+              return bg !== 'rgba(0, 0, 0, 0)' && bg === getComputedStyle(selected).backgroundColor
+                && [el, selected].every(row => getComputedStyle(row.querySelector('.dropdown-option-display-text')).textDecorationLine === 'none');
+            }
+            """)
+          #expect(solid.bool == true)
+        }
+        let search = picker.locator(".dropdown-search-input input")
+        try await expect(search).toBeVisible()
+        let menuFits = try await picker.evaluate(
+          """
+          el => {
+            const box = sel => el.querySelector(sel).getBoundingClientRect()
+            const field = box('.dropdown-trigger'), menu = box('.dropdown-menu'), search = box('.dropdown-search-input input')
+            const label = el.querySelector("[data-value='17'].dropdown-option .dropdown-option-display-text")
+            const input = el.querySelector('.dropdown-search-input input')
+            const style = getComputedStyle(input)
+            const context = document.createElement('canvas').getContext('2d')
+            context.font = style.font
+            const needed = context.measureText(input.placeholder).width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+            return field.width === 104 && Math.abs(field.left - menu.left) < 0.02 && Math.abs(field.right - menu.right) < 0.02
+              && search.left >= menu.left && search.right <= menu.right && input.clientWidth >= needed
+              && label.offsetHeight > parseFloat(getComputedStyle(label).lineHeight)
+              && label.scrollWidth <= label.clientWidth + 1
+          }
+          """)
+        #expect(menuFits.bool == true)
+        // Read in the very same frame, before any scroll listener could catch up.
+        let attached = try await picker.evaluate(
+          """
+          el => {
+            const field = el.querySelector('.dropdown-trigger'), menu = el.querySelector('.dropdown-menu')
+            const before = field.getBoundingClientRect(), list = menu.getBoundingClientRect(), start = scrollY
+            scrollBy({top: start > 80 ? -80 : 80, behavior: 'instant'})
+            const after = field.getBoundingClientRect(), moved = menu.getBoundingClientRect()
+            scrollTo({top: start, behavior: 'instant'})
+            const clip = el.closest('.artifact-view').getBoundingClientRect()
+            return getComputedStyle(menu).position === 'absolute' && Math.abs(after.top - before.top) >= 79
+              && Math.abs((moved.top - after.bottom) - (list.top - before.bottom)) < 0.02
+              && list.bottom <= clip.bottom && list.top >= before.bottom
+          }
+          """)
+        #expect(attached.bool == true)
+        try await search.fill("22")
+        try await picker.locator("[data-dropdown-option][data-value='21']").click()
+        try await expect(pager).toHaveValue("22")
+        try await expect(trigger).toHaveText("p. 22")
+        try await expect(current).toHaveText("p. 22")
+        try await expect(active.locator("[data-highlight='title']")).toHaveText("scratchword")
+        try await trigger.click()
+        try await expect(search).toHaveValue("")
+        try await picker.locator("[data-dropdown-option][data-value='0']").click()
+        try await expect(pager).toHaveValue("1")
+        try await reader.locator(".artifact-page-nav button[aria-label='Next page']").first.click()
+        try await expect(pager).toHaveValue("2")
+        try await expect(current).toHaveCount(0)
+        try await expect(trigger).toHaveText("p. 2")
+        try await expect(picker.locator(".dropdown-option.is-selected")).toHaveCount(0)
+        try await trigger.click()
+        try await picker.locator("[data-dropdown-option][data-value='11']").click()
+        try await expect(pager).toHaveValue("12")
+        try await expect(trigger).toHaveText("p. 12")
+        try await expect(active.locator("[data-highlight='title']")).toHaveText("scratchword")
+        try await page.expectArtifactsUnclipped()
+        try await page.expectNoErrors()
+      }
+    } catch {
+      try await admin.remove()
+      throw error
+    }
+    try await admin.remove()
+  }
+
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aQuoteIsShownInItsTestament(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
@@ -98,12 +250,36 @@ struct QuoteTests {
         try await expect(bubble.locator(".chicago-citation-view a")).toHaveCount(0)
         let identifier = bubble.locator(".quote-source-tooltip-identifier")
         if try await identifier.count() > 0, let href = try await identifier.getAttribute("href") {
-          #expect(href.hasPrefix("\(work.path)?frame=2#record-row-"), "the UUID links to its testament's row: \(href)")
+          #expect(href.hasPrefix("\(work.path)?frame=3#record-row-"), "the UUID links to its testament's row: \(href)")
         }
-        // The whole testament (user, 2026-10-31), opened at the quote's
-        // page: drawn with the page either side, the windowed reader then
-        // fetches the four either side ahead—here all five.
-        try await expect(quote.locator(".artifact-markup .tei-page")).toHaveCount(5)
+        // Only the two pages that carry this sentence should be drawn
+        // before the first page turn. They share one compact page menu.
+        try await expect(quote.locator(".artifact-markup .tei-page")).toHaveCount(2)
+        let picker = quote.locator(".artifact-header-row .testament-quoted-pages")
+        let trigger = picker.locator(".dropdown-trigger")
+        try await expect(trigger).toContainText("3")
+        try await expect(picker.locator("[data-dropdown-option]")).toHaveCount(2)
+        try await expect(picker.locator(".dropdown-search-input")).toHaveCount(1)
+        try await expect(quote.locator(".artifact-canvas-label")).toBeHidden()
+        try await trigger.click()
+        try await expect(picker.locator(".dropdown-search-input input")).toBeVisible()
+        try await picker.locator("[data-dropdown-option][data-value='3']").click()
+        let pageField = quote.locator(".artifact-page-nav .page-box").first
+        try await expect(pageField).toHaveValue("4")
+        try await expect(trigger).toContainText("4")
+        try await quote.locator(".artifact-page-nav button[aria-label='Previous page']").first.click()
+        try await expect(pageField).toHaveValue("3")
+        try await expect(trigger).toContainText("3")
+        // A quoted page sends intact lines, then colors them on reveal.
+        let xml = quote.locator(".tei-page[data-active='true'] .tei-page-raw .code-code").first
+        try await expect(xml.locator("[data-code-kind]")).toHaveCount(0)
+        let toggle = quote.locator(".artifact-xml-toggle button").first
+        try await toggle.click()
+        try await expect(xml).toBeVisible()
+        try await expect(xml).toContainText("scratchword")
+        try await CodeSyntaxHighlightTests.expectStretch(page, "code-name", "w")
+        try await toggle.click()
+        try await expect(xml).toBeHidden()
         try await expect(quote.locator(".artifact-markup .tei-page[data-active='true']")).toHaveAttribute(
           "data-service-id", "https://example.org/iiif/webtests-p3")
         // The sentence on both sides of the page break; the word more strongly.
@@ -147,14 +323,15 @@ struct QuoteTests {
         // quote's pane on a narrow one (user, 2026-11-01).
         let gloss = page.locator(".gloss-sheet[data-state='open']")
         try await expect(gloss).toHaveCount(1)
-        try await expect(gloss.locator(".gloss-sheet-title .record-label-title")).toHaveText("scratchword")
-        try await expect(gloss.locator(".gloss-sheet-title .record-label-meta")).toHaveCount(0)
         // Public, under the lexico-record quoting it.
         let address = try await quote.evaluate(
           "(box) => box.closest('[data-quote-gloss]').getAttribute('data-quote-gloss')")
         #expect(address.string?.contains("/quotes/") == true && address.string?.hasPrefix("/lexico-records/") == true, "the gloss is at \(address), the record at \(scratchWord.path)")
         let citation = gloss.locator(".chicago-citation-view")
         try await expect(citation).toHaveText("\(work.author), \(work.title) (1958), 3.")
+        // Wait for the server response. The loading title alone can mask a wrong gloss.
+        try await expect(gloss.locator(".gloss-sheet-title .record-label-title")).toHaveText("scratchword")
+        try await expect(gloss.locator(".gloss-sheet-title .record-label-meta")).toHaveCount(0)
         try await expect(citation.locator("cite.chicago-citation-title")).toHaveCSS("font-style", "italic")
         let begins = gloss.locator(".gloss-word-row").filter(hasText: "begins")
         try await expect(begins).toHaveCount(1)
@@ -168,7 +345,7 @@ struct QuoteTests {
           fetch(document.querySelector('.gloss-sheet[data-state=open] .chicago-citation-view a').href)
             .then(r => (r.ok ? '' : 'HTTP ' + r.status + ' ') + new URL(r.url).pathname + new URL(r.url).search)
           """)
-        #expect(landed == .string("\(scratch.reading.work.path)/vignettes/\(scratch.versionID)?frame=2"))
+        #expect(landed == .string("\(scratch.reading.work.path)/vignettes/\(scratch.versionID)?frame=3"))
         try await page.keyboard.press("Escape")
         try await expect(page.locator(".gloss-sheet[data-state='open']")).toHaveCount(0)
 

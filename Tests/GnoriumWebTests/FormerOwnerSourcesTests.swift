@@ -15,7 +15,7 @@ import WebTestsTesting
 /// card its claim and its Source, its forms by place.
 @Suite("Supported by")
 struct FormerOwnerSourcesTests {
-  static let form = "/mission-control/submit/bibliographic/testament"
+  static let form = "/mission-control/submit/testament"
 
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aCopyCitesItsOwner(engine: BrowserEngine, layout: Layout) async throws {

@@ -10,7 +10,7 @@ import WebTestsTesting
 /// Pages as printed are typed only where a source has no frames.
 @Suite("Typed quote page", .serialized)
 struct TypedQuotePageTests {
-  static let sentimentForm = "/mission-control/submit/lexicographic/sentiment"
+  static let sentimentForm = "/mission-control/submit/sentiment"
 
   /// Sets a dropdown by its hidden input, as a pick does.
   private func set(_ page: Page, _ values: [(String, String)]) async throws {

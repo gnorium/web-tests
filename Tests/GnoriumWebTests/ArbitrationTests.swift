@@ -88,7 +88,7 @@ struct ArbitrationTests {
         // to tick, and the page on screen is never read unticked (user,
         // 2026-10-15). A call may tick nothing (user, 2026-10-21): it posts,
         // reading no page.
-        try await page.openHydrated(reading.path + "?frame=1")
+        try await page.openHydrated(reading.path + "?frame=2")
         try await expect(page.locator(".prompt-previews-slot"), timeout: .seconds(20))
           .toHaveAttribute("aria-busy", "false")
         try await expect(page.locator(".disputorium-core-object .artifact-page-nav .pagination-total"), timeout: .seconds(20)).toHaveText("3")
@@ -112,7 +112,7 @@ struct ArbitrationTests {
         // Image 1 has markup: explicated, queryable—and locked against a
         // commit: its row keeps its mark and loses its checkbox. Ticked
         // from page 3, the page on screen (user, 2026-10-17).
-        try await page.openHydrated(reading.path + "?frame=2")
+        try await page.openHydrated(reading.path + "?frame=3")
         try await expect(page.locator(".prompt-previews-slot"), timeout: .seconds(20))
           .toHaveAttribute("aria-busy", "false")
         try await expect(page.locator(".disputorium-core-object .artifact-page-nav .pagination-total"), timeout: .seconds(20)).toHaveText("3")
@@ -171,7 +171,7 @@ struct ArbitrationTests {
         // linked to the page turned to it (user, 2026-10-17): "… submitted
         // locution ‹id› on Frame 3", not the page it ticked.
         try await expect(call.locator(".locution-header")).toContainText("submitted locution \(callID) on Frame 3")
-        try await expect(call.locator("a:has(.locution-call-page)")).toHaveAttribute("href", "/mission-control/madrigals/bibliographic/\(objectID)?frame=2")
+        try await expect(call.locator("a:has(.locution-call-page)")).toHaveAttribute("href", "/mission-control/madrigals/bibliographic/\(objectID)?frame=3")
         // Its body stays as typed; what it ticked is one sentence in a box
         // after it, as a revision's Modified line is: "Attached Image
         // 1.", the page's image a line-high chip opening the lightbox (user,

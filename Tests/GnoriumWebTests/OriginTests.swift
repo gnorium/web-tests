@@ -24,7 +24,7 @@ import WebTestsTesting
 /// scratch works, removed after.
 @Suite("Origin", .serialized)
 struct OriginTests {
-  static let form = "/mission-control/submit/bibliographic/testament"
+  static let form = "/mission-control/submit/testament"
 
   @Test(arguments: gnorium.engines, Layout.allCases)
   func originRowsAndTheRecordPage(engine: BrowserEngine, layout: Layout) async throws {
@@ -200,7 +200,7 @@ struct OriginTests {
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
         for (url, field, term, type, edgeProse) in [
           (Self.form, "title", "Gesta Danorum", "chronicle", "translation"),
-          ("/mission-control/submit/lexicographic/sentiment", "form", "ancora", "noun", "borrowing"),
+          ("/mission-control/submit/sentiment", "form", "ancora", "noun", "borrowing"),
         ] {
           try await page.openHydrated(url)
           let block = page.locator(".origin-field-view").first
@@ -940,7 +940,7 @@ struct OriginTests {
       // A word's origin may name nothing: an Imitation or a Coinage hides
       // the row's record field, typed fields, and child-origin section; another
       // relation brings them back.
-      try await page.openHydrated("/mission-control/submit/lexicographic/sentiment")
+      try await page.openHydrated("/mission-control/submit/sentiment")
       try await page.locator(".origin-field-view .origin-field-add-root").click()
       let wordRow = page.locator(".origin-field-view [data-origin-row='true']").first
       try await expect(wordRow.locator("dialog.origin-field-modal")).toHaveAttribute("open")

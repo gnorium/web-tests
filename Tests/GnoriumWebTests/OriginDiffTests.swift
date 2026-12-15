@@ -83,7 +83,21 @@ struct OriginDiffTests {
         try await tab.expectNoHorizontalOverflow()
         let diff = tab.locator(".origin-diff-view")
         try await expect(diff).toHaveCount(1)
-        try await expect(diff.locator(".origin-dag-view")).toHaveCount(1)
+        try await expect(diff.locator(".origin-dag-view")).toHaveCount(2)
+        let proposal = diff.locator(".origin-dag-view[aria-label='Proposed origin']")
+        try await expect(proposal).toContainText("webtestsadded")
+        try await expect(proposal.locator(".origin-dag-node").filter(hasText: "webtestsremoved")).toHaveCount(0)
+        try await expect(proposal.locator("[data-diff]:not([data-diff='unchanged'])")).toHaveCount(0)
+        let comparison = diff.locator(".origin-diff-comparison")
+        try await expect(comparison.locator(".diff-label")).toHaveText("Diff:")
+        let added = proposal.locator(".origin-dag-node").filter(hasText: "webtestsadded").first
+        let dialogID = try await added.getAttribute("data-dialog-trigger")
+        let comparedID = try await comparison.locator(".origin-dag-node[data-diff='added']").getAttribute("data-dialog-trigger")
+        #expect(dialogID != nil && dialogID == comparedID)
+        try await added.click()
+        try await expect(diff.locator("dialog.origin-diff-modal[open]")).toHaveCount(1)
+        try await tab.keyboard.press("Escape")
+        try await expect(diff.locator("dialog.origin-diff-modal[open]")).toHaveCount(0)
         func modalBody(_ change: String) -> Locator { diff.locator(".origin-diff-modal-body[data-origin-change='\(change)']") }
         try await expect(modalBody("unchanged")).toHaveCount(2)
         try await expect(modalBody("removed")).toHaveCount(1)
@@ -125,7 +139,9 @@ struct OriginDiffTests {
         // Diff field wraps use design tokens without box-shadows or tinted accordions.
         let colors = try await diff.evaluate(
           """
-          (root) => {
+          async (root) => {
+            const nodes = [...root.querySelectorAll('.origin-dag-node[data-family-hue]')];
+            await Promise.allSettled(nodes.flatMap(n => n.getAnimations()).map(a => a.finished));
             const probe = (name) => {
               const el = document.createElement('span');
               el.style.color = `var(${name})`;
@@ -140,6 +156,12 @@ struct OriginDiffTests {
                 && style.outlineStyle === 'solid' && style.outlineWidth === style.borderTopWidth
                 && style.boxShadow === 'none';
             };
+            const singleBorder = (node, name) => {
+              const style = getComputedStyle(node);
+              return style.borderTopColor === probe(name) && style.borderTopWidth === '1px'
+                && style.borderTopStyle === (node.dataset.linked === 'true' ? 'solid' : 'dashed')
+                && (style.outlineStyle === 'none' || node.matches(':focus-visible'));
+            };
             const untinted = [...root.querySelectorAll('.accordion-view')].every((el) => {
               const bg = getComputedStyle(el).backgroundColor;
               return bg !== probe('--background-color-green-subtle') && bg !== probe('--background-color-red-subtle');
@@ -149,23 +171,69 @@ struct OriginDiffTests {
             const dagAdded = root.querySelector(".origin-dag-node[data-diff='added']");
             const dagRemoved = root.querySelector(".origin-dag-node[data-diff='removed']");
             return {
+              frames: (() => {
+                const [upper, lower] = root.querySelectorAll('.origin-dag-frame');
+                const style = getComputedStyle(upper);
+                return ring(upper, '--border-color-orange')
+                  && style.borderRadius !== '0px' && style.borderRadius === getComputedStyle(lower).borderRadius
+                  && !lower.hasAttribute('data-diff-state');
+              })(),
+              distinct: (() => {
+                const ids = [...root.querySelectorAll('.origin-dag-view[id], .origin-dag-view [id], dialog[id]')].map(el => el.id);
+                return ids.length === new Set(ids).size;
+              })(),
               field: !!meaning && ring(meaning, '--border-color-orange'),
-              dagAdded: !!dagAdded && getComputedStyle(dagAdded).borderTopColor === probe('--border-color-green'),
-              dagRemoved: !!dagRemoved && getComputedStyle(dagRemoved).borderTopColor === probe('--border-color-red'),
+              dagAdded: !!dagAdded && singleBorder(dagAdded, '--border-color-green'),
+              dagRemoved: !!dagRemoved && singleBorder(dagRemoved, '--border-color-red'),
+              family: dagRemoved.dataset.familyHue === 'blue' && nodes.every(node => {
+                const state = node.matches(':active') ? '-active' : node.matches(':hover') ? '-hover' : '';
+                return getComputedStyle(node).backgroundColor === probe('--background-color-' + node.dataset.familyHue + '-subtle' + state);
+              }),
+              readable: [...root.querySelectorAll(".origin-dag-view [data-diff='removed'], .origin-dag-view [data-diff='removed'] *")]
+                .every(node => !getComputedStyle(node).textDecorationLine.includes('line-through')),
+              relationship: ['added', 'modified', 'removed'].every((state, i) => {
+                const edge = root.querySelector(".origin-dag-edge-label[data-diff='" + state + "']");
+                if (!edge) return false;
+                const hue = ['green', 'orange', 'red'][i];
+                const style = getComputedStyle(edge);
+                return !!edge.getAttribute('aria-description') && style.borderTopWidth === '0px'
+                  && style.color === probe('--color-' + hue) && style.textDecorationLine === 'none';
+              }),
               untinted,
               filled: root.querySelector('.origin-step-old, .origin-step-new') === null,
             };
           }
           """)
         let report = colors.object ?? [:]
-        for key in ["field", "dagAdded", "dagRemoved", "untinted", "filled"] {
+        for key in ["frames", "distinct", "field", "dagAdded", "dagRemoved", "family", "readable", "relationship", "untinted", "filled"] {
           #expect(report[key]?.bool == true, "\(key) is not drawn with diff tokens: \(colors)")
         }
         try await tab.keyboard.press("Escape")
         try await expect(diff.locator("dialog.origin-diff-modal[open]")).toHaveCount(0)
+        for (state, hue) in [("removed", "red"), ("modified", "orange"), ("added", "green")] {
+          let edge = diff.locator(".origin-dag-edge-label[data-diff='\(state)']").first
+          try await edge.hover()
+          let matched = try await edge.evaluate(
+            """
+            async (el) => {
+              const probe = document.createElement('span');
+              probe.style.color = 'var(--color-\(hue)-hover)';
+              probe.style.backgroundColor = 'var(--background-color-\(hue)-subtle-hover)';
+              el.appendChild(probe);
+              await Promise.allSettled(el.getAnimations().map(a => a.finished));
+              const style = getComputedStyle(el), expected = getComputedStyle(probe);
+              const match = el.matches(':hover') && style.backgroundColor === expected.backgroundColor
+                && style.color === expected.color && style.borderTopWidth === '0px';
+              probe.remove();
+              return match;
+            }
+            """)
+          #expect(matched.bool == true, "Unexpected hover on \(state) relationship")
+        }
+        try await tab.mouse.move(x: 1, y: 1)
         if let folder = ProcessInfo.processInfo.environment["ORIGIN_DIFF_SCREENSHOTS"] {
           // From the tree's top: moved, kept, removed, changed and added.
-          _ = try await diff.evaluate("(el) => el.scrollIntoView({ block: 'start' })")
+          _ = try await diff.evaluate("(el) => { el.scrollIntoView({ block: 'start' }); el.querySelectorAll('.origin-dag-frame').forEach(frame => frame.scrollLeft = 0); }")
           try await tab.screenshot(
             to: URL(fileURLWithPath: folder).appendingPathComponent(
               "origins-diff-v2-\(layout == .phone ? 375 : 1400).png"))

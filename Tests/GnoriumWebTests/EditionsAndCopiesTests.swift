@@ -14,7 +14,7 @@ import WebTestsTesting
 /// posted.
 @Suite("Editions and copies described in full")
 struct EditionsAndCopiesTests {
-  static let form = "/mission-control/submit/bibliographic/testament"
+  static let form = "/mission-control/submit/testament"
 
   @Test(arguments: gnorium.engines)
   func formerOwnersAreRowsKeptWithTheDraft(engine: BrowserEngine) async throws {

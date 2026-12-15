@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 
 /// A first pass's new sentiment as gnorium submits it (server 0174
 /// `SentimentsArePending`, user 2026-10-20): a bibliographic antiphon of a
@@ -22,7 +23,7 @@ struct ScratchFirstPass {
   let title: String
   let owner: String
 
-  init(owner: TestAdmin) throws {
+  init(owner: TestAdmin, failed: Bool = false) throws {
     self.owner = owner.username
     let user = try owner.column("id")
     work = try ScratchWork(owner: owner)
@@ -43,10 +44,10 @@ struct ScratchFirstPass {
        VALUES (md5('head:' || ('\(antiphonID)'):: text || ':' || coalesce(('1')::text, ''))::uuid, '\(antiphonID)', (SELECT batch_id FROM bibliographic_overtures WHERE id = '\(work.overtureID)'), 'explication', '1', 1)
        ON CONFLICT (id) DO UPDATE SET instance_count = bibliographic_explication_nocturnes.instance_count + 1;
       INSERT INTO bibliographic_explication_nocturne_instances (id, nocturne_id, instance, provider, model, result, nocturne_batch_id, duration_ms, created_at)
-      VALUES ('\(instanceID)', md5('head:' || ('\(antiphonID)'):: text || ':' || coalesce(('1')::text, ''))::uuid, 1, 'DeepSeek', 'deepseek-flash', 'passed', gen_random_uuid(), 1200, now());
+      VALUES ('\(instanceID)', md5('head:' || ('\(antiphonID)'):: text || ':' || coalesce(('1')::text, ''))::uuid, 1, 'DeepSeek', 'deepseek-flash', '\(failed ? "failed" : "passed")', gen_random_uuid(), 1200, now());
       INSERT INTO submissions (id, user_id) VALUES ('\(submission)', '\(user)');
       INSERT INTO lexicographic_figurants (id, batch_id, language, order_in_batch, processing_status,
-        title_form_json, anchors_json, bibliographic_explication_nocturne_instance_id, created_at)
+        title_form_json, anchors_json, explication_nocturne_instance_id, created_at)
         VALUES ('\(figurantID)', '\(submission)', 'eng', 0, 'pending', '\(form)', '[]', '\(instanceID)', now());
       INSERT INTO lexicographic_overtures (id, lexicographic_figurant_id, title_form_json, anchors_json, created_at)
         VALUES ('\(overtureID)', '\(figurantID)', '\(form)', '[]', now());
@@ -90,5 +91,37 @@ struct ScratchFirstPass {
       COMMIT;
       """)
     work.remove()
+  }
+}
+
+extension ScratchFirstPass {
+  /// A new submission with a form derived from the actual scalar selection.
+  /// Exercise the same pending page on an empty test database as on a seeded one.
+  static func withSubmittedForm(failed: Bool = false, _ check: (ScratchFirstPass) async throws -> Void) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    do {
+      let pass = try ScratchFirstPass(owner: admin, failed: failed)
+      defer { pass.remove() }
+      let content = """
+        {"value":"<sense><def>A scratch sense of the web tests.</def></sense>",
+        "usage":{"register":[],"region":[],"grammar":[],"domain":[]},
+        "quotes":[{"text":"A worde here.","image":"https://example.org/iiif/scratch",
+        "readingID":"\(pass.instanceID)","wordID":"w1","words":["w1"],"highlights":[[2,7]]}]}
+        """
+      _ = try TestAdmin.query(
+        """
+        BEGIN;
+        UPDATE lexicographic_figurants SET sentiment_json = '\(content)', sentiment_uuid = '\(pass.sentimentID)'
+          WHERE id = '\(pass.figurantID)';
+        UPDATE lexicographic_overtures SET sentiment_json = '\(content)', sentiment_uuid = '\(pass.sentimentID)'
+          WHERE id = '\(pass.overtureID)';
+        COMMIT;
+        """)
+      try await check(pass)
+    } catch {
+      try await admin.remove(after: error)
+    }
+    try await admin.remove()
   }
 }

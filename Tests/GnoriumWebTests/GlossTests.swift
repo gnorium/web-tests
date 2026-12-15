@@ -11,7 +11,7 @@ import WebTestsTesting
 /// it, linked; no separate link to it), then the Term at full width, one
 /// datum a row (as printed, lemma linked to the record, class and language
 /// plain, each morphological feature its own row, spelled out), then the
-/// Lexico-record read at a glance: its Origin, its sentiments laid open
+/// Lexico-record read at a glance: its Origin when known, its sentiments laid open
 /// without quotes, the word's own emphasized with its Translations open
 /// (each linked). A word with no link is its own data, headed by itself and
 /// its class, with no Lexico-record. What is no word but encoded (a running
@@ -134,10 +134,10 @@ struct GlossTests {
         let term = details.locator(".metadata-group-view").first
         try await expect(term.locator(".metadata-group-title")).toHaveCount(0)
         // What a reader reads (user, 2026-11-09): its lemma and its class
-        // with its features on one line; never its zone, its identifier or
+        // followed by the form’s morphology, without its zone, identifier or
         // its encoding, which the XML view shows. Its language heads the card.
-        try await expect(term.locator(".datum-label")).toHaveTexts(["Lemma", "Class"])
-        try await expect(term.locator(".datum-value")).toHaveTexts(["scratchword", "Noun, plural"])
+        try await expect(term.locator(".datum-label")).toHaveTexts(["Lemma", "Class", "Morphology"])
+        try await expect(term.locator(".datum-value")).toHaveTexts(["scratchword", "Noun", "Plural"])
         try await expect(details.locator(".metadata-group-title").filter(hasText: "Encoding")).toHaveCount(0)
         // Only the lemma links, to the record.
         try await expect(term.locator(".datum-value a")).toHaveCount(1)
@@ -148,7 +148,8 @@ struct GlossTests {
         // The Lexico-record at a glance.
         try await expect(details.locator(".metadata-group-title").filter(hasText: "Lexico-record")).toHaveCount(1)
         try await expect(details.locator(".record-title")).toHaveCount(0)
-        try await expect(details.locator("#origin .origin-view")).toHaveText("—")
+        // This record has no origin steps. Omit the whole section, including its heading.
+        try await expect(details.locator("#origin, .origin-view, .origin-dag-node")).toHaveCount(0)
         let values = details.locator(".record-node-heading .node-value-box > .node-value-text:not([data-native])")
         try await expect(values).toHaveCount(2)
         try await expect(values.first).toHaveText("A branch sense.")
@@ -189,7 +190,7 @@ struct GlossTests {
         try await expect(title.locator(".record-label-meta")).toHaveText("Verb")
         try await expect(title.locator("a")).toHaveCount(0)
         try await expect(details.locator(".metadata-group-view").first.locator(".datum-value")).toHaveTexts([
-          "stand", "Verb, past",
+          "stand", "Verb", "Past",
         ])
         try await expect(details.locator(".record-view")).toHaveCount(0)
         try await expect(details.locator(".metadata-group-title").filter(hasText: "Lexico-record")).toHaveCount(0)

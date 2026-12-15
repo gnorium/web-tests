@@ -11,7 +11,7 @@ import WebTestsTesting
 /// symbol faces.
 @Suite("Origin form stamps")
 struct OriginFormStampTests {
-  static let form = "/mission-control/submit/bibliographic/testament"
+  static let form = "/mission-control/submit/testament"
 
   /// What a click leaves within one animation frame: rows added.
   static func addedWithinAFrame(_ selector: String, _ rows: String) -> String {
@@ -138,7 +138,7 @@ struct OriginFormStampTests {
   /// serialized `origins-json`.
   @Test(arguments: gnorium.engines)
   func targetlessOriginHidesChildNodesFromLiveDAG(engine: BrowserEngine) async throws {
-    let lexicoForm = "/mission-control/submit/lexicographic/sentiment"
+    let lexicoForm = "/mission-control/submit/sentiment"
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(lexicoForm)
       _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")

@@ -18,7 +18,7 @@ import WebTestsTesting
 /// claims never links.
 @Suite("Claim links")
 struct ClaimLinksTests {
-  static let form = "/mission-control/submit/bibliographic/testament"
+  static let form = "/mission-control/submit/testament"
 
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aCitationLinksTheFieldItClaims(engine: BrowserEngine, layout: Layout) async throws {

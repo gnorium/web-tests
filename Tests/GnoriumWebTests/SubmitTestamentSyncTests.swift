@@ -11,7 +11,7 @@ import WebTestsTesting
 /// phone and desktop.
 @Suite("Submit Testament sync", .serialized)
 struct SubmitTestamentSyncTests {
-  static let form = "/mission-control/submit/bibliographic/testament"
+  static let form = "/mission-control/submit/testament"
 
   @Test(arguments: gnorium.engines, Layout.allCases)
   func fieldsReachThePostedDataAsTheyAreFilled(engine: BrowserEngine, layout: Layout) async throws {

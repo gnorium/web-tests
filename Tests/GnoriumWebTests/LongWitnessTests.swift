@@ -37,7 +37,7 @@ struct LongWitnessTests {
       _ = try TestAdmin.query(
         "UPDATE bibliographic_madrigals SET proposed_content_json = '\(Self.tei())' WHERE id = '\(scratch.madrigalID)'")
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
-        try await page.openHydrated(scratch.madrigalPath + "?frame=150")
+        try await page.openHydrated(scratch.madrigalPath + "?frame=151")
         let viewer = page.locator(".madrigal-object .artifact-view")
         try await expect(viewer.locator(".artifact-page-nav .pagination-total")).toHaveText("\(Self.pages)")
         // The page on screen, and the four either side fetched ahead.

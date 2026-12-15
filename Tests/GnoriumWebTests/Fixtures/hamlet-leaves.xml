@@ -1,0 +1,428 @@
+<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><encodingDesc><tagsDecl>
+  <rendition xml:id="text-block" scheme="css" selector="text">font-size:85.44px;inline-size:26.48em;block-size:47.93em;margin:7.42em 13.28em 11.25em 9.33em;max-inline-size:80.60em</rendition>
+  <rendition xml:id="size-4" scheme="css">font-size:0.9989rem</rendition>
+  <rendition xml:id="size-6" scheme="css">font-size:1.1841rem</rendition>
+  <rendition xml:id="size-7" scheme="css">font-size:1.2716rem</rendition>
+  <rendition xml:id="size-9" scheme="css">font-size:1.6122rem</rendition>
+  <rendition xml:id="size-10" scheme="css">font-size:1.9313rem</rendition>
+  <rendition xml:id="size-11" scheme="css">font-size:2.9012rem</rendition>
+  <rendition xml:id="leading-4" scheme="css">line-height:1.2607rem</rendition>
+  <rendition xml:id="leading-6" scheme="css">line-height:1.3001rem</rendition>
+  <rendition xml:id="leading-7" scheme="css">line-height:1.3396rem</rendition>
+  <rendition xml:id="leading-9" scheme="css">line-height:2.4911rem</rendition>
+  <rendition xml:id="leading-10" scheme="css">line-height:1.9314rem</rendition>
+  <rendition xml:id="leading-11" scheme="css">line-height:4.5336rem</rendition>
+  <rendition xml:id="indent-1" scheme="css">text-indent:0.4762rem</rendition>
+  <rendition xml:id="indent-3" scheme="css">text-indent:1.1713rem</rendition>
+  <rendition xml:id="indent-4" scheme="css">text-indent:1.3315rem</rendition>
+  <rendition xml:id="gap-4" scheme="css">margin-block-start:1.2466rem</rendition>
+  <rendition xml:id="track-italic" scheme="css">letter-spacing:-0.0388em</rendition>
+  <rendition xml:id="track-roman" scheme="css">letter-spacing:-0.0292em</rendition>
+  <rendition xml:id="align-center-1" scheme="css">margin-inline-end:0.365rem</rendition>
+  <rendition xml:id="ls-980f7a6149-L1" scheme="css">font-size:1.9313rem;letter-spacing:0.6693em</rendition>
+  <rendition xml:id="ls-980f7a6149-L10" scheme="css">font-size:1.1458rem;letter-spacing:-0.0537em</rendition>
+  <rendition xml:id="ls-980f7a6149-L11" scheme="css">font-size:1.3565rem;letter-spacing:-0.0523em</rendition>
+  <rendition xml:id="ls-980f7a6149-L2" scheme="css">font-size:2.8465rem;letter-spacing:-0.0015em</rendition>
+  <rendition xml:id="ls-980f7a6149-L3" scheme="css">font-size:2.9566rem;letter-spacing:0.2562em</rendition>
+  <rendition xml:id="ls-980f7a6149-L4" scheme="css">font-size:1.5849rem;letter-spacing:0.024em</rendition>
+  <rendition xml:id="ls-980f7a6149-L5" scheme="css">font-size:1.2132rem;letter-spacing:-0.0307em</rendition>
+  <rendition xml:id="ls-980f7a6149-L6" scheme="css">font-size:1.1951rem;letter-spacing:-0.0662em</rendition>
+  <rendition xml:id="ls-980f7a6149-L7" scheme="css">font-size:1.1444rem;letter-spacing:-0.0205em</rendition>
+  <rendition xml:id="ls-980f7a6149-L8" scheme="css">font-size:1.1891rem;letter-spacing:-0.0587em</rendition>
+  <rendition xml:id="ls-6fc7632a58-L2" scheme="css">font-size:1.6736rem;letter-spacing:0.0062em</rendition>
+  <rendition xml:id="ls-6fc7632a58-L3" scheme="css">font-size:2.9016rem;letter-spacing:0.4548em</rendition>
+  <rendition xml:id="ls-6fc7632a58-L4" scheme="css">font-size:1.6742rem;letter-spacing:-0.012em</rendition>
+  <rendition xml:id="dp-980f7a6149-L1" scheme="css">margin-inline-start:9.1653rem</rendition>
+  <rendition xml:id="dp-980f7a6149-L10" scheme="css">margin-inline-start:1.6362rem</rendition>
+  <rendition xml:id="dp-980f7a6149-L11" scheme="css">margin-inline-start:12.5372rem</rendition>
+  <rendition xml:id="dp-980f7a6149-L2" scheme="css">margin-inline-start:-0.8234rem</rendition>
+  <rendition xml:id="dp-980f7a6149-L3" scheme="css">margin-inline-start:4.4077rem</rendition>
+  <rendition xml:id="dp-980f7a6149-L4" scheme="css">margin-inline-start:4.5462rem</rendition>
+  <rendition xml:id="dp-980f7a6149-L5" scheme="css">margin-inline-start:11.3131rem</rendition>
+  <rendition xml:id="dp-980f7a6149-L6" scheme="css">margin-inline-start:-0.8349rem</rendition>
+  <rendition xml:id="dp-980f7a6149-L7" scheme="css">margin-inline-start:1.0704rem</rendition>
+  <rendition xml:id="dp-980f7a6149-L8" scheme="css">margin-inline-start:0.8741rem</rendition>
+  <rendition xml:id="dp-6fc7632a58-L2" scheme="css">margin-inline-start:3.2924rem</rendition>
+  <rendition xml:id="dp-6fc7632a58-L3" scheme="css">margin-inline-start:2.6641rem</rendition>
+  <rendition xml:id="dp-6fc7632a58-L4" scheme="css">margin-inline-start:5.2288rem</rendition>
+</tagsDecl></encodingDesc></teiHeader><facsimile>
+  <surface n="Title page (p. 1)" ulx="0" uly="0" lrx="1000" lry="1000">
+  <graphic url="https://web-tests.invalid/page-7/full/max/0/default.jpg" width="6364px" height="6695px"/>
+  <zone xml:id="p7-z-fig-1" ulx="408" uly="490" lrx="636" lry="728"/>
+  <zone xml:id="p7-z-L1" ulx="472" uly="167" lrx="581" lry="189"/>
+  <zone xml:id="p7-z-L2" ulx="336" uly="204" lrx="720" lry="266"/>
+  <zone xml:id="p7-z-L3" ulx="408" uly="275" lrx="647" lry="308"/>
+  <zone xml:id="p7-z-L4" ulx="410" uly="324" lrx="628" lry="363"/>
+  <zone xml:id="p7-z-L5" ulx="503" uly="366" lrx="687" lry="389"/>
+  <zone xml:id="p7-z-L6" ulx="338" uly="413" lrx="719" lry="435"/>
+  <zone xml:id="p7-z-L7" ulx="364" uly="429" lrx="719" lry="450"/>
+  <zone xml:id="p7-z-L8" ulx="361" uly="450" lrx="719" lry="473"/>
+  <zone xml:id="p7-z-L10" ulx="374" uly="736" lrx="679" lry="776"/>
+  <zone xml:id="p7-z-L11" ulx="522" uly="775" lrx="565" lry="790"/>
+  <zone xml:id="p7-textblock" type="textblock" points="336.09,169.24 719.18,166.43 724.22,788.2 341.13,791.01" style="font-size:86.63px"/>
+  <zone type="block" subtype="main" points="336.09,169.24 719.18,166.43 724.22,788.2 341.13,791.01"/>
+  <zone type="leaf" points="181.02,71.99 848.99,71.99 848.99,925.02 181.02,925.02"/>
+</surface>
+  <surface n="p. 3" ulx="0" uly="0" lrx="1000" lry="1000">
+  <graphic url="https://web-tests.invalid/page-9/full/max/0/default.jpg" width="6343px" height="6674px"/>
+  <zone xml:id="p9-z-fig-1" ulx="344" uly="446" lrx="363" lry="474"/>
+  <zone xml:id="p9-z-L2" ulx="366" uly="276" lrx="633" lry="310"/>
+  <zone xml:id="p9-z-L3" ulx="357" uly="318" lrx="638" lry="352"/>
+  <zone xml:id="p9-z-L4" ulx="392" uly="358" lrx="611" lry="383"/>
+  <zone xml:id="p9-z-L5" ulx="437" uly="411" lrx="551" lry="429"/>
+  <zone xml:id="p9-z-L6" ulx="323" uly="444" lrx="480" lry="463"/>
+  <zone xml:id="p9-z-L7" ulx="322" uly="461" lrx="400" lry="477"/>
+  <zone xml:id="p9-z-L8" ulx="322" uly="474" lrx="618" lry="496"/>
+  <zone xml:id="p9-z-L9" ulx="321" uly="491" lrx="587" lry="512"/>
+  <zone xml:id="p9-z-L10" ulx="322" uly="507" lrx="617" lry="528"/>
+  <zone xml:id="p9-z-L11" ulx="325" uly="525" lrx="511" lry="544"/>
+  <zone xml:id="p9-z-L12" ulx="418" uly="539" lrx="586" lry="555"/>
+  <zone xml:id="p9-z-L13" ulx="323" uly="557" lrx="501" lry="577"/>
+  <zone xml:id="p9-z-L14" ulx="324" uly="572" lrx="538" lry="593"/>
+  <zone xml:id="p9-z-L15" ulx="324" uly="586" lrx="635" lry="608"/>
+  <zone xml:id="p9-z-L16" ulx="326" uly="603" lrx="617" lry="625"/>
+  <zone xml:id="p9-z-L17" ulx="324" uly="622" lrx="469" lry="639"/>
+  <zone xml:id="p9-z-L18" ulx="324" uly="638" lrx="474" lry="657"/>
+  <zone xml:id="p9-z-L19" ulx="324" uly="654" lrx="460" lry="674"/>
+  <zone xml:id="p9-z-L20" ulx="324" uly="668" lrx="620" lry="690"/>
+  <zone xml:id="p9-z-L21" ulx="324" uly="684" lrx="654" lry="708"/>
+  <zone xml:id="p9-z-L22" ulx="324" uly="702" lrx="474" lry="719"/>
+  <zone xml:id="p9-z-L23" ulx="325" uly="715" lrx="560" lry="738"/>
+  <zone xml:id="p9-z-L24" ulx="325" uly="733" lrx="568" lry="753"/>
+  <zone xml:id="p9-z-L25" ulx="326" uly="749" lrx="606" lry="771"/>
+  <zone xml:id="p9-z-L26" ulx="523" uly="766" lrx="534" lry="780"/>
+  <zone xml:id="p9-z-L27" ulx="637" uly="764" lrx="685" lry="780"/>
+  <zone xml:id="p9-textblock" type="textblock" points="317.54,280.92 676.04,275.66 684.22,778.69 325.72,783.95" style="font-size:85.76px"/>
+  <zone type="block" subtype="main" points="357.26,280.34 636.47,276.24 638.14,378.7 358.93,382.8"/>
+  <zone type="block" subtype="main" points="437.32,413.12 550.52,411.45 550.77,426.88 437.58,428.55"/>
+  <zone type="block" subtype="main" points="320.23,446.75 678.74,441.49 684.22,778.69 325.72,783.95"/>
+  <zone type="leaf" points="183.19,69.67 848.97,69.67 848.97,925.98 183.19,925.98"/>
+</surface>
+  <surface n="p. 5" ulx="0" uly="0" lrx="1000" lry="1000">
+  <graphic url="https://web-tests.invalid/page-11/full/max/0/default.jpg" width="6313px" height="6642px"/>
+  <zone xml:id="p11-z-L1" ulx="434" uly="161" lrx="562" lry="182"/>
+  <zone xml:id="p11-z-L2" ulx="338" uly="185" lrx="516" lry="205"/>
+  <zone xml:id="p11-z-L3" ulx="338" uly="201" lrx="508" lry="219"/>
+  <zone xml:id="p11-z-L4" ulx="319" uly="214" lrx="534" lry="237"/>
+  <zone xml:id="p11-z-L5" ulx="320" uly="232" lrx="578" lry="254"/>
+  <zone xml:id="p11-z-L6" ulx="319" uly="249" lrx="578" lry="271"/>
+  <zone xml:id="p11-z-L7" ulx="320" uly="265" lrx="555" lry="287"/>
+  <zone xml:id="p11-z-L8" ulx="320" uly="284" lrx="396" lry="303"/>
+  <zone xml:id="p11-z-L9" ulx="337" uly="296" lrx="676" lry="318"/>
+  <zone xml:id="p11-z-L10" ulx="319" uly="313" lrx="628" lry="335"/>
+  <zone xml:id="p11-z-L11" ulx="337" uly="327" lrx="621" lry="351"/>
+  <zone xml:id="p11-z-L12" ulx="319" uly="345" lrx="589" lry="367"/>
+  <zone xml:id="p11-z-L13" ulx="320" uly="361" lrx="596" lry="383"/>
+  <zone xml:id="p11-z-L14" ulx="331" uly="374" lrx="668" lry="397"/>
+  <zone xml:id="p11-z-L15" ulx="319" uly="394" lrx="605" lry="415"/>
+  <zone xml:id="p11-z-L16" ulx="319" uly="411" lrx="557" lry="432"/>
+  <zone xml:id="p11-z-L17" ulx="319" uly="426" lrx="586" lry="447"/>
+  <zone xml:id="p11-z-L18" ulx="318" uly="442" lrx="593" lry="464"/>
+  <zone xml:id="p11-z-L19" ulx="319" uly="458" lrx="631" lry="480"/>
+  <zone xml:id="p11-z-L20" ulx="319" uly="475" lrx="585" lry="495"/>
+  <zone xml:id="p11-z-L21" ulx="318" uly="491" lrx="597" lry="510"/>
+  <zone xml:id="p11-z-L22" ulx="319" uly="507" lrx="617" lry="529"/>
+  <zone xml:id="p11-z-L23" ulx="319" uly="525" lrx="503" lry="541"/>
+  <zone xml:id="p11-z-L24" ulx="337" uly="539" lrx="643" lry="561"/>
+  <zone xml:id="p11-z-L25" ulx="319" uly="555" lrx="623" lry="577"/>
+  <zone xml:id="p11-z-L26" ulx="319" uly="575" lrx="429" lry="594"/>
+  <zone xml:id="p11-z-L27" ulx="318" uly="587" lrx="635" lry="610"/>
+  <zone xml:id="p11-z-L28" ulx="319" uly="604" lrx="583" lry="624"/>
+  <zone xml:id="p11-z-L29" ulx="319" uly="620" lrx="629" lry="640"/>
+  <zone xml:id="p11-z-L30" ulx="319" uly="638" lrx="482" lry="658"/>
+  <zone xml:id="p11-z-L31" ulx="319" uly="652" lrx="586" lry="675"/>
+  <zone xml:id="p11-z-L32" ulx="319" uly="668" lrx="601" lry="688"/>
+  <zone xml:id="p11-z-L33" ulx="319" uly="684" lrx="651" lry="707"/>
+  <zone xml:id="p11-z-L34" ulx="319" uly="702" lrx="551" lry="724"/>
+  <zone xml:id="p11-z-L35" ulx="320" uly="719" lrx="473" lry="739"/>
+  <zone xml:id="p11-z-L36" ulx="320" uly="734" lrx="495" lry="755"/>
+  <zone xml:id="p11-z-L37" ulx="320" uly="751" lrx="528" lry="772"/>
+  <zone xml:id="p11-z-L38" ulx="523" uly="767" lrx="550" lry="781"/>
+  <zone xml:id="p11-z-L39" ulx="643" uly="764" lrx="677" lry="779"/>
+  <zone xml:id="p11-textblock" type="textblock" points="310.39,165.84 672.65,160.23 683.27,778.25 321,783.87" style="font-size:85.47px"/>
+  <zone type="block" subtype="main" points="310.39,165.84 672.65,160.23 683.27,778.25 321,783.87"/>
+  <zone type="leaf" points="165.21,67.15 853.32,67.15 853.32,927.28 165.21,927.28"/>
+</surface>
+  <surface n="p. 35" ulx="0" uly="0" lrx="1000" lry="1000">
+  <graphic url="https://web-tests.invalid/page-41/full/max/0/default.jpg" width="6668px" height="6706px"/>
+  <zone xml:id="p41-z-L1" ulx="459" uly="178" lrx="581" lry="198"/>
+  <zone xml:id="p41-z-L2" ulx="347" uly="200" lrx="686" lry="219"/>
+  <zone xml:id="p41-z-L3" ulx="346" uly="217" lrx="588" lry="236"/>
+  <zone xml:id="p41-z-L4" ulx="346" uly="233" lrx="613" lry="251"/>
+  <zone xml:id="p41-z-L5" ulx="346" uly="250" lrx="630" lry="269"/>
+  <zone xml:id="p41-z-L6" ulx="345" uly="266" lrx="577" lry="284"/>
+  <zone xml:id="p41-z-L7" ulx="345" uly="283" lrx="609" lry="301"/>
+  <zone xml:id="p41-z-L8" ulx="346" uly="299" lrx="627" lry="317"/>
+  <zone xml:id="p41-z-L9" ulx="345" uly="310" lrx="567" lry="333"/>
+  <zone xml:id="p41-z-L10" ulx="346" uly="329" lrx="586" lry="349"/>
+  <zone xml:id="p41-z-L11" ulx="346" uly="348" lrx="578" lry="366"/>
+  <zone xml:id="p41-z-L12" ulx="346" uly="363" lrx="634" lry="382"/>
+  <zone xml:id="p41-z-L13" ulx="345" uly="380" lrx="629" lry="398"/>
+  <zone xml:id="p41-z-L14" ulx="346" uly="396" lrx="624" lry="415"/>
+  <zone xml:id="p41-z-L15" ulx="346" uly="412" lrx="585" lry="431"/>
+  <zone xml:id="p41-z-L16" ulx="345" uly="428" lrx="605" lry="447"/>
+  <zone xml:id="p41-z-L17" ulx="345" uly="443" lrx="596" lry="462"/>
+  <zone xml:id="p41-z-L18" ulx="346" uly="460" lrx="579" lry="479"/>
+  <zone xml:id="p41-z-L19" ulx="345" uly="476" lrx="654" lry="495"/>
+  <zone xml:id="p41-z-L20" ulx="345" uly="493" lrx="572" lry="511"/>
+  <zone xml:id="p41-z-L21" ulx="345" uly="509" lrx="580" lry="527"/>
+  <zone xml:id="p41-z-L22" ulx="345" uly="525" lrx="627" lry="544"/>
+  <zone xml:id="p41-z-L23" ulx="345" uly="541" lrx="662" lry="560"/>
+  <zone xml:id="p41-z-L24" ulx="345" uly="558" lrx="489" lry="576"/>
+  <zone xml:id="p41-z-L25" ulx="346" uly="572" lrx="611" lry="593"/>
+  <zone xml:id="p41-z-L26" ulx="345" uly="589" lrx="618" lry="608"/>
+  <zone xml:id="p41-z-L27" ulx="345" uly="606" lrx="552" lry="624"/>
+  <zone xml:id="p41-z-L28" ulx="345" uly="618" lrx="651" lry="640"/>
+  <zone xml:id="p41-z-L29" ulx="345" uly="639" lrx="467" lry="657"/>
+  <zone xml:id="p41-z-L30" ulx="345" uly="653" lrx="612" lry="673"/>
+  <zone xml:id="p41-z-L30-2" ulx="644" uly="653" lrx="669" lry="671"/>
+  <zone xml:id="p41-z-L31" ulx="419" uly="686" lrx="621" lry="705"/>
+  <zone xml:id="p41-z-L32" ulx="361" uly="718" lrx="605" lry="737"/>
+  <zone xml:id="p41-z-L33" ulx="346" uly="735" lrx="580" lry="749"/>
+  <zone xml:id="p41-z-L34" ulx="345" uly="750" lrx="619" lry="769"/>
+  <zone xml:id="p41-z-L35" ulx="345" uly="764" lrx="683" lry="788"/>
+  <zone xml:id="p41-z-L36" ulx="564" uly="783" lrx="574" lry="796"/>
+  <zone xml:id="p41-z-L37" ulx="663" uly="783" lrx="685" lry="795"/>
+  <zone xml:id="p41-textblock" type="textblock" points="342.09,180.19 685.52,178.45 688.68,795.05 345.25,796.79" style="font-size:86.26px"/>
+  <zone type="block" subtype="main" points="342.09,180.19 685.52,178.45 688.68,795.05 345.25,796.79"/>
+  <zone type="leaf" points="226.75,80.82 851.68,80.82 851.68,929.91 226.75,929.91"/>
+</surface>
+</facsimile><text><body><pb n="Title page (p. 1)" facs="https://web-tests.invalid/page-7/full/max/0/default.jpg"/>
+<titlePage>
+  <docTitle>
+    <titlePart type="main" rendition="#size-10 #leading-10 #dp-980f7a6149-L1 #ls-980f7a6149-L1"><lb facs="#p7-z-L1"/>THE</titlePart>
+    <titlePart type="main" rendition="#size-11 #leading-11 #dp-980f7a6149-L2 #ls-980f7a6149-L2"><space dim="vertical" quantity="0.9243" unit="em"/><lb facs="#p7-z-L2"/>Tragicall<space quantity="1" unit="chars"/>Hiſtorie<space quantity="1" unit="chars"/>of</titlePart>
+    <titlePart type="main" rendition="#size-11 #leading-11 #dp-980f7a6149-L3 #ls-980f7a6149-L3"><space dim="vertical" quantity="0.1406" unit="em"/><lb facs="#p7-z-L3"/>HAMLET</titlePart>
+    <titlePart type="sub" rendition="#size-9 #leading-9 #dp-980f7a6149-L4 #ls-980f7a6149-L4"><lb facs="#p7-z-L4"/><hi rend="italic">Prince of Denmarke</hi></titlePart>
+  </docTitle>
+  <docAuthor rendition="#size-7 #leading-7 #dp-980f7a6149-L5 #ls-980f7a6149-L5" style="margin-inline-start:5.5404rem"><space dim="vertical" quantity="1.1703" unit="em"/><lb facs="#p7-z-L5"/><space quantity="11" unit="chars"/>By William Shake-ſpeare.</docAuthor>
+  <p rendition="#size-7 #leading-7 #dp-980f7a6149-L6 #ls-980f7a6149-L6"><space dim="vertical" quantity="2.2043" unit="em"/><lb facs="#p7-z-L6"/>As it hath beene diuerſe times acted by his Highneſſe ſer-</p>
+  <p rendition="#size-6 #leading-6 #dp-980f7a6149-L7 #ls-980f7a6149-L7"><space dim="vertical" quantity="0.1617" unit="em"/><lb facs="#p7-z-L7"/>uants in the Cittie of London : as alſo in the two V-</p>
+  <p rendition="#size-7 #leading-7 #dp-980f7a6149-L8 #ls-980f7a6149-L8"><space dim="vertical" quantity="0.1183" unit="em"/><lb facs="#p7-z-L8"/>niuerſities of Cambridge and Oxford, and elſe-where</p>
+  <space dim="vertical" quantity="1.6818" unit="em"/>
+  <figure facs="#p7-z-fig-1" style="inline-size:16.7723em;block-size:18.3653em;margin-inline-start:4.676em">
+    <graphic url="https://web-tests.invalid/figure.svg" mimeType="image/svg+xml"/>
+    </figure>
+  <docImprint rendition="#size-6 #leading-6 #dp-980f7a6149-L10 #ls-980f7a6149-L10"><space dim="vertical" quantity="2.065" unit="em"/><lb facs="#p7-z-L10"/>At <pubPlace>London</pubPlace> printed for N.L. and Iohn Trundell.</docImprint>
+  <docDate rendition="#size-7 #leading-7 #dp-980f7a6149-L11 #ls-980f7a6149-L11"><lb facs="#p7-z-L11"/>1603.</docDate>
+</titlePage>
+<pb n="p. 3" facs="https://web-tests.invalid/page-9/full/max/0/default.jpg"/>
+<head rendition="#size-9 #leading-9 #dp-6fc7632a58-L2 #ls-6fc7632a58-L2"><lb facs="#p9-z-L2"/>The Tragicall Hiſtorie of</head>
+<head rendition="#size-11 #leading-11 #dp-6fc7632a58-L3 #ls-6fc7632a58-L3"><lb facs="#p9-z-L3"/>HAMLET</head>
+<head rendition="#size-9 #leading-9 #dp-6fc7632a58-L4 #ls-6fc7632a58-L4"><lb facs="#p9-z-L4"/>Prince of Denmarke.</head>
+<stage rendition="#size-4 #leading-4 #align-center-1 #track-roman" rend="align(center)"><space dim="vertical" quantity="1.7542" unit="em"/><lb facs="#p9-z-L5"/><hi rend="italic" rendition="#track-italic">Enter two Centinels.</hi></stage>
+<sp rendition="#size-4 #leading-4 #gap-4 #track-roman">
+  <lb facs="#p9-z-L6"/>
+  <speaker>1.</speaker>
+  <l><hi rend="initial">S</hi>Tand: who is that?</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L7"/>
+  <speaker>2.</speaker>
+  <l>Tis I.</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L8"/>
+  <speaker>1.</speaker>
+  <l>O you come moſt carefully vpon your watch,</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L9"/>
+  <speaker>2.</speaker>
+  <l>And if you meete <hi rend="italic" rendition="#track-italic">Marcellus</hi> and <hi rend="italic" rendition="#track-italic">Horatio</hi>,</l>
+  <l><lb facs="#p9-z-L10"/>The partners of my watch, bid them make haſte.</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L11"/>
+  <speaker>1.</speaker>
+  <l>I will : See who goes there.</l>
+</sp>
+<stage rendition="#size-4 #leading-4 #align-center-2 #track-roman" rend="align(center)"><lb facs="#p9-z-L12"/><hi rend="italic" rendition="#track-italic">Enter Horatio and Marcellus.</hi></stage>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L13"/>
+  <speaker><hi rend="italic" rendition="#track-italic">Hor.</hi></speaker>
+  <l>Friends to this ground.</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L14"/>
+  <speaker><hi rend="italic" rendition="#track-italic">Mar.</hi></speaker>
+  <l>And leegemen to the Dane,</l>
+  <l><lb facs="#p9-z-L15"/>O farewell honeſt ſouldier, who hath releeued you?</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L16"/>
+  <speaker>1.</speaker>
+  <l><hi rend="italic" rendition="#track-italic">Barnardo</hi> hath my place, giue you good night.</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L17"/>
+  <speaker><hi rend="italic" rendition="#track-italic">Mar.</hi></speaker>
+  <l>Holla, <hi rend="italic" rendition="#track-italic">Barnardo</hi>.</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L18"/>
+  <speaker>2.</speaker>
+  <l>Say, is <hi rend="italic" rendition="#track-italic">Horatio</hi> there?</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L19"/>
+  <speaker><hi rend="italic" rendition="#track-italic">Hor.</hi></speaker>
+  <l>A peece of him.</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L20"/>
+  <speaker>2.</speaker>
+  <l>Welcome <hi rend="italic" rendition="#track-italic">Horatio</hi>, welcome good <hi rend="italic" rendition="#track-italic">Marcellus</hi>.</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L21"/>
+  <speaker><hi rend="italic" rendition="#track-italic">Mar.</hi></speaker>
+  <l>What hath this thing appear'd againe to night.</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L22"/>
+  <speaker>2.</speaker>
+  <l>I haue ſeene nothing.</l>
+</sp>
+<sp rendition="#size-4 #leading-4 #track-roman">
+  <lb facs="#p9-z-L23"/>
+  <speaker><hi rend="italic" rendition="#track-italic">Mar.</hi></speaker>
+  <l><hi rend="italic" rendition="#track-italic">Horatio</hi> ſayes tis but our fantaſie,</l>
+  <l><lb facs="#p9-z-L24"/>And wil not let beliefe take hold of him,</l>
+  <l><lb facs="#p9-z-L25"/>Touching this dreaded ſight twice ſeene by vs,</l>
+</sp>
+<lb facs="#p9-z-L26"/>
+<fw type="sig" rend="align(left)" style="margin-inline-start:14.7137rem">B</fw>
+<fw type="catch" rend="align(left)" style="margin-inline-start:23.1789rem">There-</fw>
+<pb n="p. 5" facs="https://web-tests.invalid/page-11/full/max/0/default.jpg"/>
+<lb facs="#p11-z-L1"/>
+<fw type="header" rend="align(center)" style="margin-inline-start:0.0073rem">Prince of Denmarke.</fw>
+<sp rendition="#size-4 #leading-4 #indent-3 #track-roman">
+  <space dim="vertical" quantity="0.4507" unit="em"/>
+  <lb facs="#p11-z-L2"/>
+  <speaker><hi rend="italic" rendition="#track-italic">Mar.</hi></speaker>
+  <lg type="verse">
+    <l>Is it not like the King?</l>
+  </lg>
+</sp>
+<sp rendition="#size-4 #leading-4 #indent-4 #track-roman">
+  <lb facs="#p11-z-L3"/>
+  <speaker><hi rend="italic" rendition="#track-italic">Hor.</hi></speaker>
+  <lg type="verse">
+    <l>As thou art to thy ſelfe,</l>
+    <l><lb facs="#p11-z-L4"/>Such was the very armor he had on,</l>
+    <l><lb facs="#p11-z-L5"/>When he the ambitious <hi rend="italic" rendition="#track-italic">Norway</hi> combated.</l>
+    <l><lb facs="#p11-z-L6"/>So frownd he once, when in an angry parle</l>
+    <l><lb facs="#p11-z-L7"/>He ſmot the ſleaded pollax on the yce,</l>
+    <l><lb facs="#p11-z-L8"/>T is ſtrange.</l>
+  </lg>
+</sp>
+<sp rendition="#size-4 #leading-4 #indent-3 #track-roman">
+  <lb facs="#p11-z-L9"/>
+  <speaker><hi rend="italic" rendition="#track-italic">Mar.</hi></speaker>
+  <lg type="verse">
+    <l>Thus twice before, and iump at this dead hower,</l>
+    <l><lb facs="#p11-z-L10"/>With Marſhall ſtalke he paſſed through our watch.</l>
+  </lg>
+</sp>
+<sp rendition="#size-4 #leading-4 #indent-3 #track-roman">
+  <lb facs="#p11-z-L11"/>
+  <speaker><hi rend="italic" rendition="#track-italic">Hor.</hi></speaker>
+  <lg type="verse">
+    <l>In what particular to worke, I know not,</l>
+    <l><lb facs="#p11-z-L12"/>But in the thought and ſcope of my opinion,</l>
+    <l><lb facs="#p11-z-L13"/>This bodes ſome ſtrange eruption to the ſtate.</l>
+  </lg>
+</sp>
+<sp rendition="#size-4 #leading-4 #indent-3 #track-roman">
+  <lb facs="#p11-z-L14"/>
+  <speaker><hi rend="italic" rendition="#track-italic">Mar.</hi></speaker>
+  <lg type="verse">
+    <l>Good, now ſit downe, and tell me he that knowes</l>
+    <l><lb facs="#p11-z-L15"/>Why this ſame ſtrikt and moſt obſeruant watch,</l>
+    <l><lb facs="#p11-z-L16"/>So nightly toyles the ſubiect of the land,</l>
+    <l><lb facs="#p11-z-L17"/>And why ſuch dayly coſt of brazen Cannon</l>
+    <l><lb facs="#p11-z-L18"/>And forraine marte, for implements of warre,</l>
+    <l><lb facs="#p11-z-L19"/>Why ſuch impreſſe of ſhip-writes, whoſe fore taske</l>
+    <l><lb facs="#p11-z-L20"/>Does not diuide the ſunday from the weeke:</l>
+    <l><lb facs="#p11-z-L21"/>What might be toward that this ſweaty march</l>
+    <l><lb facs="#p11-z-L22"/>Doth make the night ioynt labourer with the day,</l>
+    <l><lb facs="#p11-z-L23"/>Who is't that can informe me?</l>
+  </lg>
+</sp>
+<sp rendition="#size-4 #leading-4 #indent-3 #track-roman">
+  <lb facs="#p11-z-L24"/>
+  <speaker><hi rend="italic" rendition="#track-italic">Hor.</hi></speaker>
+  <lg type="verse">
+    <l>Mary that can I, at leaſt the whiſper goes ſo,</l>
+    <l><lb facs="#p11-z-L25"/>Our late King, who as you know was by <hi rend="italic" rendition="#track-italic">Forten-</hi></l>
+    <l><lb facs="#p11-z-L26"/>Braſſe of <hi rend="italic" rendition="#track-italic">Norway</hi>,</l>
+    <l><lb facs="#p11-z-L27"/>Thereto prickt on by a moſt emulous cauſe, dared to</l>
+    <l><lb facs="#p11-z-L28"/>The combate, in which our valiant <hi rend="italic" rendition="#track-italic">Hamlet</hi>,</l>
+    <l><lb facs="#p11-z-L29"/>For ſo this ſide of our knowne world eſteemed him,</l>
+    <l><lb facs="#p11-z-L30"/>Did ſlay this <hi rend="italic" rendition="#track-italic">Fortenbraſſe</hi>,</l>
+    <l><lb facs="#p11-z-L31"/>Who by a ſeale compact well ratified, by law</l>
+    <l><lb facs="#p11-z-L32"/>And heraldrie, did forfeit with his life all thoſe</l>
+    <l><lb facs="#p11-z-L33"/>His lands which he ſtoode ſeazed of by the conqueror,</l>
+    <l><lb facs="#p11-z-L34"/>Againſt the which a moity competent,</l>
+    <l><lb facs="#p11-z-L35"/>Was gaged by our King:</l>
+    <l><lb facs="#p11-z-L36"/>Now ſir, yong <hi rend="italic" rendition="#track-italic">Fortenbraſſe</hi>,</l>
+    <l><lb facs="#p11-z-L37"/>Of inapproued mettle hot and full,</l>
+  </lg>
+</sp>
+<lb facs="#p11-z-L38"/>
+<fw type="sig" rend="align(left)" style="margin-inline-start:15.1489rem">B 2</fw>
+<fw type="catch" rend="align(left)" style="margin-inline-start:24.0052rem">Hath</fw>
+<pb n="p. 35" facs="https://web-tests.invalid/page-41/full/max/0/default.jpg"/>
+<lb facs="#p41-z-L1"/>
+<fw type="header" rend="align(center)" style="margin-inline-start:0.3256rem"><hi rend="italic" rendition="#track-italic-1">Prince of Denmarke</hi></fw>
+<sp rendition="#size-4 #leading-4 #track-roman-1">
+  <space dim="vertical" quantity="0.4798" unit="em"/>
+  <lg type="verse">
+    <l><lb facs="#p41-z-L2"/>For Hecuba, why what is Hecuba to him,or he to Hecuba?</l>
+    <l><lb facs="#p41-z-L3"/>What would he do and if he had my loſſe:</l>
+    <l><lb facs="#p41-z-L4"/>His father murdered, and a Crowne bereft him,</l>
+    <l><lb facs="#p41-z-L5"/>He would turne all his teares to droppes of blood,</l>
+    <l><lb facs="#p41-z-L6"/>Amaze the ſtanders by with his laments,</l>
+    <l><lb facs="#p41-z-L7"/>Strike more then wonder in the iudiciall eares,</l>
+    <l><lb facs="#p41-z-L8"/>Confound the ignorant, and make mute the wiſe,</l>
+    <l><lb facs="#p41-z-L9"/>Indeede his paſſion would be generall.</l>
+    <l><lb facs="#p41-z-L10"/>Yet I like to an aſſe and Iohn a Dreames,</l>
+    <l><lb facs="#p41-z-L11"/>Hauing my father murdered by a villaine,</l>
+    <l><lb facs="#p41-z-L12"/>Stand ſtill,and let it paſſe,why ſure I am a coward:</l>
+    <l><lb facs="#p41-z-L13"/>Who pluckes me by the beard, or twites my noſe,</l>
+    <l><lb facs="#p41-z-L14"/>Giue's me the lie i'th throate downe to the lungs,</l>
+    <l><lb facs="#p41-z-L15"/>Sure I ſhould take it, or elſe I haue no gall,</l>
+    <l><lb facs="#p41-z-L16"/>Or by this I ſhould a fatted all the region kites</l>
+    <l><lb facs="#p41-z-L17"/>With this ſlaues offell, this damned villaine,</l>
+    <l><lb facs="#p41-z-L18"/>Treacherous,bawdy,murderous villaine:</l>
+    <l><lb facs="#p41-z-L19"/>Why this is braue, that I the ſonne of my deare father,</l>
+    <l><lb facs="#p41-z-L20"/>Should like a ſcalion, like a very drabbe</l>
+    <l><lb facs="#p41-z-L21"/>Thus raile in wordes. About my braine,</l>
+    <l><lb facs="#p41-z-L22"/>I haue heard that guilty creatures ſitting at a play,</l>
+    <l><lb facs="#p41-z-L23"/>Hath,by the very cunning of the ſcene,confeſt a murder</l>
+    <l><lb facs="#p41-z-L24"/>Committed long before.</l>
+    <l><lb facs="#p41-z-L25"/>This ſpirit that I haue ſeene may be the Diuell,</l>
+    <l><lb facs="#p41-z-L26"/>And out of my weakeneſſe and my melancholy,</l>
+    <l><lb facs="#p41-z-L27"/>As he is very potent with ſuch men,</l>
+    <l><lb facs="#p41-z-L28"/>Doth ſeeke to damne me, I will haue ſounder proofes,</l>
+    <l><lb facs="#p41-z-L29"/>The play's the thing,</l>
+    <l><lb facs="#p41-z-L30"/>Wherein I'le catch the conſcience of the King.<stage><hi rend="italic" rendition="#track-italic-1">exit.</hi></stage></l>
+  </lg>
+</sp>
+<stage rendition="#size-4 #leading-4 #gap-4 #align-center-1 #track-roman-1" rend="align(center)"><lb facs="#p41-z-L31"/><hi rend="italic" rendition="#track-italic-1">Enter the King, Queene, and Lordes.</hi></stage>
+<sp rendition="#size-4 #leading-4 #indent-1 #gap-4 #track-roman-1">
+  <lb facs="#p41-z-L32"/>
+  <speaker><hi rend="italic" rendition="#track-italic-1">King</hi></speaker>
+  <space quantity="1" unit="chars"/>
+  <lg type="verse">
+    <l>Lordes, can you by no meanes finde</l>
+    <l><lb facs="#p41-z-L33"/>The cauſe of our ſonne Hamlets lunacie?</l>
+    <l><lb facs="#p41-z-L34"/>You being to neere in loue, euen from his youth,</l>
+    <l><lb facs="#p41-z-L35"/>Me thinkes ſhould gaine more than a ſtranger ſhould.</l>
+  </lg>
+</sp>
+<lb facs="#p41-z-L36"/>
+<fw type="sig" rend="align(left)" style="margin-inline-start:16.9252rem">F</fw>
+<fw type="catch" rend="align(left)" style="margin-inline-start:24.5766rem">Gil.</fw>
+</body></text></TEI>

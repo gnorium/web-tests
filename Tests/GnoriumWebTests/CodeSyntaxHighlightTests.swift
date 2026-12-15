@@ -236,13 +236,14 @@ struct CodeSyntaxHighlightTests {
         _ = try await json.evaluate("e => { e.scrollIntoView({block: 'center'}); return 1 }")
         try await Self.shots(page, "tool-call-json")
 
-        // The markup a call sent: XML, its instruction and declaration too.
+        // The tool trace preserves the argument verbatim as a multiline
+        // datum. Syntax coloring belongs to the reader and raw JSON.
         let write = page.locator("#computorium-session-tool-syntax_write")
         try await write.locator(".accordion-summary").first.click()
-        let sent = write.locator(".code-code[data-code-syntax='xml']").first
+        let sent = write.locator(".computorium-session-tool-call-args .tool-field-block").first
         try await expect(sent).toBeVisible()
-        try await Self.expectStretch(page, "code-pi", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
-        try await Self.expectStretch(page, "code-pi", "<!DOCTYPE TEI>")
+        #expect(try await sent.evaluate("e => e.textContent") == .string(written))
+        try await expect(sent.locator("*")).toHaveCount(0)
         _ = try await sent.evaluate("e => { e.scrollIntoView({block: 'center'}); return 1 }")
         try await Self.shots(page, "tool-call-xml")
 

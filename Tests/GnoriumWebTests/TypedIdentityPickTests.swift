@@ -23,7 +23,7 @@ struct TypedIdentityPickTests {
     do {
       try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine), cookies: [admin.cookie]) {
         page in
-        try await page.openHydrated("/mission-control/submit/bibliographic/testament")
+        try await page.openHydrated("/mission-control/submit/testament")
         try await page.locator(".origin-field-view .origin-field-add-root").click()
         let row = page.locator(".origin-field-view [data-origin-row='true']").first
         let key = try await row.getAttribute("data-origin-key") ?? ""
@@ -81,7 +81,7 @@ struct TypedIdentityPickTests {
     do {
       try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine), cookies: [admin.cookie]) {
         page in
-        try await page.openHydrated("/mission-control/submit/lexicographic/sentiment")
+        try await page.openHydrated("/mission-control/submit/sentiment")
         let source = page.locator(".submit-sentiment-form .quote-sources-view .quote-source").first
         let record = source.locator(".quote-passage-record input[name='quote-s1-record']")
         let own = source.locator(".quote-passage-own")
@@ -122,7 +122,7 @@ struct TypedIdentityPickTests {
     do {
       try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine), cookies: [admin.cookie]) {
         page in
-        try await page.openHydrated("/mission-control/submit/lexicographic/sentiment")
+        try await page.openHydrated("/mission-control/submit/sentiment")
         try await page.locator(".origin-field-view .origin-field-add-root").click()
         let row = page.locator(".origin-field-view [data-origin-row='true']").first
         let key = try await row.getAttribute("data-origin-key") ?? ""
@@ -185,7 +185,7 @@ struct TypedIdentityPickTests {
           == "true", "the scratch word's title is not stored in NFC")
       try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine), cookies: [admin.cookie]) {
         page in
-        try await page.openHydrated("/mission-control/submit/lexicographic/sentiment")
+        try await page.openHydrated("/mission-control/submit/sentiment")
         try await page.locator(".origin-field-view .origin-field-add-root").click()
         let row = page.locator(".origin-field-view [data-origin-row='true']").first
         let key = try await row.getAttribute("data-origin-key") ?? ""
@@ -230,7 +230,7 @@ struct TypedIdentityPickTests {
         """)
       try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine), cookies: [admin.cookie]) {
         page in
-        try await page.openHydrated("/mission-control/submit/bibliographic/testament")
+        try await page.openHydrated("/mission-control/submit/testament")
         let searched = try await page.evaluate(
           "fetch('/mission-control/record-choices/biblio-record/options?q=' + encodeURIComponent('\(work.title)'))"
             + ".then((r) => r.text())",

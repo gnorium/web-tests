@@ -61,7 +61,7 @@ struct QuoteXMLNumbersTests {
   func aNewCitationsQuoteNumbersItsXMLFromOne(engine: BrowserEngine) async throws {
     guard gnorium.engines.contains(engine) else { return }
     try await withPage(engine, gnorium) { page in
-      let form = "/mission-control/submit/bibliographic/testament"
+      let form = "/mission-control/submit/testament"
       try await page.openHydrated(form)
       _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
       try await page.openHydrated(form)

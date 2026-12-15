@@ -29,8 +29,8 @@ import WebTestsTesting
 /// removed after.
 @Suite("Submission", .serialized)
 struct SubmissionTests {
-  static let testamentForm = "/mission-control/submit/bibliographic/testament"
-  static let sentimentForm = "/mission-control/submit/lexicographic/sentiment"
+  static let testamentForm = "/mission-control/submit/testament"
+  static let sentimentForm = "/mission-control/submit/sentiment"
 
   /// A screenshot for a person to look at, on a desktop page: the page made
   /// tall enough to hold the tree from `top`, then put back.
@@ -830,6 +830,8 @@ struct SubmissionTests {
     try await found.click()
     try await expect(field.locator("input[name='lexico-record']")).toHaveValue(word.recordID)
     try await form.locator("textarea[name='value']").fill("What the placed word means")
+    try await form.locator("[name='sentiment-note']").fill("A note carried into the amendment.")
+    try await set(page, [("usage-register", "literary,poetic")])
     // A record that exists takes the sentiment by its amendment: the
     // form's Submit waits, disabled, and "Submit Amendment" carries what was
     // typed there (Submit Sentiment makes new records only).
@@ -842,7 +844,11 @@ struct SubmissionTests {
     }
     // What was typed carried into the new sentiment's fields; nothing
     // refused.
-    try await expect(page.locator("textarea[name='new-sentiment-value']")).toHaveValue("What the placed word means")
+    let carried = page.locator("textarea[name='new-sentiment-value']")
+    try await expect(carried).toBeVisible()
+    try await expect(carried).toHaveValue("What the placed word means")
+    try await expect(page.locator("[name='new-sentiment-note']")).toHaveValue("A note carried into the amendment.")
+    try await expect(page.locator("#new-sentiment-register")).toHaveValue("literary,poetic")
     try await expect(page.locator(".submit-lexicographic-amendment-refusal .alert-view")).toHaveCount(0)
   }
 }

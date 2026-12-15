@@ -16,7 +16,7 @@ struct SmallFixesTests {
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     do {
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
-        try await page.openHydrated("/mission-control/submit/bibliographic/testament")
+        try await page.openHydrated("/mission-control/submit/testament")
         let legends = try await page.evaluate(
           "[...document.querySelectorAll('.submit-testament-form .form-item-legend, .submit-testament-form .section-legend')].map(l => l.textContent.trim())",
           as: [String].self)

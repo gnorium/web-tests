@@ -31,7 +31,7 @@ import WebTestsTesting
 struct ReaderMarginTests {
   static let path =
     ProcessInfo.processInfo.environment["READER_MARGIN_PAGE"]
-    ?? "/mission-control/madrigals/bibliographic/01A1946C-E748-8060-B4D7-1B8B13227FB0?frame=6"
+    ?? "/mission-control/madrigals/bibliographic/01A1946C-E748-8060-B4D7-1B8B13227FB0?frame=7"
 
   struct Size: Sendable, CustomStringConvertible {
     let name: String
@@ -475,7 +475,7 @@ struct ReaderMarginTests {
   /// `READER_COVER_PAGE` names another).
   static let coverPath =
     ProcessInfo.processInfo.environment["READER_COVER_PAGE"]
-    ?? "/mission-control/madrigals/bibliographic/01A1946C-E748-8060-B4D7-1B8B13227FB0?frame=0"
+    ?? "/mission-control/madrigals/bibliographic/01A1946C-E748-8060-B4D7-1B8B13227FB0?frame=1"
 
   /// Reflow changes only how text runs on and wraps, never the page's
   /// vertical rhythm (user, 2026-11-05: "why reflow changes vertical

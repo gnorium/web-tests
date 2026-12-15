@@ -24,7 +24,7 @@ import WebTestsTesting
 /// on one row in the form's leaf node.
 @Suite("Sentence selection")
 struct SentenceSelectionTests {
-  static let sentimentForm = "/mission-control/submit/lexicographic/sentiment"
+  static let sentimentForm = "/mission-control/submit/sentiment"
   static let service = "https://example.org/iiif/webtests-sentence-selection"
   static let tei = """
     <TEI><text><body><pb n="1" facs="\(service)/full/1300,/0/default.jpg"/>\

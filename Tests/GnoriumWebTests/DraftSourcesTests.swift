@@ -12,8 +12,8 @@ import WebTestsTesting
 /// Signed out: the forms are drawn and kept the same, nothing is posted.
 @Suite("Draft sources")
 struct DraftSourcesTests {
-  static let sentimentForm = "/mission-control/submit/lexicographic/sentiment"
-  static let testamentForm = "/mission-control/submit/bibliographic/testament"
+  static let sentimentForm = "/mission-control/submit/sentiment"
+  static let testamentForm = "/mission-control/submit/testament"
 
   /// The draft kept for this page once it holds `text`.
   static func kept(_ page: Page, holding text: String) async throws -> String {

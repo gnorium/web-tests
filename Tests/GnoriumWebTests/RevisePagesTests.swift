@@ -51,13 +51,13 @@ struct RevisePagesTests {
         try await expect(revise).toHaveAttribute("href", "\(objectURL)/revise")
         // Item 3 selected: the reader on image 3, Revise opening there.
         try await rows.nth(2).click()
-        try await expect(page).toHaveURL("the madrigal at image 3") { $0.query == "frame=2" }
+        try await expect(page).toHaveURL("the madrigal at image 3") { $0.query == "frame=3" }
         try await expect(page.locator("#madrigal-frames .roster-row-selected"))
           .toHaveAttribute("data-computorium-session-id", "2")
-        try await expect(revise).toHaveAttribute("href", "\(objectURL)/revise?frame=2")
+        try await expect(revise).toHaveAttribute("href", "\(objectURL)/revise?frame=3")
         try await revise.click()
         try await expect(page).toHaveURL("the Revise page at image 3") {
-          $0.path == "\(objectURL)/revise" && $0.query == "frame=2"
+          $0.path == "\(objectURL)/revise" && $0.query == "frame=3"
         }
         let viewer = page.locator(".revise-bibliographic-object .artifact-view")
         try await expect(viewer).toHaveAttribute("data-artifact-hydrated", "true")
@@ -65,16 +65,16 @@ struct RevisePagesTests {
         try await expect(viewer.locator(".tei-page[data-active='true']")).toHaveAttribute("data-service-id", services[2])
         try await expect(viewer.locator(".tei-page[data-active='true'] .tei-page-edit textarea")).toHaveCount(1)
         // The way back names the image on screen, and follows the pager.
-        let back = page.locator(".breadcrumb-link[href='\(objectURL)?frame=2']")
+        let back = page.locator(".breadcrumb-link[href='\(objectURL)?frame=3']")
         try await expect(back).toHaveCount(1)
         try await viewer.locator(".pagination-prev").first.click()
         try await expect(viewer.locator(".artifact-page-nav .page-box")).toHaveValue("2")
-        try await expect(page).toHaveURL("the Revise page at image 2") { $0.query == "frame=1" }
-        let backAtTwo = page.locator(".breadcrumb-link[href='\(objectURL)?frame=1']")
+        try await expect(page).toHaveURL("the Revise page at image 2") { $0.query == "frame=2" }
+        let backAtTwo = page.locator(".breadcrumb-link[href='\(objectURL)?frame=2']")
         try await expect(backAtTwo).toHaveCount(1)
         try await backAtTwo.click()
         try await expect(page).toHaveURL("the madrigal at image 2") {
-          $0.path == commit.madrigalPath && $0.query == "frame=1"
+          $0.path == commit.madrigalPath && $0.query == "frame=2"
         }
         try await expect(page.locator("#madrigal-frames .roster-row-selected"))
           .toHaveAttribute("data-computorium-session-id", "1")
@@ -84,7 +84,7 @@ struct RevisePagesTests {
         try await reader.locator(".pagination-next").first.click()
         try await expect(page.locator("#madrigal-frames .roster-row-selected"))
           .toHaveAttribute("data-computorium-session-id", "2")
-        try await expect(revise).toHaveAttribute("href", "\(objectURL)/revise?frame=2")
+        try await expect(revise).toHaveAttribute("href", "\(objectURL)/revise?frame=3")
         try await reader.locator(".pagination-prev").first.click()
         try await reader.locator(".pagination-prev").first.click()
         try await expect(page.locator("#madrigal-frames .roster-row-selected"))

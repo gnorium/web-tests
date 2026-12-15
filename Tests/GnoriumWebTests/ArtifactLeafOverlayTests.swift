@@ -90,7 +90,7 @@ struct ArtifactLeafOverlayTests {
       _ = try TestAdmin.query(
         "UPDATE bibliographic_madrigals SET proposed_content_json = '\(json.replacingOccurrences(of: "'", with: "''"))' WHERE id = '\(commit.madrigalID)'")
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
-        try await page.openHydrated("\(commit.madrigalPath)?frame=1")
+        try await page.openHydrated("\(commit.madrigalPath)?frame=2")
         let view = page.locator(".artifact-view").first
         if try await view.getAttribute("data-canvas-shown") != "true" {
           try await page.locator(".artifact-canvas-toggle button").first.click()

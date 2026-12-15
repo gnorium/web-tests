@@ -22,8 +22,8 @@ import WebTestsTesting
 /// amendments' scratch records. Chrome headless.
 @Suite("Draft lists", .serialized)
 struct DraftListsTests {
-  static let testamentForm = "/mission-control/submit/bibliographic/testament"
-  static let sentimentForm = "/mission-control/submit/lexicographic/sentiment"
+  static let testamentForm = "/mission-control/submit/testament"
+  static let sentimentForm = "/mission-control/submit/sentiment"
 
   // MARK: - Helpers
 

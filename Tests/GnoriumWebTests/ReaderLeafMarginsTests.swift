@@ -15,16 +15,12 @@ import WebTestsTesting
 /// the type area and its margins, TEIView) and its glyphs' ink and its
 /// figures' drawings, after the page's scale.
 ///
-/// The user's own pages, read only: the title page (frame 7) and three body
-/// pages (frames 9, 11 and 41), at the user's Safari (856×983) and browser
-/// pane (770×923), images on. `READER_LEAF_PAGE` names another madrigal's
-/// path (without its `?frame=`). Cancelled where the server has no such page.
+/// Four measured leaves from the Huntington Hamlet Q1. The local fixture
+/// retains their typography, leaf outlines and line/figure zones. Only the
+/// image dimensions matter here, so no external image server is required.
+/// READER_LEAF_PAGE can still name a full witness on the test server.
 @Suite("Reader leaf margins", .serialized)
 struct ReaderLeafMarginsTests {
-  static let path =
-    ProcessInfo.processInfo.environment["READER_LEAF_PAGE"]
-    ?? "/mission-control/madrigals/bibliographic/01A1946C-E748-8060-B4D7-1B8B13227FB0"
-
   /// How far a trace's margin may stand from its scan's, as a share of the
   /// leaf's width (left, right) or height (top, bottom). The edition sets
   /// every leaf of a size in one type area, its margins the work's
@@ -36,17 +32,18 @@ struct ReaderLeafMarginsTests {
   static let tolerance = 0.04
 
   struct Frame: Sendable, CustomStringConvertible {
-    /// The reader's frame, from 0 (`?frame=`).
-    let index: Int
+    let number: Int
     let name: String
-    var description: String { "frame \(index + 1) (\(name))" }
+    let width: Int
+    let height: Int
+    var description: String { "frame \(number) (\(name))" }
   }
 
   static let frames: [Frame] = [
-    .init(index: 6, name: "the title page"),
-    .init(index: 8, name: "p. 3"),
-    .init(index: 10, name: "p. 5"),
-    .init(index: 40, name: "p. 35"),
+    .init(number: 7, name: "Title page (p. 1)", width: 6364, height: 6695),
+    .init(number: 9, name: "p. 3", width: 6343, height: 6674),
+    .init(number: 11, name: "p. 5", width: 6313, height: 6642),
+    .init(number: 41, name: "p. 35", width: 6668, height: 6706),
   ]
 
   /// The user's Safari and the user's browser pane.
@@ -164,15 +161,64 @@ struct ReaderLeafMarginsTests {
     })()
     """#
 
+  private static func serveLeaves(on server: FixtureServer) throws -> String {
+    let base = server.baseURL
+    var items: [String] = []
+    for frame in frames {
+      let n = frame.number, w = frame.width, h = frame.height
+      let service = "\(base)/page-\(n)"
+      items.append(
+        #"{"id":"\#(base)/canvas/\#(n)","type":"Canvas","width":\#(w),"height":\#(h),"label":{"en":["\#(frame.name)"]},"items":[{"type":"AnnotationPage","items":[{"body":{"id":"\#(service)/full/max/0/default.jpg","service":[{"id":"\#(service)","type":"ImageService3"}]}}]}]}"#)
+      server.serve(
+        .init(contentType: "application/json", body: Data(
+          #"{"@context":"http://iiif.io/api/image/3/context.json","id":"\#(service)","type":"ImageService3","protocol":"http://iiif.io/api/image","profile":"level0","width":\#(w),"height":\#(h)}"#.utf8)),
+        at: "/page-\(n)/info.json")
+      server.serve(
+        .init(contentType: "image/svg+xml", body: Data(
+          #"<svg xmlns="http://www.w3.org/2000/svg" width="\#(w)" height="\#(h)"/>"#.utf8)),
+        at: "/page-\(n)/*")
+    }
+    server.serve(
+      .init(contentType: "application/json", body: Data(
+        #"{"id":"\#(base)/manifest.json","type":"Manifest","label":{"en":["Hamlet"]},"items":[\#(items.joined(separator: ","))]}"#.utf8)),
+      at: "/manifest.json")
+    server.serve(
+      .init(contentType: "image/svg+xml", body: Data(
+        #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1677 1837"><rect width="1677" height="1837"/></svg>"#.utf8)),
+      at: "/figure.svg")
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/hamlet-leaves.xml")
+    return try String(contentsOf: url, encoding: .utf8).replacingOccurrences(of: "https://web-tests.invalid", with: base)
+  }
+
   @Test(arguments: ReaderLeafMarginsTests.sizes, ReaderLeafMarginsTests.frames)
   func theTraceStandsInItsLeafWithItsScansMargins(size: Viewport, frame: Frame) async throws {
     guard gnorium.engines.contains(.chrome) else { return }
-    try await withPage(.chrome, gnorium, viewport: size) { page in
-      let path = "\(Self.path)?frame=\(frame.index)"
+    if let path = ProcessInfo.processInfo.environment["READER_LEAF_PAGE"] {
+      try await measure(size, frame, "\(path)?frame=\(frame.number)")
+      return
+    }
+    let server = try await FixtureServer(files: [:])
+    defer { server.stop() }
+    let tei = try Self.serveLeaves(on: server)
+    let json = String(decoding: try JSONSerialization.data(withJSONObject: ["teiXml": tei]), as: UTF8.self)
+    let index = try #require(Self.frames.firstIndex { $0.number == frame.number })
+    let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
+    do {
+      let commit = try ScratchCommit(owner: contributor, sourceURL: server.baseURL + "/manifest.json")
+      defer { commit.remove() }
+      _ = try TestAdmin.query(
+        "UPDATE bibliographic_madrigals SET proposed_content_json = '\(json.replacingOccurrences(of: "'", with: "''"))' WHERE id = '\(commit.madrigalID)'")
+      try await measure(size, frame, "\(commit.madrigalPath)?frame=\(index + 1)", cookies: [contributor.cookie])
+    } catch {
+      try await contributor.remove(after: error)
+    }
+    try await contributor.remove()
+  }
+
+  private func measure(_ size: Viewport, _ frame: Frame, _ path: String, cookies: [Cookie] = []) async throws {
+    try await withPage(.chrome, gnorium, viewport: size, cookies: cookies) { page in
       let opened = try await page.goto(path, waitUntil: .load)
-      if let status = opened.status, status >= 400 {
-        try Test.cancel(Comment(rawValue: "\(path) answered HTTP \(status) on this server"))
-      }
+      try #require(opened.status == 200, "\(path) answered HTTP \(String(describing: opened.status))")
       try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
       let reader = page.locator(Self.reader).first
       try await expect(reader.locator("\(Self.page) [data-page-scale='true']"), timeout: .seconds(20)).toHaveCount(1)
@@ -190,6 +236,7 @@ struct ReaderLeafMarginsTests {
         Issue.record("\(place): \(reading.error)")
         return
       }
+      #expect(reading.label == frame.name, "Expected \(frame.name) at \(path)")
       // At its fit, the whole leaf in its pane, filling it one way.
       #expect(reading.inside, "\(place): the leaf at \(reading.box) runs past its pane's room at \(reading.room)")
       #expect(reading.fills, "\(place): the leaf at \(reading.box) fills its pane's room at \(reading.room) neither way")

@@ -284,24 +284,25 @@ struct AlertLayoutTests {
     }
   }
 
-  /// A line of text sits in the alert's minimum height as it always did:
-  /// the mark and the text on one center.
-  @Test func aSingleLineIsCenteredInTheMinimumHeightWithItsMark() async throws {
-    try await Self.render(width: 1000, Self.single) { page in
+  /// Both kinds of box have 16 on each side of the 26px line and two 1px borders.
+  @Test(arguments: [375, 1000], [false, true])
+  func aSingleLineMatchesABoxedNotice(width: Int, motion: Bool) async throws {
+    let html = motion ? Self.single.replacingOccurrences(of: "alert-orange", with: "alert-orange alert-motion") : Self.single
+    try await Self.render(width: width, html) { page in
       let s = try await page.evaluate("window.measure.single('single')", as: Single.self)
-      #expect(s.alertBottom - s.alertTop >= 63.5, "the minimum height: \(s.alertBottom - s.alertTop)")
+      #expect(abs(s.alertBottom - s.alertTop - 60) <= 0.5, "height: \(s.alertBottom - s.alertTop)")
       #expect(abs(s.iconCenter - s.textCenter) <= 1, "one center: \(s.iconCenter) vs \(s.textCenter)")
       #expect(abs(s.iconCenter - (s.alertTop + s.alertBottom) / 2) <= 1, "centered in the box")
     }
   }
 
-  /// With a close button its large button (48) is the first row: the mark and
-  /// the line stand level with its center.
+  /// A full-size hit area fits inside the box without adding a second row.
   @Test(arguments: ["ltr", "rtl"])
   func aCloseButtonIsOnTheSameCenterAsTheMarkAndTheLine(dir: String) async throws {
     try await Self.render(width: 1000, dir: dir, Self.dismissible) { page in
       let s = try await page.evaluate("window.measure.single('dismissible')", as: Single.self)
       let center = try #require(s.dismissCenter)
+      #expect(abs(s.alertBottom - s.alertTop - 60) <= 0.5)
       #expect(abs((s.dismissHeight ?? 0) - 48) <= 0.5, "a large button, 48")
       #expect(abs(s.iconCenter - center) <= 1, "the mark: \(s.iconCenter) vs \(center)")
       #expect(abs(s.textCenter - center) <= 1, "the line: \(s.textCenter) vs \(center)")

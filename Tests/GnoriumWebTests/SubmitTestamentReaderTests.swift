@@ -20,7 +20,7 @@ import WebTestsTesting
 /// the test and removed after.
 @Suite("Submit Testament reader")
 struct SubmitTestamentReaderTests {
-  static let form = "/mission-control/submit/bibliographic/testament"
+  static let form = "/mission-control/submit/testament"
 
   /// A IIIF v3 manifest of three pages.
   static var manifest: Data {

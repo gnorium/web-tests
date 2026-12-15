@@ -81,6 +81,25 @@ struct EvidenceSelectAllTests {
         try await Self.tap(page, selectSelector)
         now = try await Self.read(page)
         #expect(now.ticked == 0 && !now.checked && !now.indeterminate)
+        if layout == .phone {
+          // Evidence ticks change the selection in place. A reader can
+          // choose the next frame without reopening the menu each time.
+          try await page.locator(".sidebar-menu-btn").click()
+          let menu = page.locator("#navbar-slide-menu")
+          let rows = menu.locator(".overture-evidence-items .roster-row input[form='commit-form']")
+          try await expect(rows).toHaveCount(3)
+          try await rows.first.click()
+          try await expect(menu).toHaveAttribute("aria-hidden", "false")
+          try await rows.last.click()
+          try await expect(menu).toHaveAttribute("aria-hidden", "false")
+          now = try await Self.read(page)
+          #expect(now.ticked == 2 && now.indeterminate)
+          try await page.locator(".navbar-slide-close-btn").click()
+          try await Self.tap(page, selectSelector)
+          try await Self.tap(page, selectSelector)
+          now = try await Self.read(page)
+          #expect(now.ticked == 0)
+        }
         // The commit reads what it set.
         #expect(try await page.evaluate(CommitTests.interceptScript, as: Bool.self))
         try await Self.tap(page, selectSelector)

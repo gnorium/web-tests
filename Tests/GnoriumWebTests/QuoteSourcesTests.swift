@@ -14,7 +14,7 @@ import WebTestsTesting
 /// and no "range" anywhere in the form.
 @Suite("Quote sources")
 struct QuoteSourcesTests {
-  static let sentimentForm = "/mission-control/submit/lexicographic/sentiment"
+  static let sentimentForm = "/mission-control/submit/sentiment"
 
   @Test(arguments: gnorium.engines, Layout.allCases)
   func aSentimentsQuotesSitInSourceBoxes(engine: BrowserEngine, layout: Layout) async throws {
@@ -180,7 +180,7 @@ struct QuoteSourcesTests {
   @Test(arguments: gnorium.engines)
   func aTestamentsDigitizationURLIsInItsMetadata(engine: BrowserEngine) async throws {
     try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine)) { page in
-      try await page.openHydrated("/mission-control/submit/bibliographic/testament")
+      try await page.openHydrated("/mission-control/submit/testament")
       try await expect(page.locator(".testament-source-view")).toHaveCount(0)
       let url = page.locator(".metadata-accordion input[name='source-url']")
       try await expect(url).toHaveCount(1)

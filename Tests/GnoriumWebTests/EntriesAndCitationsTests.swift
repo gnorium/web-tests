@@ -123,7 +123,7 @@ struct EntriesAndCitationsTests {
         try await expect(row.locator("a[href='\(catalogPath)']")).toHaveCount(1)
         try await expect(row).toContainText("Catalog")
         try await expect(row).toContainText("WEB TESTS HEADING")
-        try await expect(row.locator("a[href='\(catalogPath)/vignettes/\(catalog.versionID)?frame=2']")).toHaveCount(1)
+        try await expect(row.locator("a[href='\(catalogPath)/vignettes/\(catalog.versionID)?frame=3']")).toHaveCount(1)
         try await expect(row).not.toContainText("Canon")
         // The works mentioning it in running text, one row each with how many.
         let citations = page.locator("#record-mentioned-by")

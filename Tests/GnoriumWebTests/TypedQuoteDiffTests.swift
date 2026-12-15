@@ -23,7 +23,7 @@ import WebTestsTesting
 struct TypedQuoteDiffTests {
   static let quote = "For Tragedy, his Richard the 2, Richard the 3, Henry the 4, King Iohn, Titus Andronicus and his Romeo and Iuliet."
 
-  static func server() async throws -> FixtureServer {
+  static func server(withScan: Bool = true) async throws -> FixtureServer {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().deletingLastPathComponent()
     let assets = root.appendingPathComponent("gnorium-web/Public")
@@ -34,13 +34,16 @@ struct TypedQuoteDiffTests {
       try String(contentsOf: assets.appendingPathComponent("style-sheets/" + $0), encoding: .utf8)
     }.joined(separator: "\n")
     let code = "&lt;p&gt;" + quote + "&lt;/p&gt;"
+    let source = withScan
+      ? #"data-manifest-url="/manifest" data-start-canvas="1" data-start-service="" data-canvas-shown="true" data-canvas-confirmed="false" data-markup-follows-canvas="true" data-markup-frames="2""#
+      : #"data-canvas-shown="false""#
     let html =
       "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>"
       + css + #"""
-      body{margin:0}.testament-reader > .artifact-view{width:100%;height:600px}</style><link rel="icon" href="data:,"></head><body>
+      body{margin:0}</style><link rel="icon" href="data:,"></head><body>
       <div class="quote-source-box"><fieldset class="quote-source-quote" data-quote-state="added"><div class="quote-source-artifact">
       <div class="testament-view" data-amendment-preview="" data-pages-url="" data-page-viewed-url=""><div class="testament-reader">
-      <div class="artifact-view" data-manifest-url="/manifest" data-start-canvas="1" data-start-service="" data-canvas-shown="true" data-canvas-confirmed="false" data-markup-follows-canvas="true" data-markup-frames="2" data-markup-shown="true" data-typed-text="true" data-header="false">
+      <div class="artifact-view" \#(source) data-markup-shown="true" data-typed-text="true" data-header="false">
       <div class="artifact-viewer-container"><div class="artifact-markup-viewport" data-header-only="false" data-sheet-host="true">
       <div class="artifact-markup-box"><div class="artifact-markup" id="artifact-markup"><div class="tei-view" data-editable="false">
       <div class="tei-page" id="tei-page-0" data-service-id="#page" data-active="true" data-has-markup="true">
@@ -55,7 +58,7 @@ struct TypedQuoteDiffTests {
       <div class="diff-row" data-diff-line="inserted" data-diff-at="1"><span class="diff-sign">+</span><span class="diff-content">
       """# + code + #"""
       </span></div></div></div></div></div></div></div></div></div>
-      <div class="artifact-object"></div></div>
+      \#(withScan ? #"<div class="artifact-object"></div>"# : "")</div>
       <footer class="artifact-footer"><div class="artifact-footer-start"><div class="artifact-xml-toggle"><button>XML</button></div><div class="artifact-reflow-toggle"><button>Reflow</button></div></div></footer>
       </div></div></div></div></fieldset></div><script src="/loader.js"></script></body></html>
       """#
@@ -122,6 +125,34 @@ struct TypedQuoteDiffTests {
         w.setAttribute('aria-pressed', v); b.setAttribute('aria-pressed', v);
         w.dispatchEvent(new CustomEvent('toggle-button-update', { detail: v })); return true })()
       """)
+  }
+
+  /// A reader keeps the regular Artifact height even for a short text
+  /// with no image pane. Use the UI fixture without filing a citation.
+  @Test(arguments: [375, 1440])
+  func textAloneKeepsTheStandardReaderHeight(width: Int) async throws {
+    let server = try await Self.server(withScan: false)
+    defer { server.stop() }
+    let config = BrowserTestConfiguration(
+      baseURL: URL(string: server.baseURL)!, engines: [.chrome], defaultTimeout: .seconds(30))
+    let viewport = Viewport(width: width, height: width < 500 ? 700 : 960)
+    try await withPage(.chrome, config, viewport: viewport) { page in
+      try await page.goto("/")
+      try await expect(page.locator("html")).toHaveAttribute("data-wasm-status", "started")
+      let reader = page.locator(".artifact-view")
+      try await expect(reader).toBeVisible()
+      try await expect(reader.locator(".artifact-markup")).toContainText("For Tragedy")
+      for (index, raw) in [false, true, false].enumerated() {
+        if index > 0 {
+          try await Self.toggle(page, ".artifact-xml-toggle", raw)
+          try await expect(reader).toHaveAttribute("data-raw", raw ? "true" : "false")
+        }
+        let regular = try await reader.evaluate(
+          "(el) => Math.abs(el.getBoundingClientRect().height - Math.max(window.innerHeight * .64, 480)) < 1")
+        #expect(regular.bool == true)
+      }
+      try await page.expectNoErrors()
+    }
   }
 
   /// Under Raw, the added quote's Diff box under its text pane, every line
@@ -236,10 +267,23 @@ struct TypedQuoteDiffTests {
         "UPDATE bibliographic_overtures SET origins_json = '\(origins)' WHERE id = '\(overture.overtureID)';")
       try await withPage(engine, gnorium, viewport: Viewport(width: 770, height: 923, deviceScaleFactor: 2), cookies: [admin.cookie]) { page in
         try await page.openHydrated(overture.path)
-        let reader = page.locator(".pending-quote-view .artifact-view").first
+        // An Origin's readers load only after its dialog and their containing
+        // accordions open. Scrolling a hidden reader never loads its manifest.
+        try await page.locator(".origin-dag-node").filter(hasText: "Web tests source").first.click()
+        let dialog = page.locator("dialog[open]:has(.pending-quote-view)").first
+        let reader = dialog.locator(".pending-quote-view .artifact-view").first
         try await expect(reader, timeout: .seconds(15)).toBeAttached()
-        try await expect(reader).toHaveAttribute("data-markup-frames", "2")
+        let closed = dialog.locator("details:not([open]):has(.pending-quote-view .artifact-view) > summary")
+        for _ in 0..<6 {
+          if try await closed.count() == 0 { break }
+          try await closed.first.click()
+        }
+        try await expect(reader).toBeVisible()
         _ = try await reader.evaluate("(e) => { e.scrollIntoView({ block: 'center' }); return true }")
+        let regular = try await reader.evaluate(
+          "(el) => Math.abs(el.getBoundingClientRect().height - Math.max(window.innerHeight * .64, 480)) < 1")
+        #expect(regular.bool == true)
+        try await expect(reader).toHaveAttribute("data-markup-frames", "2")
         let pane = reader.locator(".artifact-markup .tei-page").first
         try await expect(pane, timeout: .seconds(15)).toHaveAttribute("data-service-id", fixture.baseURL + "/page-2")
         try await expect(pane).toHaveAttribute("data-active", "true")

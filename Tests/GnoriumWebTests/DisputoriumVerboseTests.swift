@@ -12,53 +12,95 @@ import WebTestsTesting
 @Suite("Disputorium verbose record scope", .serialized)
 struct DisputoriumVerboseTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
+  func anUnsavedReadingDoesNotStandInForScanEvidence(engine: BrowserEngine, layout: Layout) async throws {
+    guard gnorium.engines.contains(engine) else { return }
+    try await ScratchFirstPass.withSubmittedForm(failed: true) { pass in
+      try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
+        try await page.openHydrated("/mission-control/figurants/lexicographic/\(pass.figurantID)")
+        let quotes = page.locator(".founding-quotes-view")
+        try await expect(quotes.locator(".alert-view")).toHaveText(
+          "Explication stopped before the page was saved. This quote can’t be verified.")
+        try await expect(quotes.locator(".artifact-view, .attestation-view")).toHaveCount(0)
+        let fits = try await quotes.evaluate(
+          """
+          q => {
+            const alert = q.querySelector('.alert-view'), content = alert.querySelector('.alert-content')
+            const header = q.closest('main').querySelector('.accordion-summary[data-separation="outline"]')
+            const spacing = el => ['Top','Bottom','Left','Right'].every(s => getComputedStyle(el)['padding'+s] === '16px')
+            return spacing(alert) && alert.offsetHeight === 34 + content.offsetHeight
+              && spacing(header) && header.offsetHeight === 58 && q.scrollWidth <= q.clientWidth + 1
+          }
+          """)
+        #expect(fits == .bool(true))
+      }
+    }
+  }
+
+  @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func overtureRuleOpensOnlyRecordWorkAndRestoresDefaultMetadata(engine: BrowserEngine, layout: Layout) async throws {
     guard gnorium.engines.contains(engine) else { return }
-    try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
-      try await page.openHydrated("/mission-control/overtures/lexicographic/C0FFEE00-0000-4000-8000-000000000130")
-      let toggle = page.locator(".lexicographic-overture-view .disputorium-core-content > .apparatus-rule-view .verbose-toggle-button-control")
-      try await expect(toggle).toHaveAttribute("aria-pressed", "false")
-      // A medium button's label is 16px, like the pager and legend beside it;
-      // on a phone one step down, small's 14px (ButtonView.phoneStep).
-      let label = try await page.evaluate("""
-        (()=>{const b=document.querySelector('.lexicographic-overture-view .disputorium-core-content > .apparatus-rule-view .verbose-toggle-button-control .button-view');
-          const l=b.querySelector('.toggle-button-label');
-          const stepped=document.documentElement.dataset.phoneStep==='down'&&matchMedia('(max-width: 479px)').matches;
-          return [b.getAttribute('data-size')+' '+getComputedStyle(l).fontSize, 'medium '+(stepped?'14px':'16px')];})()
-        """, as: [String].self)
-      #expect(label[0] == label[1], "\(label)")
-      try await expect(page.locator("#apparatus-metadata")).toHaveAttribute("data-expanded", "true")
-      #expect(try await page.evaluate("""
-        (()=>{const work=document.querySelector('.lexicographic-overture-view .disputorium-core-object');const rule=work.previousElementSibling;
-          const metadata=work.querySelector('.record-metadata-change > .metadata-accordion-view > .accordion-view');
-          const fields=[...work.querySelectorAll('#apparatus-metadata [data-metadata-added=true]')];
-          const probe=document.createElement('span');document.body.append(probe);probe.style.borderColor='var(--border-color-subtle)';const neutral=getComputedStyle(probe).borderTopColor;
-          probe.style.borderColor='var(--border-color-green)';const green=getComputedStyle(probe).borderTopColor;probe.remove();
-          return rule.classList.contains('apparatus-rule-view') && metadata && getComputedStyle(metadata).borderTopColor===neutral
-            && fields.length>0 && fields.every(e=>getComputedStyle(e).borderTopColor===green)
-            && !work.querySelector('.prompt-previews-view');})()
-        """, as: Bool.self))
-      try await toggle.click()
-      try await expect(toggle).toHaveAttribute("aria-pressed", "true")
-      try await expect(page.locator(".lexicographic-overture-view .disputorium-core-object .accordion-details[data-expanded=false]")).toHaveCount(0)
-      // Every accordion below the switch (user, 2026-10-17): the Prompts
-      // too, fetched in under the work—open whether they arrived before
-      // the press or after it—and each prompt's own accordions in them.
-      let prompts = page.locator(".lexicographic-overture-view .prompt-previews-view .accordion-details")
-      try await expect(prompts.first, timeout: .seconds(20)).toBeAttached()
-      try await expect(page.locator(".lexicographic-overture-view .prompt-previews-view .accordion-details[data-expanded=false]"))
-        .toHaveCount(0)
-      // Never the Pedigree above the switch (user, 2026-10-17): it stays
-      // the reader's to open.
-      try await expect(page.locator(".pedigree-accordion > .accordion-details")).toHaveAttribute("data-expanded", "false")
-      try await toggle.click()
-      try await expect(toggle).toHaveAttribute("aria-pressed", "false")
-      try await expect(page.locator("#apparatus-metadata")).toHaveAttribute("data-expanded", "true")
-      // Put back as the reader had them: the Prompts closed again.
-      try await expect(page.locator(".lexicographic-overture-view .prompt-previews-view .accordion-details[data-expanded=true]"))
-        .toHaveCount(0)
-      try await page.expectNoHorizontalOverflow()
-      try await page.expectNoErrors()
+    try await ScratchFirstPass.withSubmittedForm { pass in
+      try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
+        try await page.openHydrated("/mission-control/overtures/lexicographic/\(pass.overtureID)")
+        let toggle = page.locator(".lexicographic-overture-view .disputorium-core-content > .apparatus-rule-view .verbose-toggle-button-control")
+        try await expect(toggle).toHaveAttribute("aria-pressed", "false")
+        // A medium button's label is 16px, like the pager and legend beside it;
+        // on a phone one step down, small's 14px (ButtonView.phoneStep).
+        let label = try await page.evaluate("""
+          (()=>{const b=document.querySelector('.lexicographic-overture-view .disputorium-core-content > .apparatus-rule-view .verbose-toggle-button-control .button-view');
+            const l=b.querySelector('.toggle-button-label');
+            const stepped=document.documentElement.dataset.phoneStep==='down'&&matchMedia('(max-width: 479px)').matches;
+            return [b.getAttribute('data-size')+' '+getComputedStyle(l).fontSize, 'medium '+(stepped?'14px':'16px')];})()
+          """, as: [String].self)
+        #expect(label[0] == label[1], "\(label)")
+        try await expect(page.locator("#apparatus-metadata")).toHaveAttribute("data-expanded", "true")
+        #expect(try await page.evaluate("""
+          (()=>{const work=document.querySelector('.lexicographic-overture-view .disputorium-core-object');const rule=work.previousElementSibling;
+            const metadata=work.querySelector('.record-metadata-change > .metadata-accordion-view > .accordion-view');
+            const fields=[...work.querySelectorAll('#apparatus-metadata [data-metadata-added=true]')];
+            const probe=document.createElement('span');document.body.append(probe);probe.style.borderColor='var(--border-color-subtle)';const neutral=getComputedStyle(probe).borderTopColor;
+            probe.style.borderColor='var(--border-color-green)';const green=getComputedStyle(probe).borderTopColor;probe.remove();
+            return rule.classList.contains('apparatus-rule-view') && metadata && getComputedStyle(metadata).borderTopColor===neutral
+              && fields.length>0 && fields.every(e=>getComputedStyle(e).borderTopColor===green)
+              && !work.querySelector('.prompt-previews-view');})()
+          """, as: Bool.self))
+        let form = page.locator(".sentiment-view .derived-forms-card")
+        try await expect(form.locator(".diff-wrap-added .text-input-input")).toHaveValue("worde")
+        let marked = try await form.evaluate(
+          """
+          card => {
+            const input = card.querySelector('.text-input-input')
+            const reference = document.querySelector('#apparatus-metadata [data-metadata-added=true]')
+            const field = getComputedStyle(input), box = getComputedStyle(card)
+            return field.borderTopColor === getComputedStyle(reference).borderTopColor
+              && field.outlineStyle === 'solid' && box.outlineStyle === 'none'
+              && box.borderTopColor !== field.borderTopColor
+              && !card.hasAttribute('data-metadata-added')
+          }
+          """)
+        #expect(marked == .bool(true))
+        try await toggle.click()
+        try await expect(toggle).toHaveAttribute("aria-pressed", "true")
+        try await expect(page.locator(".lexicographic-overture-view .disputorium-core-object .accordion-details[data-expanded=false]")).toHaveCount(0)
+        // Every accordion below the switch (user, 2026-10-17): the Prompts
+        // too, fetched in under the work—open whether they arrived before
+        // the press or after it—and each prompt's own accordions in them.
+        let prompts = page.locator(".lexicographic-overture-view .prompt-previews-view .accordion-details")
+        try await expect(prompts.first, timeout: .seconds(20)).toBeAttached()
+        try await expect(page.locator(".lexicographic-overture-view .prompt-previews-view .accordion-details[data-expanded=false]"))
+          .toHaveCount(0)
+        // Never the Pedigree above the switch (user, 2026-10-17): it stays
+        // the reader's to open.
+        try await expect(page.locator(".pedigree-accordion > .accordion-details")).toHaveAttribute("data-expanded", "false")
+        try await toggle.click()
+        try await expect(toggle).toHaveAttribute("aria-pressed", "false")
+        try await expect(page.locator("#apparatus-metadata")).toHaveAttribute("data-expanded", "true")
+        // Put back as the reader had them: the Prompts closed again.
+        try await expect(page.locator(".lexicographic-overture-view .prompt-previews-view .accordion-details[data-expanded=true]"))
+          .toHaveCount(0)
+        try await page.expectNoHorizontalOverflow()
+        try await page.expectNoErrors()
+      }
     }
   }
 
