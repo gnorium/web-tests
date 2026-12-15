@@ -121,6 +121,51 @@ struct OriginFormStampTests {
       try await expect(remove).toHaveText("Citation")
       try await remove.click()
       try await expect(field.locator(".supported-by-citation")).toHaveCount(0)
+
+      // Node actions sit in the modal body; Done sits alone as a large button in the modal footer.
+      try await expect(row.locator(".origin-field-modal-body .origin-field-step-actions .origin-field-remove-step"))
+        .toHaveCount(1)
+      try await expect(row.locator(".origin-field-modal-body .origin-field-step-actions .origin-field-add-child"))
+        .toHaveCount(1)
+      try await expect(row.locator(".modal-dialog-footer .origin-field-done-step.button-size-large")).toHaveCount(1)
+      try await expect(row.locator(".modal-dialog-footer .origin-field-remove-step")).toHaveCount(0)
+      try await row.locator(".origin-field-done-step").click()
+    }
+  }
+
+  /// Wave 24.3 #5: switching a step with child nodes to a targetless relation
+  /// (`coinage`) omits its hidden descendants from the live DAG, matching the
+  /// serialized `origins-json`.
+  @Test(arguments: gnorium.engines)
+  func targetlessOriginHidesChildNodesFromLiveDAG(engine: BrowserEngine) async throws {
+    let lexicoForm = "/mission-control/submit/lexicographic/sentiment"
+    try await withPage(engine, gnorium) { page in
+      try await page.openHydrated(lexicoForm)
+      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.openHydrated(lexicoForm)
+      let field = page.locator(".origin-field-view").first
+      let rows = field.locator("[data-origin-row='true']")
+      try await field.locator(".origin-field-add-root").click()
+      try await expect(rows).toHaveCount(1)
+      let parent = rows.first
+      let parentKey = try #require(try await parent.getAttribute("data-origin-key"))
+      try await parent.locator("#\(parentKey)-form").fill("Parent root")
+      try await parent.locator(".origin-field-add-child").click()
+      try await expect(rows).toHaveCount(2)
+      let child = rows.nth(1)
+      let childKey = try #require(try await child.getAttribute("data-origin-key"))
+      try await child.locator("#\(childKey)-form").fill("Grandparent root")
+      try await child.locator(".origin-field-done-step").click()
+      try await expect(field.locator(".origin-dag-node[data-origin-step-key='\(childKey)']")).toHaveCount(1)
+      try await field.locator(".origin-dag-node[data-origin-step-key='\(parentKey)']").click()
+      try await expect(parent.locator("dialog.origin-field-modal")).toHaveAttribute("open")
+      let relation = parent.locator(".origin-field-relation")
+      try await relation.locator(".dropdown-trigger").click()
+      try await relation.locator(".dropdown-option[data-value='coinage']").filter(visible: true).first.click()
+      try await parent.locator(".origin-field-done-step").click()
+      try await expect(field.locator(".origin-dag-node[data-origin-step-key='\(childKey)']")).toHaveCount(0)
+      let posted = try await field.locator("input[name='origins-json']").inputValue()
+      #expect(!posted.contains("Grandparent root"))
     }
   }
 

@@ -23,7 +23,7 @@ struct AdminConsoleTests {
     do {
       try await withPage(engine, gnorium, viewport: viewport, cookies: [admin.cookie]) { page in
         // Setup: the page, then the code from its secret; the recovery codes after.
-        _ = try await Self.enableMFA(page, layout: layout)
+        _ = try await Self.enableMFA(page, username: admin.username, layout: layout)
         try await page.locator("a.recovery-codes-continue").click()
         try await expect(page).toHaveURL("/admin-console")
 
@@ -71,7 +71,7 @@ struct AdminConsoleTests {
     let viewport = layout.viewport(for: engine)
     do {
       try await withPage(engine, gnorium, viewport: viewport, cookies: [admin.cookie]) { page in
-        let (secret, codes) = try await Self.enableMFA(page, layout: layout)
+        let (secret, codes) = try await Self.enableMFA(page, username: admin.username, layout: layout)
         #expect(try admin.column("totp_enabled") == "true")
         let stored = try admin.column("recovery_codes_hash")
         for code in codes { #expect(!stored.contains(code), "only hashes are stored") }
@@ -227,7 +227,7 @@ struct AdminConsoleTests {
 
   /// Sets up MFA from the setup page and returns its secret and the
   /// recovery codes the next page shows.
-  static func enableMFA(_ page: Page, layout: Layout) async throws -> (secret: String, codes: [String]) {
+  static func enableMFA(_ page: Page, username: String, layout: Layout) async throws -> (secret: String, codes: [String]) {
     try await Self.open(page, "/admin-console/authentication/setup", sheet: "setup-mfa-view", layout: layout, name: "mfa-setup")
     let form = page.locator("form.setup-mfa-form")
     try await expect(form.getByLabel("Code")).toHaveAttribute("inputmode", "numeric")
@@ -248,7 +248,7 @@ struct AdminConsoleTests {
     try await expect(page.locator(".recovery-codes-list .copyable-code-copy")).toHaveAttribute(
       "aria-label", "Copy recovery codes")
     let download = page.locator("a.recovery-codes-download")
-    try await expect(download).toHaveAttribute("download", "gnorium-recovery-codes.txt")
+    try await expect(download).toHaveAttribute("download", "gnorium-recovery-codes-\(username).txt")
     let href = try #require(try await download.getAttribute("href"))
     #expect(href.hasPrefix("data:text/plain;charset=utf-8,"))
     let codes = try await Self.shownCodes(page)
