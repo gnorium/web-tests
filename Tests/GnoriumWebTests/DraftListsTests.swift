@@ -126,8 +126,14 @@ struct DraftListsTests {
       try await Self.field(page, "former-owner-item1-text-input").fill("Web tests Owner")
       try await Self.pick(page, "former-owner-item1-certainty", "probable")
       try await Self.field(page, "former-owner-item1-start-year").fill("1821")
-      // Origin 1's voice.
-      try await Self.field(page, "origin-1-voice-item1-text-input").fill("Web tests Origin Voice")
+      // Origin 1's voice (via live Origin DAG modal).
+      let originField = page.locator(".origin-field-view")
+      try await originField.locator(".origin-field-add-root").click()
+      let originRow = originField.locator("[data-origin-row='true']").first
+      try await expect(originRow, timeout: .seconds(10)).toBeAttached()
+      let originKey = try #require(try await originRow.getAttribute("data-origin-key"))
+      try await Self.field(page, "\(originKey)-voice-item1-text-input").fill("Web tests Origin Voice")
+      try await originRow.locator(".origin-field-done-step").click()
 
       let kept = try await Self.kept(
         page, holding: ["Web tests Origin Voice", "\"work-domain-item1-text-input\":\"classA\"", "probable", "rows:"])
@@ -165,7 +171,7 @@ struct DraftListsTests {
       try await expect(Self.field(page, "former-owner-item1-certainty")).toHaveValue("probable")
       try await expect(Self.chosen(page, "former-owner-item1-certainty")).toHaveText("Probable")
       try await expect(Self.field(page, "former-owner-item1-start-year")).toHaveValue("1821")
-      try await expect(Self.field(page, "origin-1-voice-item1-text-input")).toHaveValue("Web tests Origin Voice")
+      try await expect(Self.field(page, "\(originKey)-voice-item1-text-input")).toHaveValue("Web tests Origin Voice")
 
       try await Self.dropDraft(page)
       try await page.expectNoErrors()
@@ -391,6 +397,12 @@ struct DraftListsTests {
         SET metadata_json = m.metadata_json, shape_json = m.shape_json
         FROM bibliographic_madrigals m
         WHERE v.id = '\(work.versionID)' AND m.id = '\(work.madrigalID)';
+        INSERT INTO biblio_record_origins (id, biblio_record_id, position, typed_json, created_at, step_id)
+        VALUES ('55555555-5555-4555-8555-555555555551', '\(work.recordID)', 0,
+          '{"language":"lat","title":"Gesta Danorum","type":"chronicle"}', now(),
+          '55555555-5555-4555-8555-555555555552');
+        INSERT INTO biblio_record_origin_relations (id, origin_id, position, relation)
+        VALUES ('55555555-5555-4555-8555-555555555553', '55555555-5555-4555-8555-555555555551', 0, 'adaptation_of');
         """)
 
       try await withPage(engine, gnorium, cookies: [admin.cookie]) { page in
@@ -411,6 +423,12 @@ struct DraftListsTests {
         let workNode = page.locator("[data-testament-node='work']")
         let copySupports = copyNode.locator(".supported-by-view[data-supported-by-key='\(copyNodeID)-supported-by']")
         let copyOwners = page.locator("#\(copyNodeID)-former-owner-list > [data-item-section='true']")
+
+        // Wait for async `.origin-field-record` fragment load to complete and
+        // verify it does NOT mark `work` edited or freeze testament nodes.
+        try await expect(page.locator(".origin-field-record input[name$='-record']").first, timeout: .seconds(15))
+          .toBeAttached()
+        try await Task.sleep(for: .milliseconds(300))
 
         try await expect(workNode).toHaveAttribute("data-testament-frozen", "false")
         try await expect(copyNode).toHaveAttribute("data-testament-frozen", "false")

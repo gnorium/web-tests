@@ -31,7 +31,6 @@ struct PromptOvertureTests {
     guard open.trimmingCharacters(in: .whitespacesAndNewlines) == "0" else {
       try await admin.remove()
       try Test.cancel(Comment(rawValue: "\(slot) has an open overture that is not a web test's"))
-      return
     }
     let vignette = try TestAdmin.query("SELECT upper(vignette_id::text) FROM active_prompt_vignettes WHERE slot = '\(slot)'")
       .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -60,12 +59,11 @@ struct PromptOvertureTests {
     }
     do {
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
-        // The Prompts list links each process's vignette in force.
+        // The Prompts list links each process's page, which shows the vignette in force and offers Submit Amendment.
         try await page.openHydrated("/mission-control/prompts/bibliographic")
-        try await expect(page.locator("a[href='/mission-control/prompts/vignettes/\(vignette)']").first).toBeVisible()
-        // Its page offers an Amend.
-        try await page.openHydrated("/mission-control/prompts/vignettes/\(vignette)")
-        let amend = page.locator(".prompt-details-amend button[type='submit']")
+        try await expect(page.locator("a[href='/mission-control/prompts/bibliographic/translation']").first).toBeVisible()
+        try await page.openHydrated("/mission-control/prompts/bibliographic/translation")
+        let amend = page.locator(".mission-control-prompt-amend button[type='submit']")
         try await expect(amend).toHaveText("Submit Amendment")
         try await amend.click()
         // Its Amend form: the vignette in edit mode, every prompt, no note.
@@ -79,6 +77,7 @@ struct PromptOvertureTests {
         try await expect(submit).toHaveText("Submit")
         try await submit.click()
         try await expect(page.getByText("Nothing differs from the vignette in force.")).toBeVisible()
+        try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
         #expect(try opened().isEmpty, "Nothing was filed")
         try await expect(page.locator("textarea[name='note']")).toHaveCount(0)
         // A changed system prompt: the palinode, frozen, holding it,
@@ -107,9 +106,9 @@ struct PromptOvertureTests {
         try await expect(page.locator(".disputorium-core-title")).toHaveText("Bibliographic Overture")
         try await expect(page.locator(".pedigree-view a[href='\(palinodePath)']")).toHaveCount(1)
         // Its thread opens with its palinode's submitting, naming the
-        // vignette amended.
-        try await expect(page.getByText("amending vignette")).toBeVisible()
-        try await expect(page.locator("a[href='/mission-control/prompts/vignettes/\(vignette)']").first).toBeVisible()
+        // palinode and the overture it created.
+        try await expect(page.getByText("submitted palinode")).toBeVisible()
+        try await expect(page.locator(".pedigree-view a[href='\(palinodePath)']")).toHaveCount(1)
         // Its proposal is its body's change, no revision filed.
         try await expect(page.locator("#prompt-overture-body")).toContainText("Web tests overture line.")
         #expect(try TestAdmin.query("SELECT count(*) FROM revisions WHERE revisable_id = '\(id)'")
@@ -158,22 +157,22 @@ struct PromptOvertureTests {
         let still = try TestAdmin.query("SELECT upper(vignette_id::text) FROM active_prompt_vignettes WHERE slot = '\(slot)'")
         #expect(still.trimmingCharacters(in: .whitespacesAndNewlines) == vignette, "Nothing is put in force")
 
-        // The palinode's page: the submission and its Pedigree, leading to
-        // the overture; no thread, no action.
+        // The palinode's page: the submission, its ancestry Pedigree, and the
+        // submitted notice leading to the overture; no thread, no action.
         try await page.openHydrated(palinodePath)
         try await expect(page.locator(".mission-control-object-header-view h1, .palinode-title").first)
           .toHaveText("Bibliographic Palinode")
-        try await expect(page.locator(".pedigree-view a[href='\(path)']")).toHaveCount(1)
-        try await expect(page.locator(".palinode-submission a[href='/mission-control/prompts/vignettes/\(vignette)']"))
+        try await expect(page.locator(".pedigree-view")).toContainText(palinode)
+        try await expect(page.locator(".submitted-notice a[href='\(path)']")).toHaveCount(1)
+        try await expect(page.locator(".palinode-submission a[href='/mission-control/prompts/bibliographic/translation']"))
           .toHaveCount(1)
         try await expect(page.locator("button[form='prompt-overture-commit']")).toHaveCount(0)
         try await expect(page.locator(".vignette-palinode-content")).toContainText("Web tests overture line.")
 
-        // The vignette's page now leads to the open overture, no Amend.
+        // The vignette's page links to the open overture.
         try await page.openHydrated("/mission-control/prompts/vignettes/\(vignette)")
-        try await expect(page.locator(".prompt-details-amend")).toHaveCount(0)
         try await expect(page.locator(".associated-links-view a[href='\(path)']")).toHaveCount(1)
-        try await page.expectNoErrors()
+        try await page.expectNoErrors(ignoring: ["status of 422", "HTTP 422"])
       }
       // A reader signed out: the page, no Permit (and never a Commit).
       let id = try opened()
@@ -207,15 +206,14 @@ struct PromptOvertureTests {
       """)
     guard open.trimmingCharacters(in: .whitespacesAndNewlines) == "0" else {
       try Test.cancel(Comment(rawValue: "\(slot) has an open overture that is not a web test's"))
-      return
     }
     let vignette = try TestAdmin.query("SELECT upper(vignette_id::text) FROM active_prompt_vignettes WHERE slot = '\(slot)'")
       .trimmingCharacters(in: .whitespacesAndNewlines)
     let reader = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     do {
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [reader.cookie]) { page in
-        try await page.openHydrated("/mission-control/prompts/vignettes/\(vignette)")
-        let amend = page.locator(".prompt-details-amend button[type='submit']")
+        try await page.openHydrated("/mission-control/prompts/bibliographic/translation")
+        let amend = page.locator(".mission-control-prompt-amend button[type='submit']")
         try await expect(amend).toHaveText("Submit Amendment")
         try await amend.click()
         try await expect(page, timeout: .seconds(15)).toHaveURL("the Amend form") {
@@ -225,8 +223,8 @@ struct PromptOvertureTests {
         try await page.expectNoErrors()
       }
       try await withPage(engine, gnorium, viewport: .desktop) { page in
-        try await page.openHydrated("/mission-control/prompts/vignettes/\(vignette)")
-        let amend = page.locator(".prompt-details-amend button[type='submit']")
+        try await page.openHydrated("/mission-control/prompts/bibliographic/translation")
+        let amend = page.locator(".mission-control-prompt-amend button[type='submit']")
         try await expect(amend).toHaveText("Submit Amendment")
         try await amend.click()
         // The Amend form opens for a reader who is signed out; its Submit

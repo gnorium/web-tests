@@ -225,12 +225,15 @@ struct QuoteSourcesTests {
         "UPDATE bibliographic_overtures SET origins_json = '\(origins)' WHERE id = '\(overture.overtureID)';")
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
         try await page.openHydrated(overture.path)
-        let citation = page.locator(".outgoing-citation:has(.pending-quote-view)").first
-        try await expect(citation, timeout: .seconds(15)).toBeAttached()
-        // Its one Source accordion, its source's fields first inside it
+        let dagNode = page.locator(".origin-dag-node").first
+        try await expect(dagNode, timeout: .seconds(15)).toBeVisible()
+        try await dagNode.click()
+        let citation = page.locator(".supported-by-citation:has(.pending-quote-view)").first
+        try await expect(citation, timeout: .seconds(15)).toBeVisible()
+        // Its one Citation accordion, its source's fields first inside it
         // (user, 2026-11-10): a Disputorium read, the form's fields frozen,
         // each its value.
-        let accordion = citation.locator(".outgoing-citation-source")
+        let accordion = citation.locator(".supported-by-source")
         try await expect(accordion).toHaveCount(1)
         let fields = accordion.locator(".quote-source-fields")
         try await expect(fields).toHaveCount(1)
@@ -245,10 +248,10 @@ struct QuoteSourcesTests {
         try await expect(pending.locator(".testament-view")).toHaveCount(1)
         try await expect(pending.locator(".testament-view .artifact-markup")).toContainText("pendingword")
         let shape = try await citation.evaluate(
-          "(c) => { const row = c.querySelector('.outgoing-citation-source .outgoing-citation-actions'); return [...row.parentElement.children].map((n) => n.matches('.outgoing-citation-actions') ? 'row' : n.querySelector('.quote-source-quote') ? 'quote' : n.querySelector('.quote-source-fields') ? 'fields' : '').filter((k) => k).join(',') }"
+          "(c) => { const row = c.querySelector('.supported-by-source .supported-by-citation-actions'); return [...row.parentElement.children].map((n) => n.matches('.supported-by-citation-actions') ? 'row' : n.querySelector('.quote-source-quote') ? 'quote' : n.querySelector('.quote-source-fields') ? 'fields' : '').filter((k) => k).join(',') }"
         ).string
-        #expect(shape == "fields,quote,quote,row", "in its Source accordion: its fields, its Quote cards, then its row: \(shape ?? "")")
-        try await expect(citation.locator(".outgoing-citation-actions button[disabled]")).toHaveCount(2)
+        #expect(shape == "fields,quote,quote,row", "in its Citation accordion: its fields, its Quote cards, then its row: \(shape ?? "")")
+        try await expect(citation.locator(".supported-by-citation-actions button[disabled]")).toHaveCount(2)
         try await expect(pending.locator(".quote-source-quote .testament-view")).toHaveCount(1)
         try await expect(pending.locator(".info-chip-text")).toHaveCount(0)
         try await expect(pending).not.toContainText("Frames")
@@ -390,6 +393,11 @@ struct QuoteSourcesTests {
           """
         ).bool
         #expect(fits == true, "the closed Testament UUID runs out of its box")
+        // Re-select the leaf (last option) so its text pane loads for selection.
+        try await node.locator(".dropdown-trigger").click()
+        let leafOption = node.locator(".dropdown-option").last
+        try await leafOption.click()
+        try await expect(words.first, timeout: .seconds(20)).toBeAttached()
         // The sentence selected in its text pane fills the quote.
         _ = try await box.evaluate(
           """
@@ -399,11 +407,11 @@ struct QuoteSourcesTests {
             b.querySelector('.quote-passage-reader').dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
             return true; }
           """)
-        // The whole sentence the selection touches (user, 2026-11-02).
+        // The whole sentence the selection touches (user, 2026-11-02): three words plus its period (<pc>, tei-line-word-v6).
         try await expect(box.locator("input[name='quote-s1-quote']")).toHaveValue("The scratchwords stood.")
         try await expect(box.locator("input[name='quote-s1-start-frame']")).toHaveValue("1")
         try await expect(box.locator("input[name='quote-s1-end-frame']")).toHaveValue("")
-        try await expect(box.locator(".quote-passage-reader .tei-word.tei-highlight")).toHaveCount(3)
+        try await expect(box.locator(".quote-passage-reader .tei-word.tei-highlight")).toHaveCount(4)
         // No form guessed: the second step is the person's, a selection
         // and "+ Form", its word magenta, posted by its xml:id.
         try await expect(box.locator(".quote-passage-reader .tei-word[data-highlight='title']")).toHaveCount(0)

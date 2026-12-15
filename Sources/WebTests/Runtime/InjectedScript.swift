@@ -177,6 +177,7 @@ enum InjectedScript {
       const byText = (root, text, exact) => {
         const out = [];
         const walk = (el) => {
+          if (!el || !el.children) return false;
           let found = false;
           for (const child of el.children) {
             if (skipTags.has(child.localName)) continue;
