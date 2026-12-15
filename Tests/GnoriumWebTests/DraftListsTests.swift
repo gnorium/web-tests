@@ -330,4 +330,181 @@ struct DraftListsTests {
     }
     try await clean()
   }
+
+  /// A biblio-record amendment with a copy holding multiple former owners and
+  /// multi-citation former-owner supports never saves a draft on benign clicks,
+  /// evicts legacy/wrong-version drafts on load, and survives repeated reloads
+  /// of a real versioned draft without overwriting `former-owner` row IDs,
+  /// splitting citations into empty `sup*` cards, or freezing sibling nodes.
+  /// Also verifies the symmetric biblio/lexico amendment subtitles.
+  @Test(arguments: [BrowserEngine.chrome])
+  func copyFormerOwnerSupportsSurviveDraftReloadsAndStaleEviction(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    guard gnorium.engines.contains(engine) else { return }
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let work = try ScratchWork(owner: admin)
+    let word = try ScratchWord(owner: admin)
+    func clean() async throws {
+      work.remove()
+      word.remove()
+      try await admin.remove()
+    }
+    do {
+      // Attach a copy node with 2 former owners and 3 supports (1 dual-claim +
+      // 2-citation multi-support group on owner2), matching Hamlet Q1's shape.
+      let owner1 = "11111111-1111-4111-8111-111111111111"
+      let owner2 = "22222222-2222-4222-8222-222222222222"
+      let supA = "33333333-3333-4333-8333-333333333331"
+      let supB = "33333333-3333-4333-8333-333333333332"
+      let supC = "33333333-3333-4333-8333-333333333333"
+      let qA = "44444444-4444-4444-8444-444444444441"
+      let qB = "44444444-4444-4444-8444-444444444442"
+      let qC = "44444444-4444-4444-8444-444444444443"
+      let copyUUID = UUID().uuidString
+      let figurant = try TestAdmin.query(
+        "SELECT bibliographic_figurant_id FROM bibliographic_overtures WHERE id = '\(work.overtureID)';"
+      ).trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+      let copyNodeID = "copy-\(figurant)"
+      let copyMetadataPatch = """
+        {"formerOwners":[{"id":"\(owner1)","name":"Sir Thomas Hanmer"},{"id":"\(owner2)","name":"Sir William Bunbury"}],\
+        "outgoingCitations":[\
+        {"id":"\(supA)","claims":[{"field":"formerOwners","row":"\(owner1)"},{"field":"formerOwners","row":"\(owner2)"}],\
+        "quotes":[{"id":"\(qA)","anchors":[],"pending":{"text":"Hanmer to Bunbury.","title":"Catalog","voices":[]}}]},\
+        {"id":"\(supB)","claims":[{"field":"formerOwners","row":"\(owner2)"}],\
+        "quotes":[{"id":"\(qB)","anchors":[],"pending":{"text":"Bunbury bio one.","title":"Baronetage","voices":[]}}]},\
+        {"id":"\(supC)","claims":[{"field":"formerOwners","row":"\(owner2)"}],\
+        "quotes":[{"id":"\(qC)","anchors":[],"pending":{"text":"Bunbury bio two.","title":"DNB","voices":[]}}]}\
+        ]}
+        """
+      _ = try TestAdmin.query(
+        """
+        UPDATE bibliographic_madrigals
+        SET metadata_json = (metadata_json::jsonb || '\(copyMetadataPatch)'::jsonb)::text,
+            shape_json = (
+              jsonb_set(
+                shape_json::jsonb || jsonb_build_object('\(copyNodeID)', jsonb_build_object('parent', 'edition-\(figurant)', 'position', 0, 'uuid', '\(copyUUID)')),
+                '{manifest-\(figurant),parent}', to_jsonb('\(copyNodeID)'::text)
+              )
+            )::text
+        WHERE id = '\(work.madrigalID)';
+        UPDATE biblio_record_versions v
+        SET metadata_json = m.metadata_json, shape_json = m.shape_json
+        FROM bibliographic_madrigals m
+        WHERE v.id = '\(work.versionID)' AND m.id = '\(work.madrigalID)';
+        """)
+
+      try await withPage(engine, gnorium, cookies: [admin.cookie]) { page in
+        // 1. Subtitles on both biblio and lexico amendment pages.
+        try await page.openHydrated("\(word.path)/amendments/new")
+        try await expect(page.locator(".form-header-subtitle")).toHaveText(
+          "Amend the lexico-record or its origin, or edit, shift, remove, or add one sentiment.")
+
+        let amendURL = "\(work.path)/amendments/new"
+        try await page.openHydrated(amendURL)
+        try await Self.dropDraft(page)
+        try await page.openHydrated(amendURL)
+        try await expect(page.locator(".form-header-subtitle")).toHaveText(
+          "Amend the biblio-record or its origin, or edit, shift, remove, or add one testament.")
+
+        let copyNode = page.locator("[data-testament-node='\(copyNodeID)']")
+        let manifestNode = page.locator("[data-testament-node='manifest-\(figurant)']")
+        let workNode = page.locator("[data-testament-node='work']")
+        let copySupports = copyNode.locator(".supported-by-view[data-supported-by-key='\(copyNodeID)-supported-by']")
+        let copyOwners = page.locator("#\(copyNodeID)-former-owner-list > [data-item-section='true']")
+
+        try await expect(workNode).toHaveAttribute("data-testament-frozen", "false")
+        try await expect(copyNode).toHaveAttribute("data-testament-frozen", "false")
+        try await expect(manifestNode).toHaveAttribute("data-testament-frozen", "false")
+        try await expect(copyOwners).toHaveCount(2)
+        try await expect(copyOwners.nth(0)).toHaveAttribute("data-row-id", owner1)
+        try await expect(copyOwners.nth(1)).toHaveAttribute("data-row-id", owner2)
+        try await expect(copySupports.locator(".supported-by-group[data-support-new='true']")).toHaveCount(0)
+
+        // 2. Benign click (opening Metadata accordion) must NOT save a draft.
+        try await copyNode.locator(".accordion-summary").first.click()
+        try await Task.sleep(for: .milliseconds(700))
+        let afterBenignClick = try await page.evaluate(
+          "localStorage.getItem('gnorium:draft:' + location.pathname) || ''", as: String.self)
+        #expect(afterBenignClick.isEmpty, "benign clicks must not persist an unedited draft: \(afterBenignClick.prefix(200))")
+
+        // 3. Stale unversioned corrupt draft (pre-fix rows:row-ids collision) is evicted cleanly on load.
+        let corruptDraft = """
+          {"former-owner-item1-text-input":"Sir Thomas Hanmer","former-owner-item2-text-input":"Sir William Bunbury",\
+          "rows:row-ids":"former-owner|\(owner1),\(owner2)\\nformer-owner|AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA,BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB",\
+          "rows:supports":"\(copyNodeID)-supported-by|\(supA)=formerOwners:\(owner1)+formerOwners:\(owner2),\(supB)=formerOwners:\(owner2),\(supC)=formerOwners:\(owner2)"}
+          """
+        _ = try await page.evaluate(
+          "localStorage.setItem('gnorium:draft:' + location.pathname, \(String(data: try JSONEncoder().encode(corruptDraft), encoding: .utf8)!))"
+        )
+        _ = try await page.reload()
+        try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
+        try await Task.sleep(for: .milliseconds(300))
+        let afterEvict = try await page.evaluate(
+          "localStorage.getItem('gnorium:draft:' + location.pathname) || ''", as: String.self)
+        #expect(afterEvict.isEmpty, "stale unversioned draft must be evicted on load")
+        try await expect(workNode).toHaveAttribute("data-testament-frozen", "false")
+        try await expect(copyNode).toHaveAttribute("data-testament-frozen", "false")
+        try await expect(manifestNode).toHaveAttribute("data-testament-frozen", "false")
+        try await expect(copySupports.locator(".supported-by-group[data-support-new='true']")).toHaveCount(0)
+        try await expect(copySupports.locator(".supported-by-group")).toHaveCount(2)
+        try await expect(copyOwners.nth(0)).toHaveAttribute("data-row-id", owner1)
+        try await expect(copyOwners.nth(1)).toHaveAttribute("data-row-id", owner2)
+
+        // 4. Genuine edit on work + TWO consecutive reloads must preserve copy's
+        // former-owner row IDs and multi-citation supports with zero sup* splits.
+        let titleInput = workNode.locator("input[name='title']").first
+        if !(try await titleInput.isVisible()) {
+          try await workNode.locator(".accordion-summary").first.click()
+        }
+        let origTitle = try await titleInput.inputValue()
+        try await titleInput.fill(origTitle + " (pass 1)")
+        let kept1 = try await Self.kept(page, holding: ["(pass 1)", "\"_version\":", "\(copyNodeID)-former-owner-list"])
+        #expect(kept1.contains("rows:item-counts"), "draft records per-list item counts")
+
+        _ = try await page.reload()
+        try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
+        try await expect(titleInput, timeout: .seconds(15)).toHaveValue(origTitle + " (pass 1)")
+        try await expect(copyOwners).toHaveCount(2)
+        try await expect(copyOwners.nth(0)).toHaveAttribute("data-row-id", owner1)
+        try await expect(copyOwners.nth(1)).toHaveAttribute("data-row-id", owner2)
+        try await expect(copySupports.locator(".supported-by-group[data-support-new='true']")).toHaveCount(0)
+        try await expect(copySupports.locator(".supported-by-group")).toHaveCount(2)
+        // Work is the edited subject (not copy!): copy and manifest are frozen while work stays open.
+        try await expect(workNode).toHaveAttribute("data-testament-frozen", "false")
+        try await expect(copyNode).toHaveAttribute("data-testament-frozen", "true")
+        try await expect(manifestNode).toHaveAttribute("data-testament-frozen", "true")
+
+        // Second reload (this was what previously wiped all 9 row-ids and spawned sup1..sup7).
+        if !(try await titleInput.isVisible()) {
+          try await workNode.locator(".accordion-summary").first.click()
+        }
+        try await titleInput.fill(origTitle + " (pass 2)")
+        _ = try await Self.kept(page, holding: ["(pass 2)"])
+        _ = try await page.reload()
+        try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
+        try await expect(titleInput, timeout: .seconds(15)).toHaveValue(origTitle + " (pass 2)")
+        try await expect(copyOwners).toHaveCount(2)
+        try await expect(copyOwners.nth(0)).toHaveAttribute("data-row-id", owner1)
+        try await expect(copyOwners.nth(1)).toHaveAttribute("data-row-id", owner2)
+        try await expect(copySupports.locator(".supported-by-group[data-support-new='true']")).toHaveCount(0)
+        try await expect(copySupports.locator(".supported-by-group")).toHaveCount(2)
+
+        // Undo the edit: all nodes open again.
+        if !(try await titleInput.isVisible()) {
+          try await workNode.locator(".accordion-summary").first.click()
+        }
+        try await titleInput.fill(origTitle)
+        try await expect(workNode).toHaveAttribute("data-testament-frozen", "false")
+        try await expect(copyNode).toHaveAttribute("data-testament-frozen", "false")
+        try await expect(manifestNode).toHaveAttribute("data-testament-frozen", "false")
+
+        try await Self.dropDraft(page)
+        try await page.expectNoErrors()
+      }
+    } catch {
+      try await clean()
+      throw error
+    }
+    try await clean()
+  }
 }
