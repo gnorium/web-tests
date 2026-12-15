@@ -294,7 +294,7 @@ struct AdminConsoleTests {
   static func expectLinked(_ page: Page, sheet: String, name: String) async throws {
     let linked = try await page.evaluate(
       "[...document.querySelectorAll('link[rel=stylesheet]')].map(l => new URL(l.href).pathname)", as: [String].self)
-    #expect(linked.contains { $0.contains("/style-sheets/\(sheet).") }, "\(name): \(sheet).css is not linked: \(linked)")
+    #expect(linked.contains { $0 == "/style-sheets/all.css" }, "\(name): all.css is not linked: \(linked)")
   }
 
   /// An RFC 6238 code (SHA-1, 30 seconds, 6 digits) for a base32 secret at

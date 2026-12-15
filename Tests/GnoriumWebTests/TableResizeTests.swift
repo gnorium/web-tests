@@ -175,7 +175,11 @@ struct TableResizeTests {
         """
       let name = "dashboard-live-resize-\(UUID().uuidString).html"
       let file = WebTestServer.publicDirectory.appendingPathComponent(name)
-      try original.replacingOccurrences(of: "<head>", with: "<head>" + observer).write(to: file, atomically: true, encoding: .utf8)
+      // Strip the SSR digests on the fixture copy so the live stream actually
+      // delivers fresh frames for both tables instead of skipping unchanged regions.
+      let withoutDigests = original.replacingOccurrences(
+        of: #" data-live-digest="[0-9a-f]+""#, with: "", options: .regularExpression)
+      try withoutDigests.replacingOccurrences(of: "<head>", with: "<head>" + observer).write(to: file, atomically: true, encoding: .utf8)
       defer { try? FileManager.default.removeItem(at: file) }
       try await page.openHydrated("/\(name)")
       let liveTablesReady = try await page.evaluate("""

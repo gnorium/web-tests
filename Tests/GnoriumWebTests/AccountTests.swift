@@ -101,7 +101,7 @@ struct AccountTests {
 
         let linked = try await page.evaluate(
           "[...document.querySelectorAll('link[rel=stylesheet]')].map(l => new URL(l.href).pathname)", as: [String].self)
-        #expect(linked.contains { $0.contains("/style-sheets/account-view.") }, "\(linked)")
+        #expect(linked.contains { $0 == "/style-sheets/all.css" }, "\(linked)")
         if let directory = ProcessInfo.processInfo.environment["GNORIUM_SCREENSHOT_DIR"] {
           try await page.screenshot(
             to: URL(fileURLWithPath: directory).appendingPathComponent("account-\(layout)-\(asAdmin ? "admin" : "user").png"))
