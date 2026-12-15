@@ -105,7 +105,7 @@ struct AdminConsoleTests {
         try await page.locator("#username").fill(admin.username)
         try await page.locator("#password").fill(admin.password)
         try await page.locator("form:has(#password) button[type='submit']").click()
-        try await expect(page).toHaveURL("/admin-console/authentication/verify")
+        try await expect(page).toHaveURL("/auth/verify-authentication")
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
         try await page.locator("#verify-mfa-recovery-code").fill(codes[0])
         try await page.getByRole(.button, name: "Use Recovery Code").click()

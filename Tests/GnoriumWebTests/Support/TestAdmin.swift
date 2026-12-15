@@ -118,7 +118,11 @@ struct TestAdmin: Sendable {
     case "false false":
       try Self.runSQL(Self.deleteStatement(username))
     case "false true":
-      // A fresh sign-in: the test may have signed its own session out.
+      // A fresh sign-in: the test may have signed its own session out or left
+      // MFA enabled on this throwaway account.
+      try Self.runSQL(
+        "UPDATE users SET totp_enabled = FALSE, totp_secret = NULL WHERE username = '\(username)' AND email = '\(username)@gnorium.test';"
+      )
       let (deleted, _) = try await Self.post(
         baseURL.appendingPathComponent("account/delete"), ["password": password, "confirm": "on"],
         cookie: try await signIn())

@@ -131,6 +131,24 @@ struct VisitorsChartTooltipTests {
           })()
           """, as: Bool.self)
         #expect(alignedToBar, "tooltip bubble should anchor directly above the bar's top edge")
+        // Hovering left from the rightmost bar onto an adjacent bar beneath the tooltip bubble
+        // must immediately switch the tooltip (no invisible hover dead zone below the black bubble).
+        if count >= 2 {
+          let prevTarget = knownTargets.nth(count - 2)
+          let prevLabel = try await prevTarget.getAttribute("aria-label") ?? ""
+          let prevPoint = try await page.evaluate("""
+            (() => {
+              const targets = document.querySelectorAll(".watchtower-visitors-trend[data-metric='visitors'] .watchtower-visitors-week[data-known='true'] .watchtower-visitors-week-target");
+              const el = targets[targets.length - 2];
+              const r = el.getBoundingClientRect();
+              return { x: r.left + r.width / 2, y: r.bottom - 2 };
+            })()
+            """, as: [String: Double].self)
+          if let x = prevPoint["x"], let y = prevPoint["y"] {
+            try await page.mouse.move(x: x, y: y)
+            try await expect(bubble).toHaveText(prevLabel)
+          }
+        }
         try await page.mouse.move(x: 0, y: 0)
         try await expect(bubble).toHaveCount(0)
       }

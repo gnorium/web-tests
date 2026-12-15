@@ -52,7 +52,7 @@ struct DeleteAccountTests {
       #expect(try admin.column("username") == admin.username)
       #expect(try admin.column("email") == "")
       #expect(try admin.column("password_hash") == "")
-      #expect(try admin.column("first_name") == "")
+      #expect(try admin.column("name") == "")
       #expect(try admin.column("deleted_at") != "")
     } catch {
       try await admin.remove(after: error)
