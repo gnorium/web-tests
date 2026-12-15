@@ -21,11 +21,13 @@ import WebTests
 ///   gnorium-web's `.env.dev`, `.env.dev.secrets` and `.env.worker-controls`
 ///   as `make serve` loads them, but nothing that reaches what the dev server
 ///   shares: no Computorium dispatch or worker-control sync to the Python
-///   services, no re-derivation sweep, no citation indexing into the quotes
-///   service, no Elsewhere checks, no Wayback saves, no provider keys (no paid
-///   model call can start), and its avatars in this run's own folder;
+///   services, no re-derivation sweep, no Elsewhere checks, no Wayback saves,
+///   no provider keys (no paid model call can start), and its avatars in this
+///   run's own folder;
+/// - **its own quotes index** when gnorium-python's virtual environment is
+///   present. Only this run's index may receive fixtures or Permit writes.
 ///
-/// and both go when the test process ends (exit, Ctrl-C, SIGTERM): the server
+/// They go when the test process ends (exit, Ctrl-C, SIGTERM): the servers
 /// stopped, the database dropped. A run killed harder leaves them; the next
 /// run sweeps every `gnorium_webtests_` database whose process is gone, and
 /// the server it recorded.
@@ -43,6 +45,25 @@ enum WebTestServer {
     let baseURL: URL
     let databaseURL: String
     let publicDirectory: URL
+    let quotes: Quotes?
+  }
+
+  struct Quotes: Sendable {
+    fileprivate let url: URL
+    fileprivate let token: String
+
+    func index(_ version: [String: Any]) async throws {
+      var request = URLRequest(url: url.appendingPathComponent("index"))
+      request.httpMethod = "POST"
+      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = try JSONSerialization.data(withJSONObject: version)
+      request.timeoutInterval = 10
+      let (body, response) = try await URLSession.shared.data(for: request)
+      guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+        throw WebTestError("Could not index the test version: \(String(decoding: body.prefix(500), as: UTF8.self))")
+      }
+    }
   }
 
   static var baseURL: URL { target.baseURL }
@@ -67,7 +88,7 @@ enum WebTestServer {
       refuseDev(baseURL: url, databaseURL: database)
       return Target(
         baseURL: url, databaseURL: database,
-        publicDirectory: Harness.webDirectory.appendingPathComponent("Public"))
+        publicDirectory: Harness.webDirectory.appendingPathComponent("Public"), quotes: nil)
     case (_?, nil):
       refuse(
         "GNORIUM_BASE_URL is set without GNORIUM_DATABASE_URL: the tests seed and read the database their server "
@@ -125,6 +146,7 @@ enum WebTestServer {
 
     /// What the stop at exit needs.
     nonisolated(unsafe) private static var server: Process?
+    nonisolated(unsafe) private static var quotesServer: Process?
     nonisolated(unsafe) private static var database: String?
     nonisolated(unsafe) private static var stopped = false
     nonisolated(unsafe) private static var served = false
@@ -168,6 +190,7 @@ enum WebTestServer {
       }
       environment["APP_ROLE_PASSWORD"] = nil
 
+      let quotes = startQuotes(in: runDirectory)
       // Its server, on a port of its own.
       let port = freePort()
       let base = "http://127.0.0.1:\(port)"
@@ -177,6 +200,9 @@ enum WebTestServer {
       for (key, value) in ProcessInfo.processInfo.environment where key.hasPrefix("WEB_TESTS_SERVER_") {
         environment[String(key.dropFirst("WEB_TESTS_SERVER_".count))] = value
       }
+      // Even server overrides cannot redirect a Permit or a fixture to a shared index.
+      environment["QUOTES_SERVICE_URL"] = quotes?.url.absoluteString ?? "http://127.0.0.1:9"
+      environment["QUOTES_API_TOKEN"] = quotes?.token
       let process = Process()
       process.executableURL = binary
       process.arguments = ["serve", "--env", "development", "--hostname", "127.0.0.1", "--port", "\(port)"]
@@ -202,7 +228,7 @@ enum WebTestServer {
       }
       lock.withLock { served = true }
       FileHandle.standardError.write(Data("web-tests: serving \(name) at \(base) (log \(log.path))\n".utf8))
-      return Target(baseURL: URL(string: base)!, databaseURL: ownerURL(name), publicDirectory: publicDir)
+      return Target(baseURL: URL(string: base)!, databaseURL: ownerURL(name), publicDirectory: publicDir, quotes: quotes)
     }
 
     /// Creates an isolated `runDirectory/Public` containing real directories and
@@ -240,6 +266,47 @@ enum WebTestServer {
       if name == devDatabase { refuse("the run's database would be gnorium_dev.") }
     }
 
+    /// The real quotes API, with no inherited dev paths, credentials or dotenv.
+    private static func startQuotes(in directory: URL) -> Quotes? {
+      let package = root.deletingLastPathComponent().appendingPathComponent("gnorium-python")
+      let python = package.appendingPathComponent(".venv/bin/python")
+      guard FileManager.default.isExecutableFile(atPath: python.path) else { return nil }
+      let port = freePort()
+      let quotes = Quotes(url: URL(string: "http://127.0.0.1:\(port)")!, token: randomHex(32))
+      let process = Process()
+      process.executableURL = python
+      process.arguments = [
+        "-I", "-m", "uvicorn", "gnorium_python.quotes.api:app", "--host", "127.0.0.1", "--port", "\(port)",
+        "--log-level", "warning",
+      ]
+      process.currentDirectoryURL = directory
+      process.environment = [
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+        "QUOTES_API_TOKEN": quotes.token,
+        "QUOTES_DB_PATH": directory.appendingPathComponent("quotes.sqlite3").path,
+        "QUOTES_READER_TOKENIZER": package.appendingPathComponent(
+          "src/gnorium_python/chat_templates/deepseek-v4.1/tokenizer.json").path,
+      ]
+      let log = directory.appendingPathComponent("quotes.log")
+      FileManager.default.createFile(atPath: log.path, contents: nil)
+      if let handle = try? FileHandle(forWritingTo: log) {
+        process.standardOutput = handle
+        process.standardError = handle
+      }
+      do {
+        try process.run()
+      } catch {
+        stop()
+        refuse("could not start the run's quotes service: \(error)")
+      }
+      lock.withLock { quotesServer = process }
+      guard waitUntilServing(quotes.url.appendingPathComponent("health"), process: process, token: quotes.token) else {
+        stop()
+        refuse("the run's private quotes service did not come up; its log: \(log.path)")
+      }
+      return quotes
+    }
+
     // MARK: - The server's environment
 
     /// `make serve`'s: gnorium-web's dotenv files over this process's
@@ -258,12 +325,22 @@ enum WebTestServer {
       }
       // Nothing that the dev server shares: the Python services' controls
       // and sessions, the quotes service's index, the Internet's archives.
+      // Wayback and the quote rescan run independently of dispatcher and
+      // citation settings. Keep those workers off even with a local index.
+      environment["BACKGROUND_WORKERS_ENABLED"] = "false"
+      for service in [
+        "BIBLIOGRAPHIC_EXPLICATION", "LEXICOGRAPHIC_EXPLICATION", "BIBLIOGRAPHIC_TRANSLATION",
+        "LEXICOGRAPHIC_TRANSLATION", "ARBITRATION",
+      ] {
+        environment["\(service)_SERVICE_URL"] = "http://127.0.0.1:9"
+      }
       environment["COMPUTORIUM_DISPATCHER_ENABLED"] = "false"
       environment["CONTROL_SYNC_ENABLED"] = "false"
       environment["REDERIVATION_ENABLED"] = "false"
       environment["CITATION_INDEX_ENABLED"] = "false"
       environment["ELSEWHERE_CHECKER_ENABLED"] = "false"
       environment["QUOTES_SERVICE_URL"] = "http://127.0.0.1:9"
+      environment["QUOTES_API_TOKEN"] = nil
       environment["RAZORPAY_SPONSORSHIP_ENABLED"] = "false"
       environment["MANIFEST_FETCH_ALLOW_LOOPBACK"] = "true"
       environment["GNORIUM_DISABLE_LOOPBACK_RATE_LIMIT"] = "true"
@@ -342,9 +419,10 @@ enum WebTestServer {
       return String(parts[0][...slash]) + database + (parts.count > 1 ? "?" + parts[1] : "")
     }
 
-    /// Polls the server until it answers (a page, any status but none) or
-    /// exits.
-    private static func waitUntilServing(_ base: URL, process: Process) -> Bool {
+    /// The quotes health probe must accept the run's bearer credential.
+    private static func waitUntilServing(_ base: URL, process: Process, token: String? = nil) -> Bool {
+      var request = URLRequest(url: base)
+      if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
       let deadline = Date().addingTimeInterval(300)
       let configuration = URLSessionConfiguration.ephemeral
       configuration.timeoutIntervalForRequest = 5
@@ -354,8 +432,10 @@ enum WebTestServer {
         guard process.isRunning else { return false }
         let done = DispatchSemaphore(value: 0)
         let answered = Answered()
-        session.dataTask(with: base) { _, response, _ in
-          if let http = response as? HTTPURLResponse, http.statusCode < 500 { answered.set() }
+        session.dataTask(with: request) { _, response, _ in
+          if let http = response as? HTTPURLResponse, token == nil ? http.statusCode < 500 : http.statusCode == 200 {
+            answered.set()
+          }
           done.signal()
         }.resume()
         done.wait()
@@ -412,13 +492,13 @@ enum WebTestServer {
     }
 
     static func stop() {
-      let (process, name, already) = lock.withLock { () -> (Process?, String?, Bool) in
-        let state = (server, database, stopped)
+      let (processes, name, already) = lock.withLock {
+        let state = ([server, quotesServer].compactMap { $0 }, database, stopped)
         stopped = true
         return state
       }
       guard !already else { return }
-      if let process, process.isRunning {
+      for process in processes where process.isRunning {
         process.terminate()
         let deadline = Date().addingTimeInterval(10)
         while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }

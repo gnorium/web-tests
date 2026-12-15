@@ -94,6 +94,41 @@ struct OriginDiffTests {
         let dialogID = try await added.getAttribute("data-dialog-trigger")
         let comparedID = try await comparison.locator(".origin-dag-node[data-diff='added']").getAttribute("data-dialog-trigger")
         #expect(dialogID != nil && dialogID == comparedID)
+        // Inspect the two graphs before opening a modal. Opening a dialog
+        // makes its background inert and can cancel a touch hover mid-transition.
+        func checkFamilyColors() async throws {
+          let mismatches = try await diff.evaluate(
+            """
+            async (root) => {
+              const nodes = [...root.querySelectorAll('.origin-dag-node[data-family-hue]')];
+              await new Promise(requestAnimationFrame);
+              await Promise.allSettled(nodes.flatMap(node => node.getAnimations()).map(a => a.finished));
+              const probe = document.createElement('span');
+              root.appendChild(probe);
+              const errors = [];
+              for (const node of nodes) {
+                const interactive = node.dataset.interactive === 'true';
+                const state = interactive && node.matches(':active') ? '-active'
+                  : interactive && node.matches(':hover') ? '-hover' : '';
+                const token = '--background-color-' + node.dataset.familyHue + '-subtle' + state;
+                probe.style.backgroundColor = 'var(' + token + ')';
+                const expected = getComputedStyle(probe).backgroundColor;
+                const actual = getComputedStyle(node).backgroundColor;
+                if (actual !== expected) errors.push([node.dataset.diff, token, expected, actual]);
+              }
+              probe.remove();
+              return JSON.stringify(errors);
+            }
+            """)
+          #expect(mismatches.string == "[]", "Unexpected Origin family colors: \(mismatches)")
+        }
+        try await tab.mouse.move(x: 1, y: 1)
+        try await checkFamilyColors()
+        let removed = comparison.locator(".origin-dag-node[data-diff='removed']")
+        try await removed.hover()
+        try await expect(removed).toHaveAttribute("data-family-hue", "blue")
+        #expect(try await removed.evaluate("node => node.matches(':hover')").bool == true)
+        try await checkFamilyColors()
         try await added.click()
         try await expect(diff.locator("dialog.origin-diff-modal[open]")).toHaveCount(1)
         try await tab.keyboard.press("Escape")
@@ -140,8 +175,6 @@ struct OriginDiffTests {
         let colors = try await diff.evaluate(
           """
           async (root) => {
-            const nodes = [...root.querySelectorAll('.origin-dag-node[data-family-hue]')];
-            await Promise.allSettled(nodes.flatMap(n => n.getAnimations()).map(a => a.finished));
             const probe = (name) => {
               const el = document.createElement('span');
               el.style.color = `var(${name})`;
@@ -185,10 +218,6 @@ struct OriginDiffTests {
               field: !!meaning && ring(meaning, '--border-color-orange'),
               dagAdded: !!dagAdded && singleBorder(dagAdded, '--border-color-green'),
               dagRemoved: !!dagRemoved && singleBorder(dagRemoved, '--border-color-red'),
-              family: dagRemoved.dataset.familyHue === 'blue' && nodes.every(node => {
-                const state = node.matches(':active') ? '-active' : node.matches(':hover') ? '-hover' : '';
-                return getComputedStyle(node).backgroundColor === probe('--background-color-' + node.dataset.familyHue + '-subtle' + state);
-              }),
               readable: [...root.querySelectorAll(".origin-dag-view [data-diff='removed'], .origin-dag-view [data-diff='removed'] *")]
                 .every(node => !getComputedStyle(node).textDecorationLine.includes('line-through')),
               relationship: ['added', 'modified', 'removed'].every((state, i) => {
@@ -205,7 +234,7 @@ struct OriginDiffTests {
           }
           """)
         let report = colors.object ?? [:]
-        for key in ["frames", "distinct", "field", "dagAdded", "dagRemoved", "family", "readable", "relationship", "untinted", "filled"] {
+        for key in ["frames", "distinct", "field", "dagAdded", "dagRemoved", "readable", "relationship", "untinted", "filled"] {
           #expect(report[key]?.bool == true, "\(key) is not drawn with diff tokens: \(colors)")
         }
         try await tab.keyboard.press("Escape")

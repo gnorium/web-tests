@@ -200,6 +200,12 @@ struct ToolCardFieldsTests {
         #expect(!signature.contains("compacted"), "the stub's keys are not repeated under the call: \(signature)")
         try await expect(conventions.locator(".computorium-session-tool-stub .link-view")).toHaveText("stubbed by microcompaction · 40 → 91 tokens")
         try await expect(conventions.locator(".computorium-session-tool-stub .datum-view")).toHaveCount(0)
+        // The card retains the recorded stub until first opened. Verify that
+        // opening it draws the fields on demand.
+        let stub = session.locator(".computorium-session-compaction-stubs li")
+        try await expect(stub.locator(".computorium-session-compaction-stub-json")).toHaveCount(1)
+        try await expect(stub.locator(".tool-result-box-view")).toHaveCount(0)
+        try await session.locator(".computorium-session-compaction-rendered .accordion-summary").first.click()
         try await expect(page.locator(".computorium-session-compaction-stubs li > .tool-result-box-view")).toHaveCount(1)
         try await expect(page.locator(".computorium-session-compaction-stubs li .link-view")).toHaveAttribute("href", "#computorium-session-tool-rc")
         let stubLabels = try await page.evaluate(Self.labels(".computorium-session-compaction-stubs"), as: String.self)
@@ -216,7 +222,10 @@ struct ToolCardFieldsTests {
         // A card's body is drawn when it is first opened (user, 2026-10-16):
         // the search's and the save's, read below.
         for id in ["computorium-session-tool-ws", "computorium-session-tool-sp"] {
-          try await page.locator("#\(id)").locator(".accordion-summary").first.click()
+          let card = page.locator("#\(id)")
+          try await card.locator(".accordion-summary").first.click()
+          try await expect(card.locator(".accordion-content .datum-view").first).toBeAttached()
+          try await expect(card).toHaveAttribute("data-open-finished", "true")
         }
         // White sends, gray sees: the thinking card, every card, and an
         // argument datum on the page's base ground; the result box gray
@@ -312,9 +321,8 @@ struct ToolCardFieldsTests {
           """, as: Wrappers.self)
         #expect(wrappers.count >= 8 && wrappers.bare, "Plain values have no inner wrapper: \(wrappers)")
         #expect(wrappers.flush, "A multi-line value is sans text at the field's inset, no box: \(wrappers)")
-        // A tei the model sent is a multi-line value like any other: a sans
-        // block with its newlines, never a code view; full width of its
-        // datum, capped at 256 and scrolled inside (user, 2026-10-24).
+        // TEI keeps its newlines. Its argument group owns the 256px
+        // scrollport so each field inside can expand without nested scroll.
         let write = page.locator("#computorium-session-tool-wt")
         try await write.locator(".accordion-summary").first.click()
         let markup = try await page.evaluate("""
@@ -322,17 +330,19 @@ struct ToolCardFieldsTests {
             const datum = document.querySelector('#computorium-session-tool-wt .computorium-session-tool-call-args .tool-field-multiline');
             const block = datum.querySelector('.tool-field-block');
             const cs = getComputedStyle(block);
+            const group = datum.closest('.tool-fields-view'), scroll = getComputedStyle(group);
             return !datum.querySelector('.code-view') && !datum.querySelector('.code-code')
               && datum.classList.contains('tool-field-multiline') && !datum.classList.contains('tool-field-markup')
               && block.textContent.includes('\\n') && cs.whiteSpace === 'pre-wrap'
               // The block is set in sans (gnorium-web 819783bd3, ToolFieldsView),
               // inside the arguments box's mono (a7a1e2bf5): never the box's font.
               && cs.fontFamily === getComputedStyle(document.body).fontFamily && !cs.fontFamily.includes('Mono')
-              && cs.maxHeight === '256px' && cs.overflowY === 'auto'
-              && block.clientHeight <= 256 && block.scrollHeight > block.clientHeight;
+              && cs.maxHeight === 'none' && block.clientHeight > 256
+              && scroll.maxHeight === '256px' && scroll.overflowY === 'auto'
+              && group.clientHeight <= 256 && group.scrollHeight > group.clientHeight;
           })()
           """, as: Bool.self)
-        #expect(markup, "A tei argument is a sans pre-wrap block, no code view, capped at 256")
+        #expect(markup, "The TEI argument preserves line breaks within a single 256px scrollport")
         for text in [signature, search, saved] {
           #expect(!text.contains("={\"") && !text.contains("[{"), "No object is printed as JSON: \(text)")
         }
@@ -384,7 +394,9 @@ struct ToolCardFieldsTests {
         try await expect(page.locator("#computorium-session-tool-live_wt")).toBeAttached()
         // Each body drawn when its card is first opened, as a recorded one's.
         for id in ["live_rc", "live_ws", "live_sp", "live_wt"] {
-          try await page.locator("#computorium-session-tool-\(id)").locator(".accordion-summary").first.click()
+          let card = page.locator("#computorium-session-tool-\(id)")
+          try await card.locator(".accordion-summary").first.click()
+          try await expect(card).toHaveAttribute("data-open-finished", "true")
         }
         try await page.locator(".computorium-session-tools").first.locator(".accordion-summary").first.click()
         try await expect(page.locator("#computorium-session-tool-live_rc .computorium-session-tool-stub .link-view")).toBeAttached()

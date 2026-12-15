@@ -92,7 +92,20 @@ struct GraphTests {
           (() => {
             const svg = document.querySelector('form.graph-query svg.arrow-left-right-icon-view');
             const box = svg.getBoundingClientRect();
-            const rects = [...svg.querySelectorAll('path')].map(p => p.getBoundingClientRect());
+            const use = svg.querySelector('use');
+            const symbol = use && document.getElementById(use.href.baseVal.slice(1));
+            if (!symbol || symbol.getAttribute('viewBox') !== svg.getAttribute('viewBox')
+                || use.getBoundingClientRect().width === 0) return false;
+            // <use> renders the paths in a shadow tree. Measure the referenced
+            // paths in an identical box, leaving the live icon alone.
+            const probe = svg.cloneNode(false);
+            Object.assign(probe.style, { position: 'fixed', visibility: 'hidden',
+              left: box.left + 'px', top: box.top + 'px', width: box.width + 'px', height: box.height + 'px' });
+            probe.append(...[...symbol.children].map(p => p.cloneNode(true)));
+            document.body.append(probe);
+            const rects = [...probe.querySelectorAll('path')].map(p => p.getBoundingClientRect());
+            probe.remove();
+            if (rects.length !== 4) return false;
             const across = box.top + box.height / 2;
             const arrow = (upper) => {
               const own = rects.filter(r => (r.top + r.height / 2 < across) === upper);
@@ -299,6 +312,12 @@ struct GraphTests {
         try await page.openHydrated(translation.path)
         let fromOrigin = page.locator("#origin a.origin-section-graph")
         try await expect(fromOrigin).toHaveText("View in graph")
+        // The stylesheet catalog must render the section, even if every
+        // other sample record lacks an Origin and correctly omits it.
+        let origin = page.locator("#origin .origin-section")
+        try await expect(origin).toHaveCSS("display", "flex")
+        try await expect(origin).toHaveCSS("row-gap", "16px")
+        try await expect(origin.locator(".origin-section-tree")).toHaveCSS("row-gap", "8px")
         try await fromOrigin.click()
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
         let sentence = page.locator("form.graph-query")

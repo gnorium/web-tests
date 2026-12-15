@@ -137,11 +137,12 @@ struct BibliographicExplicationSessionsTests {
           })()
           """, as: String.self)
         #expect(proseOff.isEmpty, "Formatted text at 16px on 26px: \(proseOff)")
-        // The legend's (i) names the template; its bubble, portaled to
-        // <body> once hydrated (TooltipView, 2026-10-13), links the
-        // vignette's own page with its UUID (PromptVignetteTooltipView,
-        // user, 2026-10-21).
-        try await expect(page.locator(".computorium-session-compaction-prompt-fieldset .computorium-session-prompt-legend-vignette")).toHaveCount(1)
+        // Open the compaction and pin its legend's tooltip. The bubble
+        // moves to the portal on first interaction with its trigger.
+        try await page.locator(".computorium-session-compaction-rendered .accordion-summary").first.click()
+        let trigger = page.locator(".computorium-session-compaction-prompt-fieldset .computorium-session-prompt-legend-vignette")
+        try await expect(trigger).toBeVisible()
+        try await trigger.click()
         let vignettePage = "/mission-control/prompts/vignettes/\(autoID)"
         let legend = page.locator(".tooltip-view[data-portal='true'] .tooltip-content a[href='\(vignettePage)']")
         try await expect(legend).toHaveCount(1)
@@ -198,16 +199,17 @@ struct BibliographicExplicationSessionsTests {
     let work = try ScratchWork(owner: admin)
     let antiphonID = UUID().uuidString
     let nocturneID = UUID().uuidString
-    func image(_ width: Int, _ height: Int) -> String {
-      let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='\(width)' height='\(height)'><rect width='100%' height='100%' fill='#ccc'/></svg>"
-      return "data:image/svg+xml;base64," + Data(svg.utf8).base64EncodedString()
-    }
     do {
       let user = try admin.column("id")
       // The region as sent, recorded after the call with its pixels as sent
       // (`image_sent_event`'s `width` and `height`): an image that loads, so
       // the stage keeps its address (one that fails is swapped for a blank).
-      let region = image(600, 400)
+      let svg = ##"<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#ccc"/></svg>"##
+      let images = try await FixtureServer(files: [
+        "/region.svg": .init(contentType: "image/svg+xml", body: Data(svg.utf8))
+      ])
+      defer { images.stop() }
+      let region = images.baseURL + "/region.svg"
       // Written in a fixed order: the card keeps the JSON's own.
       let result = """
         {"ok": true, "tool": "zoom_image", "page": "1", "region": [100, 250, 300, 200], "image": "attached below", \
@@ -518,7 +520,7 @@ struct BibliographicExplicationSessionsTests {
             if (Math.abs(raw.left - card.left) > 1) out.push('raw not at the start: ' + (raw.left - card.left));
             // The instances' pager right after the context bar, a gap apart,
             // not at the end edge (user, 2026-10-21).
-            if (Math.abs(instances.left - bar.right - 8) > 1) out.push('instance pager ' + (instances.left - bar.right) + ' from the context bar');
+            if (Math.abs(instances.left - bar.right - 16) > 1) out.push('instance pager ' + (instances.left - bar.right) + ' from the context bar');
             if (Math.abs((info.top + info.bottom) / 2 - (instances.top + instances.bottom) / 2) > 1) out.push('info and instance pager not on one line');
             if (instances.right > card.right - 16) out.push('instance pager at the end edge');
             // Raw, then the info icon, its context bar, then the instances' pager.

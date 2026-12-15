@@ -10,9 +10,7 @@ import WebTestsTesting
 /// as its opening on image 1 and the rest on image 2: one anchor over both
 /// (`endImageID`), no longer pending.
 ///
-/// Needs the quotes service the server under test reads
-/// (`GNORIUM_QUOTES_URL`, default http://127.0.0.1:8006); cancelled when
-/// none answers. A throwaway admin owns every scratch row, removed after.
+/// Uses only the managed server's private quote index.
 @Suite("Pending quote resolution", .serialized)
 struct PendingQuoteResolutionTests {
   static let opening = "Hamlet revenge cried the"
@@ -28,13 +26,14 @@ struct PendingQuoteResolutionTests {
   func aSentenceOverTwoImagesResolvesToOneAnchor(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     guard gnorium.engines.contains(engine) else { return }
-    guard await OriginEvidenceTests.post("/forms", ["forms": ["x"], "language_code": "eng"]) != nil else {
-      try Test.cancel("No quotes service answers at \(OriginEvidenceTests.quotesURL) (GNORIUM_QUOTES_URL).")
+    guard WebTestServer.target.quotes != nil else {
+      try Test.cancel("This test needs the managed server and gnorium-python's .venv for a private quote index.")
     }
-    let suffix = String(UUID().uuidString.prefix(8)).lowercased()
-    let first = "https://web-tests.invalid/iiif/pending-\(suffix)-p1"
-    let second = "https://web-tests.invalid/iiif/pending-\(suffix)-p2"
-    let source = "https://web-tests.invalid/pending-\(suffix).json"
+    let fixture = try await FixtureServer.threePageManifest()
+    defer { fixture.stop() }
+    let first = fixture.baseURL + "/page-1"
+    let second = fixture.baseURL + "/page-2"
+    let source = fixture.baseURL + "/manifest.json"
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     var reading: ScratchReading?
     var holder: ScratchOverture?
@@ -69,7 +68,8 @@ struct PendingQuoteResolutionTests {
         INSERT INTO survey_frames (id, witness_id, ordinal, label, frame_url) VALUES
           (gen_random_uuid(), '\(witness)', 1, '1', '\(first)/full/1300,/0/default.jpg'),
           (gen_random_uuid(), '\(witness)', 2, '2', '\(second)/full/1300,/0/default.jpg');
-        UPDATE bibliographic_madrigals SET page_readings_json = '{"\(first)": "web-tests", "\(second)": "web-tests"}'
+        UPDATE bibliographic_madrigals SET page_readings_json =
+          json_build_object('\(first)', gen_random_uuid(), '\(second)', gen_random_uuid())::text
           WHERE id = '\(scratch.madrigalID)';
         COMMIT;
         """)
@@ -107,8 +107,9 @@ struct PendingQuoteResolutionTests {
       // One anchor: its first word on image 1, its last on image 2.
       let anchors = try TestAdmin.query(
         """
-        SELECT e -> 'anchors' FROM bibliographic_overtures,
-          jsonb_array_elements(origins_json::jsonb -> 0 -> 'evidence') e WHERE id = '\(other.overtureID)';
+        SELECT q -> 'anchors' FROM bibliographic_overtures,
+          jsonb_array_elements(origins_json::jsonb -> 0 -> 'outgoingCitations' -> 0 -> 'quotes') q
+        WHERE id = '\(other.overtureID)';
         """
       )
       let decoded = try JSONSerialization.jsonObject(with: Data(anchors.trimmingCharacters(in: .whitespacesAndNewlines).utf8))
