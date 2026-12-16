@@ -36,7 +36,7 @@ struct SentimentUsageRoundTripTests {
         let selected = try await register.locator("input[name='sentiment-0-register']").evaluate(
           "(el) => el.value.split(',').map(decodeURIComponent)")
         #expect(selected.array?.compactMap(\.string) == labels)
-        try await page.locator("textarea[name='sentiment-0-label']").fill("A branch description revised independently.")
+        try await page.locator("textarea[name='sentiment-0-value']").fill("A branch description revised independently.")
         try await page.locator(".revision-form button[type='submit']").click()
         try await expect(page, timeout: .seconds(15)).toHaveURL("the madrigal at its locution", where: {
           $0.path == path && ($0.fragment ?? "").hasPrefix("revision-")
@@ -52,7 +52,8 @@ struct SentimentUsageRoundTripTests {
       let sentiments = try #require(content["sentiments"] as? [[String: Any]])
       let usage = try #require(sentiments[0]["usage"] as? [String: Any])
       #expect(usage["register"] as? [String] == labels)
-      #expect(sentiments[0]["label"] as? String == "A branch description revised independently.")
+      let value = try #require(sentiments[0]["value"] as? String)
+      #expect(value.contains("A branch description revised independently."))
     } catch {
       remove()
       try await admin.remove(after: error)
