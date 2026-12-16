@@ -92,10 +92,10 @@ struct ReaderDiffBoxTests {
               out.push('the zone overflows: ' + zone.scrollWidth + 'x' + zone.scrollHeight + ' in ' + zone.clientWidth + 'x' + zone.clientHeight);
             if (box.scrollWidth <= box.clientWidth) out.push('the long lines do not run past the box');
             if (box.scrollHeight <= box.clientHeight) out.push('the lines do not run past the box down');
-            // The box fills its zone, the reader's inset above and below it: its foot, where its sideways bar is,
-            // at the zone's, in sight.
-            const b = box.getBoundingClientRect(), q = zone.getBoundingClientRect(), p = pane.getBoundingClientRect();
-            if (Math.abs(b.bottom - (q.bottom - 16)) > 1) out.push('the box ends at ' + Math.round(b.bottom) + ', the zone at ' + Math.round(q.bottom));
+            // The Diff label is inset. The box and its sideways scrollbar
+            // run flush to the foot of the reader column.
+            const b = box.getBoundingClientRect(), q = zone.getBoundingClientRect();
+            if (Math.abs(b.bottom - q.bottom) > 1) out.push('the box ends at ' + Math.round(b.bottom) + ', the zone at ' + Math.round(q.bottom));
             if (Math.abs(b.left - q.left) > 1 || Math.abs(b.right - q.right) > 1)
               out.push('the box spans ' + Math.round(b.left) + '–' + Math.round(b.right) + ', the column ' + Math.round(q.left) + '–' + Math.round(q.right));
             if (b.right > view.getBoundingClientRect().right + 0.5) out.push('the box runs past the reader');
