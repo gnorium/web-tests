@@ -142,8 +142,8 @@ struct GlossTests {
         let rows = try await term.locator(".datum-view").first.evaluate(
           "(el) => { const p = el.parentElement.getBoundingClientRect(), r = el.getBoundingClientRect(); return Math.abs(p.width - r.width) <= 1 }")
         #expect(rows.bool == true, "a datum is not full width")
-        // The Lexico-record at a glance.
-        try await expect(details.locator(".metadata-group-title").filter(hasText: "Lexico-record")).toHaveCount(1)
+        // The record's sentiments at a glance (no duplicate "Lexico-record" heading above Sentiments).
+        try await expect(details.locator(".metadata-group-title").filter(hasText: "Lexico-record")).toHaveCount(0)
         try await expect(details.locator(".record-title")).toHaveCount(0)
         // This record has no origin steps. Omit the whole section, including its heading.
         try await expect(details.locator("#origin, .origin-view, .origin-dag-node")).toHaveCount(0)
@@ -180,14 +180,14 @@ struct GlossTests {
         try await expect(stood).toHaveAttribute("tabindex", "0")
         try await page.keyboard.press("Enter")
         try await expect(sheet).toHaveAttribute("data-state", "open")
-        // As a search result row reads: its language › what was printed,
-        // its class under it (user, 2026-11-01).
+        // As a search result row reads: its language › lemma,
+        // its class under it (user, 2026-11-01, 2026-12-16).
         try await expect(title.locator(".breadcrumb-label-context")).toHaveText("English")
-        try await expect(title.locator(".breadcrumb-label-text")).toHaveText("stood")
+        try await expect(title.locator(".breadcrumb-label-text")).toHaveText("stand")
         try await expect(title.locator(".record-label-meta")).toHaveText("Verb")
         try await expect(title.locator("a")).toHaveCount(0)
         try await expect(details.locator(".metadata-group-view").first.locator(".datum-value")).toHaveTexts([
-          "stand", "Verb", "Past",
+          "Past",
         ])
         try await expect(details.locator(".record-view")).toHaveCount(0)
         try await expect(details.locator(".metadata-group-title").filter(hasText: "Lexico-record")).toHaveCount(0)
@@ -212,7 +212,7 @@ struct GlossTests {
         try await expect(title.locator(".record-label-title")).toHaveText("Figure")
         try await expect(title.locator(".record-label-meta")).toHaveText("Ornament")
         try await expect(details.locator(".datum-label")).toHaveTexts([
-          "Figure", "Figure facsimile zone", "Graphic", "Graphic media type", "Description",
+          "Graphic", "Graphic media type", "Description",
         ])
         try await page.keyboard.press("Escape")
         try await expect(sheet).toHaveAttribute("data-state", "closed")

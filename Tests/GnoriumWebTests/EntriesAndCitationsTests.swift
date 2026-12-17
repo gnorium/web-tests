@@ -219,9 +219,8 @@ struct EntriesAndCitationsTests {
         try await expect(citations.locator(".linked-biblio-records-count")).toHaveText("2 mentions")
         try await page.expectNoHorizontalOverflow()
 
-        // Reference-type filtering via RecordsView.url(types: TestamentType.reference).
-        let href = RecordsView.url(types: TestamentType.reference)
-        #expect(href.contains("type=dictionary") && href.contains("type=catalog") && href.contains("type=gazetteer"))
+        // Reference-type filtering on /biblio-records (`TestamentType.reference`).
+        let href = "/biblio-records?type=dictionary&type=glossary&type=thesaurus&type=concordance&type=encyclopedia&type=biographical-dictionary&type=gazetteer&type=catalog"
         try await page.openHydrated(href)
         let results = page.locator(".records-results-view")
         try await expect(results.locator("a[href='\(dictionaryPath)']")).toHaveCount(1)

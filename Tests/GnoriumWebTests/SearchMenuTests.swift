@@ -110,7 +110,9 @@ struct SearchMenuTests {
         try await input.fill(name)
         try await input.press("Enter")
         try await expect(page, timeout: .seconds(10)).toHaveURL("\(index)?title=\(name)") {
-          $0.path == index && $0.queryItem("title") == name
+          $0.path == index
+            && URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "title" }?.value
+              == name
         }
         // Esc closes the menu.
         try await page.openHydrated(index)
