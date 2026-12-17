@@ -184,8 +184,7 @@ struct SearchMenuTests {
         let searches: [(index: String, field: String, query: String, noun: String, name: String)] = [
           ("/biblio-records", "title", String(work.title.dropFirst(5)), "biblio-record", work.title),
           ("/lexico-records", "title", String(word.title.dropFirst(4)), "lexico-record", word.title),
-          ("/lexico-records", "quote_work", "placement \(work.suffix)", "lexico-record", word.title),
-          ("/lexico-records", "quote_author", "author \(work.suffix)", "lexico-record", word.title),
+          ("/biblio-records", "voice_names", "author \(work.suffix)", "biblio-record", work.title),
         ]
         for (index, field, query, noun, name) in searches {
           try await page.openHydrated(index)
