@@ -99,6 +99,40 @@ struct GlossPhraseTests {
             }
             """)
           #expect(fits.string == "true,true,true,true", "\(fits)")
+          // Native CSS Anchor Positioning: browser-composited scroll tracking with
+          // zero inline top/left writes from WASM scroll listeners.
+          let anchoredLock = try await page.evaluate(
+            """
+            (async () => {
+              const sheet = document.querySelector('.gloss-sheet');
+              const word = document.querySelector(".artifact-view .tei-view .tei-word[data-line='1'][data-word='3']");
+              if (!sheet || !word) return 'missing';
+              const anchored = sheet.getAttribute('data-anchored') === 'true';
+              const noInlineCoords = () => sheet.style.top === '' && sheet.style.left === '';
+              const gap = () => {
+                const s = sheet.getBoundingClientRect(), w = word.getBoundingClientRect();
+                const below = Math.abs((s.top - w.bottom) - 8);
+                const above = Math.abs((w.top - s.bottom) - 8);
+                return Math.min(below, above);
+              };
+              const gBefore = gap();
+              const startY = window.scrollY;
+              window.scrollBy({ top: startY > 40 ? -40 : 40, behavior: 'instant' });
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const moved = Math.abs(window.scrollY - startY);
+              const gAfter = gap();
+              const inlineClean = noInlineCoords();
+              window.scrollTo({ top: startY, behavior: 'instant' });
+              return JSON.stringify({ anchored, inlineClean, moved, gBefore: Math.round(gBefore * 100) / 100, gAfter: Math.round(gAfter * 100) / 100 });
+            })()
+            """)
+          let lockStr = anchoredLock.string ?? ""
+          #expect(lockStr.contains("\"anchored\":true"), "\(lockStr)")
+          #expect(lockStr.contains("\"inlineClean\":true"), "\(lockStr)")
+          let lockData = try JSONSerialization.jsonObject(with: Data(lockStr.utf8)) as? [String: Any]
+          let gBefore = (lockData?["gBefore"] as? Double) ?? 999
+          let gAfter = (lockData?["gAfter"] as? Double) ?? 999
+          #expect(gBefore < 2 && gAfter < 2, "Expected 8px CSS-anchored gap with zero inline styles: \(lockStr)")
         }
         try await page.expectNoHorizontalOverflow()
         // Closing via the × button clears all multi-word phrase highlights.
