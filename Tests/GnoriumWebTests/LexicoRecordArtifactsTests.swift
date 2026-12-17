@@ -149,14 +149,14 @@ struct LexicoRecordArtifactsTests {
         // After the leaf's quotes, "View all (1)" to its quotes.
         let all = row.locator(".sentiment-quotes-link")
         try await expect(all).toHaveText("View all (1)")
-        try await expect(all).toHaveAttribute("href", "/biblio-records/quotes?sentiment=\(leaf)")
+        try await expect(all).toHaveAttribute("href", "/quotes?sentiment=\(leaf)")
         try await page.expectArtifactsUnclipped()
         try await page.expectNoErrors()
 
         // The quotes page, filtered by the sentiment: the filter in its bar,
         // its one quote read in its testament.
         try await all.click()
-        try await expect(page).toHaveURL("/biblio-records/quotes?sentiment=\(leaf)")
+        try await expect(page).toHaveURL("/quotes?sentiment=\(leaf)")
         try await expect(page.locator(".quotes-content input[name='sentiment']")).toHaveValue(leaf)
         try await expect(page.locator(".quotes-count")).toHaveText("1 quote")
         let quote = page.locator(".quotes-content .attestation-view")
