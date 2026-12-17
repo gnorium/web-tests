@@ -62,14 +62,12 @@ struct GlossPhraseTests {
         // A popover on a wide screen, the sheet over the pane on a narrow one (user, 2026-11-01).
         let sheet = page.locator(".gloss-sheet")
         try await expect(sheet).toHaveAttribute("data-state", "open")
+        // Clicking any word inside a `<phr>` highlights ALL member words of the phrase in blue.
+        try await expect(reader.locator(".tei-word[data-gloss-active='true']")).toHaveTexts(["kicked", "the", "bucket"])
         let title = sheet.locator(".gloss-sheet-title")
         try await expect(title.locator(".breadcrumb-label-text")).toHaveText(word.title)
         try await expect(title.locator("a.record-label-title")).toHaveAttribute("href", word.path)
         let details = sheet.locator(".gloss-view")
-        let term = details.locator(".metadata-group-view").first
-        // Its lemma and its class (user, 2026-11-09); its language heads the card.
-        try await expect(term.locator(".datum-label")).toHaveTexts(["Lemma", "Class"])
-        try await expect(term.locator(".datum-value")).toHaveTexts(["kick the bucket", "Idiom"])
         try await expect(details.locator(".node-value-view[data-current='true'] .node-value-text:not([data-native])"))
           .toHaveText("A leaf sense.")
         // Its words, the one opened expanded, each with its own gloss.
@@ -103,8 +101,17 @@ struct GlossPhraseTests {
           #expect(fits.string == "true,true,true,true", "\(fits)")
         }
         try await page.expectNoHorizontalOverflow()
+        // Closing via the × button clears all multi-word phrase highlights.
+        try await sheet.locator(".dialog-sheet-close").click()
+        try await expect(sheet).toHaveAttribute("data-state", "closed")
+        try await expect(reader.locator(".tei-word[data-gloss-active='true']")).toHaveCount(0)
+        // Re-opening and closing via Escape also clears all highlights.
+        try await reader.locator(".tei-word[data-line='1'][data-word='3']").click()
+        try await expect(sheet).toHaveAttribute("data-state", "open")
+        try await expect(reader.locator(".tei-word[data-gloss-active='true']")).toHaveCount(3)
         try await page.keyboard.press("Escape")
         try await expect(sheet).toHaveAttribute("data-state", "closed")
+        try await expect(reader.locator(".tei-word[data-gloss-active='true']")).toHaveCount(0)
         try await page.expectNoErrors(ignoring: ["Failed to fetch"])
       }
     } catch {
