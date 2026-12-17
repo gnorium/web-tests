@@ -101,6 +101,17 @@ struct SearchMenuTests {
         // Enter follows the active row.
         try await input.press("Enter")
         try await expect(page, timeout: .seconds(10)).toHaveURL(expected.path) { $0.path == expected.path }
+        // Enter with no active row submits the typed query cleanly (never a
+        // bubbling native form submit's callback ID).
+        try await page.openHydrated(index)
+        try await page.locator("[data-search-trigger='true']").first.click()
+        try await expect(page.locator(".search-menu-view")).toHaveAttribute("data-state", "open")
+        try await page.locator(".search-menu-tabs [data-tab-name='\(tab)']").click()
+        try await input.fill(name)
+        try await input.press("Enter")
+        try await expect(page, timeout: .seconds(10)).toHaveURL("\(index)?title=\(name)") {
+          $0.path == index && $0.queryItem("title") == name
+        }
         // Esc closes the menu.
         try await page.openHydrated(index)
         try await page.locator("[data-search-trigger='true']").first.click()

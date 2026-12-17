@@ -94,7 +94,22 @@ struct ReaderLeafMarginsTests {
       if (!layer) return { ...none, error: 'no page at its scale in the text pane' };
       await document.fonts.ready;
       const attrs = (tag) => Object.fromEntries([...tag.matchAll(/\s([\w:-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
-      const raw = page.querySelector('.tei-page-raw')?.textContent || '';
+      let raw = page.querySelector('.tei-page-raw')?.textContent || '';
+      if (!raw) {
+        const pagesURL = view.closest('.testament-view')?.dataset?.pagesUrl || '';
+        const idx = +(page.dataset.pageIndex || '0');
+        const svc = page.dataset.serviceId || '';
+        if (pagesURL) {
+          const sep = pagesURL.includes('?') ? '&' : '?';
+          const url = `${pagesURL}${sep}part=raw&frame=${idx + 1}${svc ? `&service=${encodeURIComponent(svc)}` : ''}`;
+          const res = await fetch(url);
+          if (res.ok) {
+            const box = document.createElement('div');
+            box.innerHTML = await res.text();
+            raw = box.textContent || '';
+          }
+        }
+      }
       const surface = attrs((raw.match(/<surface\b[^>]*>/) || [''])[0]);
       const graphic = attrs((raw.match(/<graphic\b[^>]*>/) || [''])[0]);
       const leafTag = (raw.match(/<zone\b[^>]*\stype="leaf"[^>]*>/) || [''])[0];

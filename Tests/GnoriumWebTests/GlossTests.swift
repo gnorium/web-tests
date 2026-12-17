@@ -133,15 +133,12 @@ struct GlossTests {
         // heading, the header names it (user, 2026-11-01).
         let term = details.locator(".metadata-group-view").first
         try await expect(term.locator(".metadata-group-title")).toHaveCount(0)
-        // What a reader reads (user, 2026-11-09): its lemma and its class
-        // followed by the form’s morphology, without its zone, identifier or
-        // its encoding, which the XML view shows. Its language heads the card.
-        try await expect(term.locator(".datum-label")).toHaveTexts(["Lemma", "Class", "Morphology"])
-        try await expect(term.locator(".datum-value")).toHaveTexts(["scratchword", "Noun", "Plural"])
+        // Top-level gloss omits Language, Lemma, and Class (already in header),
+        // keeping only the form’s morphology without zone, identifier, or XML
+        // encoding.
+        try await expect(term.locator(".datum-label")).toHaveTexts(["Morphology"])
+        try await expect(term.locator(".datum-value")).toHaveTexts(["Plural"])
         try await expect(details.locator(".metadata-group-title").filter(hasText: "Encoding")).toHaveCount(0)
-        // Only the lemma links, to the record.
-        try await expect(term.locator(".datum-value a")).toHaveCount(1)
-        try await expect(term.locator(".datum-value a")).toHaveAttribute("href", english.path)
         let rows = try await term.locator(".datum-view").first.evaluate(
           "(el) => { const p = el.parentElement.getBoundingClientRect(), r = el.getBoundingClientRect(); return Math.abs(p.width - r.width) <= 1 }")
         #expect(rows.bool == true, "a datum is not full width")

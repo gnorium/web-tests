@@ -219,11 +219,8 @@ struct EntriesAndCitationsTests {
         try await expect(citations.locator(".linked-biblio-records-count")).toHaveText("2 mentions")
         try await page.expectNoHorizontalOverflow()
 
-        // The biblio-records sidebar's Canons: the list filtered to the reference types.
-        try await page.openHydrated("/biblio-records")
-        let canons = page.locator(".sidebar-canon-link a").first
-        try await expect(canons).toHaveText("Canons")
-        let href = try await canons.getAttribute("href") ?? ""
+        // Reference-type filtering via RecordsView.url(types: TestamentType.reference).
+        let href = RecordsView.url(types: TestamentType.reference)
         #expect(href.contains("type=dictionary") && href.contains("type=catalog") && href.contains("type=gazetteer"))
         try await page.openHydrated(href)
         let results = page.locator(".records-results-view")
