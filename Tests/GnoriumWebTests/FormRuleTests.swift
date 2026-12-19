@@ -42,11 +42,12 @@ struct FormRuleTests {
         const header = card.querySelector(':scope > .record-identity > .form-header-view');
         const rule = card.querySelector(':scope > .record-identity > .apparatus-rule-view');
         const toggle = rule.querySelector('.verbose-toggle-button-control').getBoundingClientRect();
+        const ruleBox = rule.getBoundingClientRect();
         const outer = card.getBoundingClientRect();
         return {
           next: header.nextElementSibling === rule,
           inside: toggle.right <= outer.right && toggle.left >= outer.left,
-          onRule: Math.abs((toggle.top + toggle.bottom) / 2 - rule.getBoundingClientRect().top) < 4,
+          onRule: Math.abs((toggle.top + toggle.bottom) / 2 - (ruleBox.top + ruleBox.height / 2)) < 4,
         };
       }
       """)
@@ -55,7 +56,7 @@ struct FormRuleTests {
     #expect(placed["onRule"].bool == true, "the switch is not on the rule")
     // Pressed, every accordion opens: the new node's, closed by hand first.
     let control = box.locator(".apparatus-rule-view .verbose-toggle-button-control")
-    try await box.locator("[data-submission-draft='true'] .record-node > .accordion-details > .accordion-summary")
+    try await box.locator("[data-submission-draft='true'] .record-node-marker.outliner-fold")
       .first.click()
     try await expect(box.locator(".accordion-details[data-expanded='false']").first).toBeAttached()
     try await expect(control).toHaveAttribute("data-pressed", "false")

@@ -269,7 +269,7 @@ struct TypedQuoteDiffTests {
         try await page.openHydrated(overture.path)
         // An Origin's readers load only after its dialog and their containing
         // accordions open. Scrolling a hidden reader never loads its manifest.
-        try await page.locator(".origin-dag-node").filter(hasText: "Web tests source").first.click()
+        try await page.locator(".graph-dag-node").filter(hasText: "Web tests source").first.click()
         let dialog = page.locator("dialog[open]:has(.pending-quote-view)").first
         let reader = dialog.locator(".pending-quote-view .artifact-view").first
         try await expect(reader, timeout: .seconds(15)).toBeAttached()
