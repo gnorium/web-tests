@@ -496,6 +496,6 @@ struct SearchMenuTests {
     }
     return Answer(
       name: name, language: language, voiceNames: found["voiceNames"].string ?? "",
-      type: found["type"].string ?? "—", path: found["url"].string ?? "")
+      type: found["class"].string ?? "—", path: found["url"].string ?? "")
   }
 }

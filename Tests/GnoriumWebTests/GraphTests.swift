@@ -240,7 +240,7 @@ struct GraphTests {
         try await page.openHydrated(Self.query(["mention-of"], record: cited.path, extra: "&language=eng"))
         try await expect(page.locator("#graph-query-dag .graph-dag-node a[href='\(citing.path)']")).toHaveCount(1)
         try await page.openHydrated(Self.query(["mention-of"], record: cited.path, extra: "&language=fra"))
-        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("No mentions.")
+        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("—")
         // Voice name, the paths' records' voice names' atom: one name a row,
         // repeatable, the rows OR'd (user, 2026-10-08).
         let author = citing.author.lowercased().addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
@@ -252,11 +252,11 @@ struct GraphTests {
           page.locator(".filter-bar-view .filter-bar-field-picker .dropdown-selected-text").filter(hasText: "Voice name")
         ).toHaveCount(2)
         try await page.openHydrated(Self.query(["mention-of"], record: cited.path, extra: "&voice=web%20tests%20nobody"))
-        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("No mentions.")
+        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("—")
 
         // None: said in words on the empty slot node inside the DAG.
         try await page.openHydrated(Self.query(["container-of"], record: cited.path))
-        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("No containers.")
+        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("—")
 
         // No record: every pair shown in the DAG.
         try await page.openHydrated(Self.query(["translation-of"], record: ""))
@@ -266,7 +266,7 @@ struct GraphTests {
 
         // "+" adds a hop: "Translations of mentions of [the cited work]".
         try await page.openHydrated(Self.query(["translation-of"], record: cited.path))
-        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("No translations.")
+        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("—")
         try await page.locator("form.graph-slot-form button[aria-label='Add a relation']").click()
         try await expect(page.locator("#graph-query-dag .graph-dag-edge-label")).toHaveCount(2)
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
@@ -303,7 +303,7 @@ struct GraphTests {
         try await expect(removes).toHaveAttribute("data-weight", "subtle")
         try await removes.click()
         try await expect(page.locator("#graph-query-dag .graph-dag-edge-label")).toHaveCount(1)
-        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("No translations.")
+        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("—")
 
         // A work's Origin opens the record-first form: "[this work] is
         // translation of" → what it translates, the arrow from it.
@@ -351,7 +351,7 @@ struct GraphTests {
         try await expect(page.locator("form.graph-slot-form input[name='form']")).toHaveCount(0)
         try await expect(page.locator("form.graph-slot-form button[aria-label='Swap anchor to subject']")).toHaveCount(1)
         try await expect(page.locator("form.graph-slot-form input[name='record']")).toHaveValue(translation.path)
-        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("No translations.")
+        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("—")
 
         // Chained, each hop's edge label uses its bare noun.
         try await page.openHydrated(

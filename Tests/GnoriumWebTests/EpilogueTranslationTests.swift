@@ -106,7 +106,18 @@ struct EpilogueTranslationTests {
         try await expect(englishButton).toHaveAttribute("aria-label", "Read in English")
         #expect(try await englishButton.evaluate("el => getComputedStyle(el).borderRadius").string == "50%")
         try await expect(english.locator("svg")).toHaveCount(1)
-        let flagPath = try await english.locator("svg path").evaluate("el => el.getAttribute('d')").string
+        let flagPath = try await english.locator("svg").evaluate(
+          """
+          el => {
+            const direct = el.querySelector('path');
+            if (direct) return direct.getAttribute('d');
+            const use = el.querySelector('use');
+            const href = use && (use.getAttribute('href') || use.getAttribute('xlink:href'));
+            const symbol = href && document.querySelector(href);
+            return symbol ? symbol.querySelector('path')?.getAttribute('d') : null;
+          }
+          """
+        ).string
         #expect(try #require(flagPath).hasPrefix("M 1024,512"))
         let probe = "(token) => { const d = document.createElement('div'); d.style.color = 'var(' + token + ')'; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; }"
         let blue = try await page.evaluate("(\(probe))('--background-color-blue')", as: String.self)
@@ -125,7 +136,7 @@ struct EpilogueTranslationTests {
           try await Task.sleep(for: .milliseconds(100))
         }
         #expect(onFill == blue || onFill == blueHover, "on, the English switch is solid blue: \(onFill ?? "none")")
-        #expect(try await english.locator("svg path").evaluate("el => getComputedStyle(el).fill").string == white)
+        #expect(try await english.locator("svg").evaluate("el => { const p = el.querySelector('path'); return p ? getComputedStyle(p).fill : getComputedStyle(el).color; }").string == white)
         try await expect(viewer).toHaveAttribute("data-translated", "true")
         try await expect(pane).toHaveAttribute("data-diff-state", "stale")
         let orange = try await page.evaluate(
