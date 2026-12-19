@@ -77,7 +77,7 @@ struct ChangedPageCanvasTests {
       _ = try? TestAdmin.query(
         """
         BEGIN;
-        DELETE FROM testament_page_changes WHERE source_url = '\(source)';
+        DELETE FROM testament_frame_changes WHERE source_url = '\(source)';
         DELETE FROM wayback_saves WHERE url = '\(base)/page-1/full/max/0/default.jpg';
         COMMIT;
         """)
@@ -97,7 +97,7 @@ struct ChangedPageCanvasTests {
         _ = try TestAdmin.query(
           """
           BEGIN;
-          INSERT INTO testament_page_changes (source_url, canvas_id, change, before, after, service_id)
+          INSERT INTO testament_frame_changes (source_url, canvas_id, change, before, after, service_id)
             VALUES ('\(source)', '\(base)/canvas/1', 'image', 'a', 'b', '\(base)/page-1');
           INSERT INTO wayback_saves (url, sha256, kind, status, archive_url, archived_at)
             VALUES ('\(base)/page-1/full/max/0/default.jpg', 'a', 'full', 'saved',
@@ -247,9 +247,9 @@ struct ChangedPageCanvasTests {
       _ = try? TestAdmin.query(
         """
         BEGIN;
-        DELETE FROM testament_page_changes WHERE source_url = '\(source)';
+        DELETE FROM testament_frame_changes WHERE source_url = '\(source)';
         DELETE FROM wayback_saves WHERE url LIKE '\(base)/%';
-        DELETE FROM sent_page_images WHERE source_url = '\(source)';
+        DELETE FROM sent_frame_images WHERE source_url = '\(source)';
         COMMIT;
         """)
     }
@@ -275,9 +275,9 @@ struct ChangedPageCanvasTests {
         _ = try TestAdmin.query(
           """
           BEGIN;
-          INSERT INTO testament_page_changes (source_url, canvas_id, change, before, after, service_id)
+          INSERT INTO testament_frame_changes (source_url, canvas_id, change, before, after, service_id)
             VALUES ('\(source)', '\(base)/canvas/1', 'image', 'a', 'b', '\(base)/page-1');
-          INSERT INTO sent_page_images (image_url, source_url, canvas_id, canvas_index, width, height, source_sha256, downloaded_at)
+          INSERT INTO sent_frame_images (image_url, source_url, canvas_id, canvas_index, width, height, source_sha256, downloaded_at)
             VALUES ('\(sent)', '\(source)', '\(base)/canvas/1', 0, 800, 1100, 'a', now() - interval '1 hour');
           INSERT INTO wayback_saves (url, sha256, kind, status, archive_url, archived_at)
             VALUES ('\(full)', 'a', 'full', 'saved', '\(base)/web/20261011000000/page-1.jpg', now());

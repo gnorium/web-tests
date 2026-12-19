@@ -295,14 +295,14 @@ struct LevelStatesTests {
         // The first page changed at its source since it was read: stale, so
         // missing again and open to the next Commit.
         _ = try TestAdmin.query("""
-          INSERT INTO testament_page_changes (source_url, canvas_id, change, before, after, service_id)
+          INSERT INTO testament_frame_changes (source_url, canvas_id, change, before, after, service_id)
             VALUES ('\(source)', '\(fixture.baseURL)/canvas/1', 'image', 'a', 'b', '\(fixture.baseURL)/page-1')
           """)
         try await page.openHydrated(scratch.madrigalPath)
         try await expect(page.locator(".level-progress-line-view")).toHaveCount(0)
         try await expect(rows.nth(0)).toHaveAttribute("data-locked", "false")
         try await expect(rows.nth(1)).toHaveAttribute("data-locked", "true")
-        _ = try TestAdmin.query("DELETE FROM testament_page_changes WHERE source_url = '\(source)'")
+        _ = try TestAdmin.query("DELETE FROM testament_frame_changes WHERE source_url = '\(source)'")
 
         // Every page read: explicated, and its Commit is for translation,
         // a serenade over the pages ticked; Permit stays beside it.
