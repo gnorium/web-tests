@@ -51,17 +51,17 @@ struct ArtifactOverlayTests {
               touch(target,'touchstart',[[cx-10,cy],[cx+10,cy]]);touch(target,'touchmove',[[cx-80,cy],[cx+80,cy]]);touch(target,'touchend',[[cx-80,cy],[cx+80,cy]]);await wait(30)}
             for(const target of [v,pane]){target.focus();for(const key of ['+','-','0','ArrowLeft','ArrowDown'])target.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));await wait(30)}
             const locked=fixed()===still;
-            const button=d.querySelector('button'),detachOn=!d.hidden&&getComputedStyle(d).display!=='none'&&button.disabled&&button.getAttribute('aria-disabled')==='true'&&d.getAttribute('aria-pressed')==='false';
+            const button=d.querySelector('button'),detachOn=!d.hidden&&getComputedStyle(d).display!=='none'&&button.disabled&&button.getAttribute('aria-disabled')==='true'&&d.getAttribute('data-pressed')==='false';
             const rules={imageOpacity:getComputedStyle(o).opacity,textOpacity:getComputedStyle(l).opacity,bg:getComputedStyle(r.querySelector('.artifact-markup')).backgroundColor};
             toggle(false);await wait(120);const zoomOffMid=Number(l.dataset.zoom);const opacityOffMid=Number(getComputedStyle(o).opacity);await wait(480);const zoomBack=Number(l.dataset.zoom);const zoomReturned=fitted<zoomOffMid&&zoomOffMid<zoomBack&&Math.abs(zoomBack-zoomStart)<0.01;const dim=window.innerWidth>480?0:1;
-            const detachOff=!button.disabled&&!button.hasAttribute('aria-disabled')&&d.getAttribute('aria-pressed')==='false';
+            const detachOff=!button.disabled&&!button.hasAttribute('aria-disabled')&&d.getAttribute('data-pressed')==='false';
             const panesBack=Math.abs(size()[dim]-before[dim])<1;
             // Detached before the overlay: off and disabled while it is on (the panes synced as overlaid),
             // detached again after.
             const detachTo=on=>d.dispatchEvent(new CustomEvent('toggle-button-update',{detail:on?'true':'false'}));
-            detachTo(true);await wait(30);const detachedBefore=d.getAttribute('aria-pressed')==='true'&&!button.disabled;
-            toggle(true);await wait(600);const detachedOn=button.disabled&&button.getAttribute('aria-disabled')==='true'&&d.getAttribute('aria-pressed')==='false';
-            toggle(false);await wait(600);const detachedAfter=!button.disabled&&!button.hasAttribute('aria-disabled')&&d.getAttribute('aria-pressed')==='true';
+            detachTo(true);await wait(30);const detachedBefore=d.getAttribute('data-pressed')==='true'&&!button.disabled;
+            toggle(true);await wait(600);const detachedOn=button.disabled&&button.getAttribute('aria-disabled')==='true'&&d.getAttribute('data-pressed')==='false';
+            toggle(false);await wait(600);const detachedAfter=!button.disabled&&!button.hasAttribute('aria-disabled')&&d.getAttribute('data-pressed')==='true';
             detachTo(false);await wait(30);
             return [zoomReturned,before[dim]<mid[dim]&&mid[dim]<after[dim],whole&&zoomAnimated,locked,detachOn,rules.imageOpacity==='0.25'&&rules.textOpacity==='1',rules.bg==='rgba(0, 0, 0, 0)'&&!r.querySelector('.artifact-structure'),detachOff,panesBack,detachedBefore&&detachedOn&&detachedAfter,opacityOnMid>0&&opacityOnMid<1&&opacityOffMid>0&&opacityOffMid<1&&textOnMid==='1'];
            })()
@@ -317,7 +317,7 @@ struct ArtifactOverlayTests {
             return along(0,ib[2],vb.width)&&along(1,ib[3],vb.height)&&Math.abs(a[2]-b[2])<1e-3})();
           const pb=pane.getBoundingClientRect();
           const detach=r.querySelector('.artifact-detach-toggle'),detachButton=detach.querySelector('button');
-          const detachOn=!detach.hidden&&getComputedStyle(detach).display!=='none'&&detachButton.disabled&&detachButton.getAttribute('aria-disabled')==='true'&&detach.getAttribute('aria-pressed')==='false';
+          const detachOn=!detach.hidden&&getComputedStyle(detach).display!=='none'&&detachButton.disabled&&detachButton.getAttribute('aria-disabled')==='true'&&detach.getAttribute('data-pressed')==='false';
           // The overlay's zoom and pan the image's, the edition on it: never below its fit; at twice the fit,
           // dragged and keyed, still registered.
           const fit=Math.min(vb.width/W,vb.height/H);
@@ -348,10 +348,10 @@ struct ArtifactOverlayTests {
           const sameSpot=Math.max(Math.abs(editionTo[0]-editionBefore[0])*1000,Math.abs(editionTo[1]-editionBefore[1]),Math.abs(editionTo[2]-editionBefore[2]));
           const p2=pane.getBoundingClientRect(),v2=viewport.getBoundingClientRect();
           const apart=window.innerWidth<=480||p2.right<=v2.left+1;
-          const detachOff=!detachButton.disabled&&!detachButton.hasAttribute('aria-disabled')&&detach.getAttribute('aria-pressed')==='false';
+          const detachOff=!detachButton.disabled&&!detachButton.hasAttribute('aria-disabled')&&detach.getAttribute('data-pressed')==='false';
           const detachTo=on=>detach.dispatchEvent(new CustomEvent('toggle-button-update',{detail:on?'true':'false'}));
-          detachTo(true);await wait(30);toggle(true);await wait(900);const detachedOn=detachButton.disabled&&detach.getAttribute('aria-pressed')==='false';
-          toggle(false);await wait(900);const detachedAfter=!detachButton.disabled&&detach.getAttribute('aria-pressed')==='true';detachTo(false);await wait(30);
+          detachTo(true);await wait(30);toggle(true);await wait(900);const detachedOn=detachButton.disabled&&detach.getAttribute('data-pressed')==='false';
+          toggle(false);await wait(900);const detachedAfter=!detachButton.disabled&&detach.getAttribute('data-pressed')==='true';detachTo(false);await wait(30);
           // Reduced motion: the end state at once, each way.
           const media=window.matchMedia;window.matchMedia=q=>q.includes('reduced-motion')?{matches:true}:media.call(window,q);
           const still=document.createElement('style');still.textContent='*{transition:none!important}';document.head.appendChild(still);
@@ -539,7 +539,7 @@ struct ArtifactOverlayTests {
           const shown=()=>r.querySelector('.artifact-markup .tei-page[data-active=true]').dataset.serviceId;
           const enabled=()=>!button.disabled&&!button.hasAttribute('aria-disabled')&&button.textContent.trim()==='Overlay';
           const disabled=()=>button.disabled&&button.getAttribute('aria-disabled')==='true'&&button.textContent.trim()==='Overlay';
-          const off=()=>r.dataset.overlayActive==='false'&&wrap.getAttribute('aria-pressed')==='false'&&button.getAttribute('aria-pressed')==='false'
+          const off=()=>r.dataset.overlayActive==='false'&&wrap.getAttribute('data-pressed')==='false'&&button.getAttribute('aria-pressed')==='false'
             &&r.dataset.overlayRegistered!=='true'&&!r.querySelector('.artifact-structure');
           const pane=()=>getComputedStyle(r.querySelector('.artifact-object')).display;
           const imaged=()=>r.dataset.canvasShown==='true'&&pane()!=='none';
@@ -547,7 +547,7 @@ struct ArtifactOverlayTests {
           const second=()=>BLANKCANVAS?alone():imaged();
           const enabledFirst=shown()==='/scan'&&enabled();
           // On, as its switch turns it on: pressed, then its event.
-          wrap.setAttribute('aria-pressed','true');button.setAttribute('aria-pressed','true');
+          wrap.setAttribute('data-pressed','true');button.setAttribute('aria-pressed','true');
           wrap.dispatchEvent(new CustomEvent('toggle-button-update',{detail:'true'}));await wait(900);
           const on=r.dataset.overlayActive==='true';
           await turn(1);const offOnBlank=shown()==='/blank'&&off()&&disabled()&&second();
@@ -587,19 +587,19 @@ struct ArtifactOverlayTests {
       let checks = try await page.evaluate(#"""
         (async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms)),r=document.querySelector('.artifact-view');
           if(!REGISTERED)r.querySelector('.tei-page').removeAttribute('data-text-block');
-          const press=(wrap,on)=>{wrap.setAttribute('aria-pressed',on?'true':'false');wrap.querySelector('button').setAttribute('aria-pressed',on?'true':'false');
+          const press=(wrap,on)=>{wrap.setAttribute('data-pressed',on?'true':'false');wrap.querySelector('button').setAttribute('aria-pressed',on?'true':'false');
             wrap.dispatchEvent(new CustomEvent('toggle-button-update',{detail:on?'true':'false'}))};
           const images=r.querySelector('.artifact-canvas-toggle'),overlay=r.querySelector('.artifact-overlay-toggle'),button=overlay.querySelector('button');
           const pane=r.querySelector('.artifact-markup');
           press(images,true);await wait(900);
           const imagesOn=r.dataset.canvasShown==='true';
           press(overlay,true);await wait(900);
-          const on=()=>r.dataset.overlayActive==='true'&&overlay.getAttribute('aria-pressed')==='true'&&button.getAttribute('aria-pressed')==='true'
+          const on=()=>r.dataset.overlayActive==='true'&&overlay.getAttribute('data-pressed')==='true'&&button.getAttribute('aria-pressed')==='true'
             &&!button.disabled&&(r.dataset.overlayRegistered==='true')===REGISTERED;
           const overlayOn=on();
           press(images,false);await wait(900);
           const off=r.dataset.canvasShown==='false'&&r.dataset.overlayActive==='false'&&r.dataset.overlayRegistered!=='true'
-            &&r.dataset.overlayFading!=='true'&&overlay.getAttribute('aria-pressed')==='false'&&button.getAttribute('aria-pressed')==='false'
+            &&r.dataset.overlayFading!=='true'&&overlay.getAttribute('data-pressed')==='false'&&button.getAttribute('aria-pressed')==='false'
             &&button.disabled&&button.getAttribute('aria-disabled')==='true'&&getComputedStyle(pane).overflowY==='auto'
             &&!r.querySelector('.artifact-structure');
           press(images,true);await wait(900);
@@ -636,7 +636,7 @@ struct ArtifactOverlayTests {
       try await page.evaluate("new Promise(resolve=>setTimeout(resolve,700))")
       let checks = try await page.evaluate(#"""
         (async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms)),r=document.querySelector('.artifact-view');
-          const press=(wrap,on)=>{wrap.setAttribute('aria-pressed',on?'true':'false');wrap.querySelector('button').setAttribute('aria-pressed',on?'true':'false');
+          const press=(wrap,on)=>{wrap.setAttribute('data-pressed',on?'true':'false');wrap.querySelector('button').setAttribute('aria-pressed',on?'true':'false');
             wrap.dispatchEvent(new CustomEvent('toggle-button-update',{detail:on?'true':'false'}))};
           const reflow=r.querySelector('.artifact-reflow-toggle'),overlay=r.querySelector('.artifact-overlay-toggle'),button=overlay.querySelector('button');
           const drawn=()=>!!r.querySelector('.artifact-markup .artifact-structure');
@@ -647,9 +647,9 @@ struct ArtifactOverlayTests {
           const goneAtOnce=r.dataset.reflow==='true'&&!drawn();
           await wait(900);
           const away=!drawn()&&r.dataset.overlayActive==='false'&&r.dataset.overlayRegistered!=='true'
-            &&overlay.getAttribute('aria-pressed')==='false'&&button.disabled&&button.getAttribute('aria-disabled')==='true';
+            &&overlay.getAttribute('data-pressed')==='false'&&button.disabled&&button.getAttribute('aria-disabled')==='true';
           press(reflow,false);await wait(900);
-          const back=r.dataset.reflow==='false'&&r.dataset.overlayActive==='true'&&overlay.getAttribute('aria-pressed')==='true'&&drawn();
+          const back=r.dataset.reflow==='false'&&r.dataset.overlayActive==='true'&&overlay.getAttribute('data-pressed')==='true'&&drawn();
           return [overlayOn,goneAtOnce,away,back].map(Number)})()
         """#, as: [Int].self)
       let named = [

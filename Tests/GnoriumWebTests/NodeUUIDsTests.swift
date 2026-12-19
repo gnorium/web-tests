@@ -27,7 +27,7 @@ struct NodeUUIDsTests {
       try await page.openHydrated(work.path)
       let row = page.locator("#record-row-\(edition)")
       try await expect(row).toHaveCount(1)
-      let tip = row.locator(".node-value-box > .node-value-info").first
+      let tip = page.locator(".record-node-view:has(#record-row-\(edition)) > .record-node-info-slot > .node-value-info, #record-row-\(edition) .node-value-box > .node-value-info").first
       let before = try await row.evaluate("(d) => d.open")
       try await tip.click()
       try await expect(page.locator(".tooltip-view[data-portal='true'][data-visible='true'] .tooltip-content"))

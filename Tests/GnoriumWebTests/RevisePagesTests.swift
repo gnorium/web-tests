@@ -1058,7 +1058,7 @@ struct RevisePagesTests {
         _ = try await page.reload()
         try await expect(page.locator("html"), timeout: .seconds(20))
           .toHaveAttribute("data-wasm-status", "started")
-        try await expect(page.locator(".artifact-view .artifact-xml-toggle[aria-pressed='true']").first).toBeAttached()
+        try await expect(page.locator(".artifact-view .artifact-xml-toggle[data-pressed='true']").first).toBeAttached()
         continue
       }
       try await page.openHydrated(parts[0])

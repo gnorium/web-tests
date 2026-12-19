@@ -43,7 +43,7 @@ struct DisputoriumVerboseTests {
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated("/mission-control/overtures/lexicographic/\(pass.overtureID)")
         let toggle = page.locator(".lexicographic-overture-view .disputorium-core-content > .apparatus-rule-view .verbose-toggle-button-control")
-        try await expect(toggle).toHaveAttribute("aria-pressed", "false")
+        try await expect(toggle).toHaveAttribute("data-pressed", "false")
         // A medium button's label is 16px, like the pager and legend beside it;
         // on a phone one step down, small's 14px (ButtonView.phoneStep).
         let label = try await page.evaluate("""
@@ -80,7 +80,7 @@ struct DisputoriumVerboseTests {
           """)
         #expect(marked == .bool(true))
         try await toggle.click()
-        try await expect(toggle).toHaveAttribute("aria-pressed", "true")
+        try await expect(toggle).toHaveAttribute("data-pressed", "true")
         try await expect(page.locator(".lexicographic-overture-view .disputorium-core-object .accordion-details[data-expanded=false]")).toHaveCount(0)
         // Every accordion below the switch (user, 2026-10-17): the Prompts
         // too, fetched in under the work—open whether they arrived before
@@ -93,7 +93,7 @@ struct DisputoriumVerboseTests {
         // the reader's to open.
         try await expect(page.locator(".pedigree-accordion > .accordion-details")).toHaveAttribute("data-expanded", "false")
         try await toggle.click()
-        try await expect(toggle).toHaveAttribute("aria-pressed", "false")
+        try await expect(toggle).toHaveAttribute("data-pressed", "false")
         try await expect(page.locator("#apparatus-metadata")).toHaveAttribute("data-expanded", "true")
         // Put back as the reader had them: the Prompts closed again.
         try await expect(page.locator(".lexicographic-overture-view .prompt-previews-view .accordion-details[data-expanded=true]"))
@@ -163,7 +163,7 @@ struct DisputoriumVerboseTests {
           """)
         #expect(above == .bool(true), "the Pedigree is not above the switch")
         try await toggle.click()
-        try await expect(toggle).toHaveAttribute("aria-pressed", "true")
+        try await expect(toggle).toHaveAttribute("data-pressed", "true")
         // Every accordion under the switch open; the Pedigree still closed.
         let below = try await page.evaluate(
           """
@@ -176,7 +176,7 @@ struct DisputoriumVerboseTests {
         #expect(!states.isEmpty && states.allSatisfy { $0 == .string("true") }, "below the switch: \(below)")
         try await expect(pedigree).toHaveAttribute("data-expanded", "false")
         try await toggle.click()
-        try await expect(toggle).toHaveAttribute("aria-pressed", "false")
+        try await expect(toggle).toHaveAttribute("data-pressed", "false")
         try await expect(pedigree).toHaveAttribute("data-expanded", "false")
         try await page.expectNoHorizontalOverflow()
       }

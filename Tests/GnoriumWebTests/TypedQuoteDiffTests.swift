@@ -108,7 +108,7 @@ struct TypedQuoteDiffTests {
     (() => {
       const view = document.querySelector('.artifact-view'), page = view.querySelector('.artifact-markup .tei-page');
       const box = view.querySelector('.artifact-markup-box'), s = getComputedStyle(box);
-      const raw = view.querySelector(".artifact-xml-toggle[aria-pressed='true']");
+      const raw = view.querySelector(".artifact-xml-toggle[data-pressed='true']");
       const text = page.querySelector(raw ? "[data-layer='markup']" : "[data-layer='rendering']");
       const rows = [...view.querySelectorAll(".testament-diff .diff-row")].filter((r) => r.getClientRects().length && r.getBoundingClientRect().height > 0);
       return { service: page.dataset.serviceId || '', active: view.querySelectorAll(".artifact-markup .tei-page[data-active='true']").length,
@@ -122,7 +122,7 @@ struct TypedQuoteDiffTests {
     _ = try await page.evaluate(
       """
       (() => { const w = document.querySelector('.artifact-view \(selector)'), b = w.querySelector('button'), v = '\(on)';
-        w.setAttribute('aria-pressed', v); b.setAttribute('aria-pressed', v);
+        w.setAttribute('data-pressed', v); b.setAttribute('aria-pressed', v);
         w.dispatchEvent(new CustomEvent('toggle-button-update', { detail: v })); return true })()
       """)
   }

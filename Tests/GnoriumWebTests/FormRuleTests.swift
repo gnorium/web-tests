@@ -58,9 +58,9 @@ struct FormRuleTests {
     try await box.locator("[data-submission-draft='true'] .record-node > .accordion-details > .accordion-summary")
       .first.click()
     try await expect(box.locator(".accordion-details[data-expanded='false']").first).toBeAttached()
-    try await expect(control).toHaveAttribute("aria-pressed", "false")
+    try await expect(control).toHaveAttribute("data-pressed", "false")
     try await control.click()
-    try await expect(control).toHaveAttribute("aria-pressed", "true")
+    try await expect(control).toHaveAttribute("data-pressed", "true")
     try await expect(box.locator(".accordion-details[data-expanded='false']")).toHaveCount(0)
   }
 }

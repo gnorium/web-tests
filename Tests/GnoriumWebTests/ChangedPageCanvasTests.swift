@@ -169,7 +169,7 @@ struct ChangedPageCanvasTests {
         return {
           shown: r.dataset.canvasShown,
           disabled: b.disabled && b.getAttribute('aria-disabled') === 'true',
-          pressed: wrap.getAttribute('aria-pressed') === 'true' && b.getAttribute('aria-pressed') === 'true',
+          pressed: wrap.getAttribute('data-pressed') === 'true' && b.getAttribute('aria-pressed') === 'true',
           label: [...b.attributes].filter((a) => !['disabled', 'aria-disabled', 'aria-pressed'].includes(a.name))
             .map((a) => a.name + '=' + a.value).join(' ') + '|' + b.textContent.trim(),
           hidden: getComputedStyle(r.querySelector('.artifact-object')).display === 'none',

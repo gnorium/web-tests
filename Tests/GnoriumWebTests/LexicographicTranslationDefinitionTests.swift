@@ -81,7 +81,7 @@ struct LexicographicTranslationDefinitionTests {
         try await page.openHydrated(word.path)
         let row = page.locator("#record-row-\(word.leaf)")
         let english = page.locator(".apparatus-rule-language-toggle")
-        try await expect(english).toHaveAttribute("aria-pressed", "true")
+        try await expect(english).toHaveAttribute("data-pressed", "true")
         // Its definition is its value, its heading's one box (user,
         // 2026-10-28; 2026-11-02): the English `<def>` while English is on;
         // the `<def xml:lang>` once it is off; the rule's XML switch shows
@@ -91,24 +91,31 @@ struct LexicographicTranslationDefinitionTests {
         try await expect(value).toHaveText("A leaf sense.")
         try await expect(branch).toHaveText("A branch sense.")
         try await english.click()
-        try await expect(english).toHaveAttribute("aria-pressed", "false")
+        try await expect(english).toHaveAttribute("data-pressed", "false")
         try await expect(value).toHaveText(Self.german)
         try await expect(value).toHaveAttribute("lang", "de")
         // A sentiment not translated keeps its English words.
         try await expect(branch).toHaveText("A branch sense.")
-        // The XML: its `<sense>`, the German `<def>` in it, while the
-        // switch stands pressed, and none once it is let go.
-        let xml = row.locator(".sentiment-sense-xml").first
+        // The XML: the record's full `<TEI>` document, including `<teiHeader>`
+        // and the German `<def>`, while the switch stands pressed, and the
+        // Sentiments tree restored once it is let go.
+        let xml = page.locator(".record-xml-document").first
+        let tree = page.locator(".record-tree-section").first
         try await expect(xml).toBeHidden()
+        try await expect(tree).toBeVisible()
         let xmlSwitch = page.locator(".apparatus-rule-xml-toggle")
         try await xmlSwitch.click()
-        try await expect(xmlSwitch).toHaveAttribute("aria-pressed", "true")
+        try await expect(xmlSwitch).toHaveAttribute("data-pressed", "true")
         try await expect(xml).toBeVisible()
-        try await expect(xml).toContainText("<sense>")
+        try await expect(tree).toBeHidden()
+        try await expect(xml).toContainText("<TEI")
+        try await expect(xml).toContainText("<teiHeader>")
+        try await expect(xml).toContainText("<sense")
         try await expect(xml).toContainText(Self.german)
         try await xmlSwitch.click()
-        try await expect(xmlSwitch).toHaveAttribute("aria-pressed", "false")
+        try await expect(xmlSwitch).toHaveAttribute("data-pressed", "false")
         try await expect(xml).toBeHidden()
+        try await expect(tree).toBeVisible()
         try await expect(value).toHaveText(Self.german)
         try await expect(value).toHaveAttribute("lang", "de")
         // No single level (user, 2026-10-20): its sentiments counted per

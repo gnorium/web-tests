@@ -53,7 +53,8 @@ struct RecordNodeHeaderTests {
       const number = summary.querySelector('.record-node-heading .node-value-view .record-node-number')
       // The date and the info, the box's last columns (user, 2026-11-03).
       const frame = summary.querySelector('.record-node-heading .node-value-view :is(.text-area-view, .node-value-box)')
-      const info = frame.querySelector('.node-value-info')
+      const row = summary.closest('.record-node-view')
+      const info = frame.querySelector('.node-value-info') || (row && row.querySelector(':scope > .record-node-info-slot > .node-value-info'))
       const date = frame.querySelector('.node-value-date')
       const ends = [info, date].filter(Boolean).map(e => box(e).left)
       // Where the value's words end: a field's inset, the read box's words.
@@ -105,7 +106,7 @@ struct RecordNodeHeaderTests {
     do {
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated(word.path)
-        try await expect(page.locator(".record-node-view .node-value-box > .node-value-info").first).toBeVisible()
+        try await expect(page.locator(".record-node-view :is(.node-value-box, .record-node-info-slot) > .node-value-info").first).toBeVisible()
         let marks = try await page.evaluate(Self.measure(".record-node-view"), as: Marks.self)
         #expect(marks.info != nil, "the row has no info icon")
         Self.expectFirstLine(marks)

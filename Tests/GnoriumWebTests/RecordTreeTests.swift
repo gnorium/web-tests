@@ -90,10 +90,12 @@ struct RecordTreeTests {
           """
           (h) => {
             const box = h.querySelector('.node-value-box')
-            const info = box.lastElementChild, date = box.querySelector(':scope > .node-value-date')
+            const row = h.closest('.record-node-view')
+            const info = box.querySelector(':scope > .node-value-info') || (row && row.querySelector(':scope > .record-node-info-slot > .node-value-info'))
+            const date = box.querySelector(':scope > .node-value-date')
             const b = box.getBoundingClientRect(), i = info.getBoundingClientRect()
             const t = box.querySelector(':scope > .node-value-text').getBoundingClientRect()
-            return [info.classList.contains('node-value-info'), h.children.length,
+            return [!!info && info.classList.contains('node-value-info'), h.children.length,
               i.left >= b.left && i.right <= b.right, Math.abs(i.top - t.top) < 1,
               t.right <= (date || info).getBoundingClientRect().left,
               !date || Math.abs(date.getBoundingClientRect().top - t.top) < 1].join(' ')
@@ -180,7 +182,7 @@ struct RecordTreeTests {
         try await expect(edition).toHaveAttribute("data-outliner-collapsed", "false")
         try await expect(manifest).toBeVisible()
         // Nor does its info, its own control: a click opens its tooltip.
-        try await heading.locator(".node-value-info").first.click()
+        try await edition.locator(":scope > .outliner-row .record-node-view > .record-node-info-slot > .node-value-info").first.click()
         try await expect(page.locator(".tooltip-view[data-portal='true'][data-visible='true'] .tooltip-content"))
           .toHaveCount(1)
         try await expect(edition).toHaveAttribute("data-outliner-collapsed", "false")
