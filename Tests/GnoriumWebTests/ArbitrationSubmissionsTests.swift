@@ -37,7 +37,7 @@ struct ArbitrationSubmissionsTests {
       }
       _ = try TestAdmin.query(
         "BEGIN;\n" + row("figurant", "bibliographic", figurant, "bibliographicOverture", overture, "now() - interval '2 minutes'")
-          + row("palinode", "lexicographic", palinode, "lexicographicRecordOverture", amendment, "now() - interval '1 minute'")
+          + row("palinode", "lexicographic", palinode, "lexicographicOverture", amendment, "now() - interval '1 minute'")
           + "\nCOMMIT;")
       try await withPage(engine, gnorium, cookies: [admin.cookie]) { page in
         try await page.openHydrated(reading.path)

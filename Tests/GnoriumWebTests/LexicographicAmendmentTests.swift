@@ -35,8 +35,8 @@ struct LexicographicAmendmentTests {
         """
         BEGIN;
         DELETE FROM locutions WHERE locutable_id IN
-          (SELECT id FROM lexicographic_record_overtures WHERE lexico_record_id = '\(word.recordID)');
-        DELETE FROM lexicographic_record_overtures WHERE lexico_record_id = '\(word.recordID)';
+          (SELECT id FROM lexicographic_overtures WHERE lexico_record_id = '\(word.recordID)' AND lexicographic_palinode_id IS NOT NULL);
+        DELETE FROM lexicographic_overtures WHERE lexico_record_id = '\(word.recordID)' AND lexicographic_palinode_id IS NOT NULL;
         DELETE FROM lexicographic_palinodes WHERE lexico_record_id = '\(word.recordID)';
         COMMIT;
         """)
@@ -215,8 +215,8 @@ struct LexicographicAmendmentTests {
         """
         BEGIN;
         DELETE FROM locutions WHERE locutable_id IN
-          (SELECT id FROM lexicographic_record_overtures WHERE lexico_record_id = '\(word.recordID)');
-        DELETE FROM lexicographic_record_overtures WHERE lexico_record_id = '\(word.recordID)';
+          (SELECT id FROM lexicographic_overtures WHERE lexico_record_id = '\(word.recordID)' AND lexicographic_palinode_id IS NOT NULL);
+        DELETE FROM lexicographic_overtures WHERE lexico_record_id = '\(word.recordID)' AND lexicographic_palinode_id IS NOT NULL;
         DELETE FROM sentiments WHERE lexicographic_palinode_id IN
           (SELECT id FROM lexicographic_palinodes WHERE lexico_record_id = '\(word.recordID)');
         DELETE FROM lexicographic_palinodes WHERE lexico_record_id = '\(word.recordID)';
@@ -279,8 +279,8 @@ struct LexicographicAmendmentTests {
         """
         BEGIN;
         DELETE FROM locutions WHERE locutable_id IN
-          (SELECT id FROM lexicographic_record_overtures WHERE lexico_record_id = '\(record)');
-        DELETE FROM lexicographic_record_overtures WHERE lexico_record_id = '\(record)';
+          (SELECT id FROM lexicographic_overtures WHERE lexico_record_id = '\(record)' AND lexicographic_palinode_id IS NOT NULL);
+        DELETE FROM lexicographic_overtures WHERE lexico_record_id = '\(record)' AND lexicographic_palinode_id IS NOT NULL;
         DELETE FROM lexicographic_palinodes WHERE lexico_record_id = '\(record)';
         COMMIT;
         """)
@@ -451,8 +451,8 @@ struct LexicographicAmendmentTests {
         """
         BEGIN;
         DELETE FROM locutions WHERE locutable_id IN
-          (SELECT id FROM lexicographic_record_overtures WHERE lexico_record_id = '\(record)');
-        DELETE FROM lexicographic_record_overtures WHERE lexico_record_id = '\(record)';
+          (SELECT id FROM lexicographic_overtures WHERE lexico_record_id = '\(record)' AND lexicographic_palinode_id IS NOT NULL);
+        DELETE FROM lexicographic_overtures WHERE lexico_record_id = '\(record)' AND lexicographic_palinode_id IS NOT NULL;
         DELETE FROM lexicographic_palinodes WHERE lexico_record_id = '\(record)';
         COMMIT;
         """)
@@ -485,7 +485,7 @@ struct LexicographicAmendmentTests {
         try await expect(marker).toHaveAttribute("data-outliner-held", "true")
         try await expect(marker.locator(".outliner-marker-grip")).toHaveCount(0)
         let overture = try TestAdmin.query(
-          "SELECT upper(o.id::text) FROM lexicographic_record_overtures o JOIN lexicographic_palinodes p ON p.id = o.lexicographic_palinode_id WHERE p.lexico_record_id = '\(record)' ORDER BY p.created_at DESC LIMIT 1"
+          "SELECT upper(o.id::text) FROM lexicographic_overtures o JOIN lexicographic_palinodes p ON p.id = o.lexicographic_palinode_id WHERE p.lexico_record_id = '\(record)' ORDER BY p.created_at DESC LIMIT 1"
         ).trimmingCharacters(in: .whitespacesAndNewlines)
         try await expect(item.locator(":scope > .outliner-row .record-node-hold").first).toBeAttached()
         try await expect(item).toHaveAttribute("data-outliner-hold", overture)

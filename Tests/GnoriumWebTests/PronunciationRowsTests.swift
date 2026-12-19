@@ -25,8 +25,8 @@ struct PronunciationRowsTests {
         """
         BEGIN;
         DELETE FROM locutions WHERE locutable_id IN
-          (SELECT id FROM lexicographic_record_overtures WHERE lexico_record_id = '\(word.recordID)');
-        DELETE FROM lexicographic_record_overtures WHERE lexico_record_id = '\(word.recordID)';
+          (SELECT id FROM lexicographic_overtures WHERE lexico_record_id = '\(word.recordID)' AND lexicographic_palinode_id IS NOT NULL);
+        DELETE FROM lexicographic_overtures WHERE lexico_record_id = '\(word.recordID)' AND lexicographic_palinode_id IS NOT NULL;
         DELETE FROM lexicographic_palinodes WHERE lexico_record_id = '\(word.recordID)';
         COMMIT;
         """)
