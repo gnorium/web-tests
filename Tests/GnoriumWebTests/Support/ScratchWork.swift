@@ -71,7 +71,7 @@ struct ScratchWork {
     let source = sourceURL.replacingOccurrences(of: "'", with: "''")
     let encoded = String(decoding: try JSONEncoder().encode(source), as: UTF8.self)
     let metadata = """
-      {"sourceUrl":\(encoded),"sourceKind":"iiif-manifest","title":"\(title)",\
+      {"sourceUrl":\(encoded),"sourceType":"iiif-manifest","title":"\(title)",\
       "voices":[{"name":"\(author)","role":"author"}\(coauthor.map { #",{"name":"\#($0)","role":"author"}"# } ?? "")],\
       "language":"eng","category":"report","edition":"First edition","year":1958,"genres":[],"isTranslation":false,\
       "translationChain":[],"activityStatements":[],"citations":[]}

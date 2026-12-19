@@ -69,9 +69,9 @@ struct ScratchQuatrain {
       """
       BEGIN;
       INSERT INTO submissions (id, user_id) VALUES ('\(submissionID)', '\(user)');
-      INSERT INTO bibliographic_figurants (id, batch_id, source_url, source_kind, source_pages_json, language, processing_status, title, type, created_at)
+      INSERT INTO bibliographic_figurants (id, batch_id, source_url, source_type, source_pages_json, language, processing_status, title, type, created_at)
         VALUES ('\(figurantID)', '\(submissionID)', '\(source)', 'pdf', '\(pagesJSON)', 'eng', 'pending', '\(title)', 'report', now());
-      INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, source_kind, source_pages_json, language, processing_status, title, committed_by_user_id, committed_at, created_at)
+      INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, source_type, source_pages_json, language, processing_status, title, committed_by_user_id, committed_at, created_at)
         VALUES ('\(overtureID)', '\(submissionID)', '\(figurantID)', '\(source)', 'pdf', '\(pagesJSON)', 'eng', 'pending', '\(title)', '\(user)', now(), now());
       INSERT INTO bibliographic_quatrains (id, bibliographic_overture_id, requested_by_user_id, image_service_ids_json, processing_status, processing_error, created_at, updated_at)
         VALUES ('\(quatrainID)', '\(overtureID)', '\(user)', '\(scope)', '\(status)', \(error), now(), now());
