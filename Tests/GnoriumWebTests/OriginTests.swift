@@ -112,7 +112,7 @@ struct OriginTests {
         try await page.openHydrated(first.path)
         let tree = page.locator("#origin .origin-view")
         try await expect(tree).toHaveCount(1)
-        try await expect(tree.locator(".origin-dag-view")).toHaveCount(1)
+        try await expect(tree.locator(".graph-dag-view")).toHaveCount(1)
         // Every step: the typed ones, the second work, and the first again,
         // each its fields inside its modal as the form's step has them.
         let steps = tree.locator(".origin-step-fields-view")
@@ -138,12 +138,12 @@ struct OriginTests {
         let shape = try await tree.evaluate(
           """
           (tree) => {
-            const nodes = [...tree.querySelectorAll('.origin-dag-node')];
-            const wires = [...tree.querySelectorAll('.origin-dag-wire')];
+            const nodes = [...tree.querySelectorAll('.graph-dag-node')];
+            const wires = [...tree.querySelectorAll('.graph-dag-wire')];
             return {
               nodeCount: nodes.length,
               wireCount: wires.length,
-              ellipsis: tree.querySelector('.origin-dag-view').textContent.includes('…'),
+              ellipsis: tree.querySelector('.graph-dag-view').textContent.includes('…'),
               cut: tree.querySelectorAll('.origin-cut').length,
               page: document.documentElement.scrollWidth > window.innerWidth,
             };
@@ -227,7 +227,7 @@ struct OriginTests {
           let key = try await row.getAttribute("data-origin-key") ?? ""
           // Typed: the live DAG node and edge follow each edit.
           try await row.locator("#\(key)-\(field)").fill(term)
-          let dagNode = block.locator(".origin-dag-node[data-origin-step-key='\(key)']")
+          let dagNode = block.locator(".graph-dag-node[data-origin-step-key='\(key)']")
           try await expect(dagNode).toContainText(term)
           let relation = row.locator(".dropdown-view").first
           try await relation.locator(".dropdown-trigger").click()
@@ -252,11 +252,11 @@ struct OriginTests {
             if try await search.count() > 0 { try await search.fill(name) }
             try await dropdown.locator(".dropdown-option[data-value='\(value)']").filter(visible: true).first.click()
           }
-          try await expect(block.locator(".origin-dag-edge-label")).toHaveText(edgeProse)
+          try await expect(block.locator(".graph-dag-edge-label")).toHaveText(edgeProse)
           try await expect(dagNode.locator(".breadcrumb-label-context")).toHaveText("Latin")
           try await expect(dagNode.locator(".breadcrumb-label-text")).toHaveText(term)
           try await row.locator("#\(key)-year").fill("1200")
-          try await expect(dagNode.locator(".origin-dag-node-date")).toHaveText("AD 1200")
+          try await expect(dagNode.locator(".graph-dag-node-date")).toHaveText("AD 1200")
 
           let language = row.locator(".dropdown-view:has(#\(key)-language)")
           let search = language.locator(".dropdown-search-input .search-input")
@@ -289,7 +289,7 @@ struct OriginTests {
           try await expect(language.locator(".dropdown-option[data-value='frm']")).toHaveCount(1)
           try await row.locator("#\(key)-year").fill("1300")
           try await expect(dagNode.locator(".breadcrumb-label-context")).toHaveText("Middle French")
-          try await expect(dagNode.locator(".origin-dag-node-date")).toHaveText("AD 1300")
+          try await expect(dagNode.locator(".graph-dag-node-date")).toHaveText("AD 1300")
           try await row.locator(".origin-field-done-step").click()
           try await expect(row.locator("dialog.origin-field-modal")).not.toHaveAttribute("open")
 
@@ -684,8 +684,8 @@ struct OriginTests {
       // Close step 1 modal and verify the live DAG reflects the chosen record & lowercase edge prose.
       try await first.locator(".origin-field-done-step").click()
       try await expect(first.locator("dialog.origin-field-modal")).not.toHaveAttribute("open")
-      try await expect(block.locator(".origin-dag-edge-label")).toHaveText("probable translation and abridgment")
-      try await expect(block.locator(".origin-dag-node[data-origin-step-key='\(firstKey)']")).toContainText("First edition")
+      try await expect(block.locator(".graph-dag-edge-label")).toHaveText("probable translation and abridgment")
+      try await expect(block.locator(".graph-dag-node[data-origin-step-key='\(firstKey)']")).toContainText("First edition")
 
       // Add a second origin (typed) via "+ Origin", then a child origin under it.
       try await addRoot.click()
@@ -784,7 +784,7 @@ struct OriginTests {
       #expect((deeper.first?["typed"] as? [String: Any])?["title"] as? String == "Web tests deeper work")
 
       // Reopen step 1 from the DAG and unset the record pick: typed fields come back.
-      try await block.locator(".origin-dag-node[data-origin-step-key='\(firstKey)']").click()
+      try await block.locator(".graph-dag-node[data-origin-step-key='\(firstKey)']").click()
       try await expect(first.locator("dialog.origin-field-modal")).toHaveAttribute("open")
       let reopenedPicker = first.locator(".origin-field-record .origin-record-field-view .dropdown-view").first
       try await reopenedPicker.locator(".dropdown-trigger").click()
@@ -797,7 +797,7 @@ struct OriginTests {
 
       // A step with a step under it asks before it goes: Cancel keeps both, Remove removes both.
       let removeDialog = block.locator(".origin-field-remove-dialog")
-      try await block.locator(".origin-dag-node[data-origin-step-key='\(secondKey)']").click()
+      try await block.locator(".graph-dag-node[data-origin-step-key='\(secondKey)']").click()
       try await expect(second.locator("dialog.origin-field-modal")).toHaveAttribute("open")
       try await second.locator(".origin-field-remove-step").click()
       try await expect(removeDialog).toHaveAttribute("open")
@@ -814,7 +814,7 @@ struct OriginTests {
 
       // A deep origin chain (6 steps) added via step modals never widens the page
       // and menus opened inside the deepest step modal stay on screen.
-      try await block.locator(".origin-dag-node[data-origin-step-key='\(firstKey)']").click()
+      try await block.locator(".graph-dag-node[data-origin-step-key='\(firstKey)']").click()
       for depth in 1..<6 {
         try await rows.last.locator(".origin-field-add-child").click()
         try await expect(rows).toHaveCount(depth + 1)
@@ -849,7 +849,7 @@ struct OriginTests {
       try await page.openHydrated(translation.path)
       let tree = page.locator("#origin .origin-view")
       try await expect(tree).toHaveCount(1)
-      try await expect(tree.locator(".origin-dag-view")).toHaveCount(1)
+      try await expect(tree.locator(".graph-dag-view")).toHaveCount(1)
       try await expect(page.locator("#origin .record-section-title")).toHaveText("Origin")
       try await expect(page.locator("#record-origin")).toHaveCount(0)
       let order = try await page.evaluate(
@@ -867,12 +867,12 @@ struct OriginTests {
       let dagOrder = try await tree.evaluate(
         """
         (tree) => {
-          const nodes = [...tree.querySelectorAll('.origin-dag-node')];
+          const nodes = [...tree.querySelectorAll('.graph-dag-node')];
           const topOf = (needle) => {
             const found = nodes.find((n) => n.textContent.includes(needle));
             return found ? found.getBoundingClientRect().top : null;
           };
-          const wires = [...tree.querySelectorAll('.origin-dag-wire')].map((p) => p.getAttribute('d') || '');
+          const wires = [...tree.querySelectorAll('.graph-dag-wire')].map((p) => p.getAttribute('d') || '');
           return {
             origTop: topOf('\(original.title)'),
             typedTop: topOf('\(typed)'),
@@ -885,11 +885,11 @@ struct OriginTests {
       #expect((dagOrder["typedTop"].double ?? 9999) < (dagOrder["sinkTop"].double ?? -1), "sink at bottom: \(dagOrder)")
       #expect(dagOrder["hasRectilinear"].bool == true, "rectilinear wires: \(dagOrder)")
       // Lowercase prose edge labels.
-      try await expect(tree.locator(".origin-dag-edge-label").filter(hasText: "translation and abridgment")).toHaveCount(1)
-      try await expect(tree.locator(".origin-dag-edge-label").filter(hasText: "translation")).toHaveCount(2)
+      try await expect(tree.locator(".graph-dag-edge-label").filter(hasText: "translation and abridgment")).toHaveCount(1)
+      try await expect(tree.locator(".graph-dag-edge-label").filter(hasText: "translation")).toHaveCount(2)
 
       // Click the typed ancestor node: opens its modal with Metadata (closed by default) + hidden empty Supported by.
-      try await tree.locator(".origin-dag-node").filter(hasText: typed).first.click()
+      try await tree.locator(".graph-dag-node").filter(hasText: typed).first.click()
       let openTypedModal = tree.locator("dialog.origin-step-modal[open]")
       try await expect(openTypedModal).toHaveCount(1)
       let typedStep = openTypedModal.locator(".origin-step-fields-view")
@@ -910,7 +910,7 @@ struct OriginTests {
 
       // The linked original node links directly to original.path from its title;
       // clicking its card body outside the link opens its modal (whose header also links to original.path).
-      let linkedNode = tree.locator(".origin-dag-node").filter(hasText: original.title).first
+      let linkedNode = tree.locator(".graph-dag-node").filter(hasText: original.title).first
       try await expect(linkedNode.locator("a[href='\(original.path)']")).toHaveCount(1)
       try await linkedNode.locator(".record-label-meta").click()
       let openLinkedModal = tree.locator("dialog.origin-step-modal[open]")

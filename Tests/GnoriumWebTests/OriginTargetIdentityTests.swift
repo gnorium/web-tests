@@ -61,7 +61,7 @@ struct OriginTargetIdentityTests {
       try await withPage(.chrome, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
         try await page.openHydrated("/mission-control/overtures/lexicographic/\(overture)/revisions/\(revision)")
         let diff = page.locator(".origin-diff-view")
-        try await diff.locator(".origin-dag-node[data-diff='modified']").first.click()
+        try await diff.locator(".graph-dag-node[data-diff='modified']").first.click()
         let openModal = diff.locator("dialog.origin-diff-modal[open]")
         try await expect(openModal).toHaveCount(1)
         let changed = openModal.locator(".origin-diff-modal-body[data-origin-change='changed']")
@@ -73,11 +73,11 @@ struct OriginTargetIdentityTests {
         try await expect(fieldDiff).toContainText("Diff:")
         if unnamed {
           try await expect(changed.locator(".origin-record-field-view .diff-wrap-added")).toHaveCount(1)
-          try await expect(fieldDiff).toContainText("1.1 —")
+          try await expect(fieldDiff).toContainText("1.1. —")
         } else {
           try await expect(changed.locator(".origin-record-field-view .diff-wrap-changed")).toHaveCount(1)
-          try await expect(fieldDiff).toContainText("1 A shared source label.")
-          try await expect(fieldDiff).toContainText("1.1 A shared source label.")
+          try await expect(fieldDiff).toContainText("1. A shared source label.")
+          try await expect(fieldDiff).toContainText("1.1. A shared source label.")
         }
         try await page.expectNoErrors()
         try await page.expectNoHorizontalOverflow()

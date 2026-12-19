@@ -72,14 +72,17 @@ struct SubmitTestamentDraftTests {
       try await title(third).fill("Web tests origin three")
       try await rows.nth(3).locator(".origin-field-done-step").click()
 
-      // A testament node taken out: the impression (1.1).
-      // The volume (1.1) first: the level right under an edition.
-      try await testaments.remove("Remove testament 1.1.")
-      try await expect(page.locator(".outliner-item[data-testament-draft='true'][data-draft-level='2']"))
-        .toHaveAttribute("data-outliner-removed", "true")
-      try await testaments.remove("Remove testament 1.1.")
+      // Default-out nodes (division, impression, issue) start removed; remove
+      // the copy (1.1, level 5) and confirm the digitization (level 6) shifts to 1.1.
+      let division = page.locator(".outliner-item[data-testament-draft='true'][data-draft-level='2']")
       let impression = page.locator(".outliner-item[data-testament-draft='true'][data-draft-level='3']")
+      let issue = page.locator(".outliner-item[data-testament-draft='true'][data-draft-level='4']")
+      try await expect(division).toHaveAttribute("data-outliner-removed", "true")
       try await expect(impression).toHaveAttribute("data-outliner-removed", "true")
+      try await expect(issue).toHaveAttribute("data-outliner-removed", "true")
+      let copyNode = page.locator(".outliner-item[data-testament-draft='true'][data-draft-level='5']")
+      try await testaments.remove("Remove testament 1.1.")
+      try await expect(copyNode).toHaveAttribute("data-outliner-removed", "true")
 
       // Kept a moment after the last change.
       try await expect(page.locator("html"), timeout: .seconds(5)).toHaveAttribute("data-wasm-status", "started")
@@ -103,8 +106,8 @@ struct SubmitTestamentDraftTests {
       try await expect(rows.nth(2)).toHaveAttribute("data-origin-parent", second)
       try await expect(field.locator("input[name='\(second)-relation']")).toHaveValue("translation_of,abridgment_of")
       try await expect(relation.locator(".dropdown-selected-text")).toContainText("Abridgment")
-      try await expect(field.locator(".origin-dag-view")).toContainText("Web tests origin two one")
-      try await expect(field.locator(".origin-dag-edge-label").filter(hasText: "translation and abridgment")).toHaveCount(1)
+      try await expect(field.locator(".graph-dag-view")).toContainText("Web tests origin two one")
+      try await expect(field.locator(".graph-dag-edge-label").filter(hasText: "translation and abridgment")).toHaveCount(1)
 
       // The voices and genres, each row back with its value.
       try await expect(section("work-voice")).toHaveCount(2)
@@ -115,11 +118,14 @@ struct SubmitTestamentDraftTests {
       try await expect(page.locator("input[name='work-genre-item1-text-input']")).toHaveValue("Web tests genre one")
       try await expect(page.locator("input[name='work-genre-item2-text-input']")).toHaveValue("Web tests genre two")
 
-      // The impression stays out; the issue is 1.1 now.
+      // The copy stays out alongside the default-out levels; the digitization is 1.1 now.
+      try await expect(division).toHaveAttribute("data-outliner-removed", "true")
       try await expect(impression).toHaveAttribute("data-outliner-removed", "true")
-      let issue = page.locator(".outliner-item[data-testament-draft='true'][data-draft-level='4']")
-      try await expect(issue).toHaveAttribute("data-outliner-removed", "false")
-      try await expect(issue.locator(":scope > .outliner-row .record-node-number")).toHaveText("1.1")
+      try await expect(issue).toHaveAttribute("data-outliner-removed", "true")
+      try await expect(copyNode).toHaveAttribute("data-outliner-removed", "true")
+      let digitization = page.locator(".outliner-item[data-testament-draft='true'][data-draft-level='6']")
+      try await expect(digitization).toHaveAttribute("data-outliner-removed", "false")
+      try await expect(digitization.locator(":scope > .outliner-row .record-node-number")).toHaveText("1.1")
       #expect(try await testaments.choices("remove").contains("Remove testament 1.1."))
 
       _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
@@ -189,8 +195,9 @@ struct SubmitTestamentDraftTests {
       try await page.openHydrated(Self.form)
       let field = page.locator(".origin-field-view")
       try await expect(field.locator("[data-origin-row='true']")).toHaveCount(0)
+      // Division, impression, and issue start out by default (`SubmissionTreeView.testamentChain`).
       try await expect(page.locator(".outliner-item[data-testament-draft='true'][data-outliner-removed='true']"))
-        .toHaveCount(0)
+        .toHaveCount(3)
       try await field.locator(".origin-field-add-root").click()
       try await expect(field.locator("[data-origin-row='true']")).toHaveCount(1)
       _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
@@ -275,7 +282,7 @@ struct SubmitTestamentDraftTests {
       try await expect(title(nested)).toHaveValue("Web tests origin two one")
       try await expect(title(third)).toHaveValue("Web tests origin three")
       try await expect(rows.nth(2)).toHaveAttribute("data-origin-parent", second)
-      try await expect(field.locator(".origin-dag-view")).toContainText("Web tests origin two one")
+      try await expect(field.locator(".graph-dag-view")).toContainText("Web tests origin two one")
       try await expect(voices).toHaveCount(2)
       try await expect(page.locator("input[name='work-voice-item2-text-input']")).toHaveValue("Web tests Voice Two")
       try await expect(page.locator("#testament-carrier")).toHaveValue("print")

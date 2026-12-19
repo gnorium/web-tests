@@ -90,12 +90,12 @@ struct OriginFormStampTests {
           "'.origin-field-view [data-origin-row=\"true\"]'"), as: Int.self)
       #expect(nested == 1)
       try await expect(rows).toHaveCount(3)
-      try await expect(field.locator(".origin-dag-edge-label").filter(hasText: "—").first).toBeAttached()
+      try await expect(field.locator(".graph-dag-edge-label").filter(hasText: "—").first).toBeAttached()
       try await rows.nth(2).locator(".origin-field-done-step").click()
       try await expect(rows).toHaveCount(2)
 
       // Reopen the first step from the live DAG and stamp a Support card.
-      try await field.locator(".origin-dag-node[data-origin-step-key='\(key)']").click()
+      try await field.locator(".graph-dag-node[data-origin-step-key='\(key)']").click()
       try await expect(modal).toHaveAttribute("open")
       // No supports yet: the empty list takes no gap above "+ Support".
       try await expect(row.locator(".supported-by-list")).toHaveCSS("display", "none")
@@ -156,14 +156,14 @@ struct OriginFormStampTests {
       let childKey = try #require(try await child.getAttribute("data-origin-key"))
       try await child.locator("#\(childKey)-form").fill("Grandparent root")
       try await child.locator(".origin-field-done-step").click()
-      try await expect(field.locator(".origin-dag-node[data-origin-step-key='\(childKey)']")).toHaveCount(1)
-      try await field.locator(".origin-dag-node[data-origin-step-key='\(parentKey)']").click()
+      try await expect(field.locator(".graph-dag-node[data-origin-step-key='\(childKey)']")).toHaveCount(1)
+      try await field.locator(".graph-dag-node[data-origin-step-key='\(parentKey)']").click()
       try await expect(parent.locator("dialog.origin-field-modal")).toHaveAttribute("open")
       let relation = parent.locator(".origin-field-relation")
       try await relation.locator(".dropdown-trigger").click()
       try await relation.locator(".dropdown-option[data-value='coinage']").filter(visible: true).first.click()
       try await parent.locator(".origin-field-done-step").click()
-      try await expect(field.locator(".origin-dag-node[data-origin-step-key='\(childKey)']")).toHaveCount(0)
+      try await expect(field.locator(".graph-dag-node[data-origin-step-key='\(childKey)']")).toHaveCount(0)
       let posted = try await field.locator("input[name='origins-json']").inputValue()
       #expect(!posted.contains("Grandparent root"))
     }

@@ -41,7 +41,7 @@ struct DistinctionTests {
         let rendered = try await page.evaluate(
           """
           (() => { const main = document.querySelector('main').cloneNode(true);
-            main.querySelectorAll('.sentiment-sense-xml').forEach(e => e.remove());
+            main.querySelectorAll('.sentiment-sense-xml, .record-xml-document').forEach(e => e.remove());
             return main.textContent.split('grows no further senses').length - 1; })()
           """, as: Int.self)
         #expect(rendered == 1)
@@ -49,7 +49,7 @@ struct DistinctionTests {
 
         let metadata = try #require(try await page.locator("#record-metadata-s-1-1").boundingBox())
         let prose = try #require(try await note.boundingBox())
-        let quote = try #require(try await row.locator(".attestation-view").boundingBox())
+        let quote = try #require(try await row.locator(".quote-view").boundingBox())
         // Metadata › Note, then the quote (user, 2026-11-02).
         #expect(metadata.y + metadata.height <= prose.y)
         #expect(prose.y + prose.height <= quote.y)

@@ -20,7 +20,7 @@ struct DisputoriumVerboseTests {
         let quotes = page.locator(".founding-quotes-view")
         try await expect(quotes.locator(".alert-view")).toHaveText(
           "Explication stopped before the page was saved. This quote can’t be verified.")
-        try await expect(quotes.locator(".artifact-view, .attestation-view")).toHaveCount(0)
+        try await expect(quotes.locator(".artifact-view, .quote-view")).toHaveCount(0)
         let fits = try await quotes.evaluate(
           """
           q => {

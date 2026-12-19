@@ -146,7 +146,7 @@ struct GlossTests {
         try await expect(details.locator(".metadata-group-title").filter(hasText: "Lexico-record")).toHaveCount(0)
         try await expect(details.locator(".record-title")).toHaveCount(0)
         // This record has no origin steps. Omit the whole section, including its heading.
-        try await expect(details.locator("#origin, .origin-view, .origin-dag-node")).toHaveCount(0)
+        try await expect(details.locator("#origin, .origin-view, .graph-dag-node")).toHaveCount(0)
         let values = details.locator(".record-node-heading .node-value-box > .node-value-text:not([data-native])")
         try await expect(values).toHaveCount(2)
         try await expect(values.first).toHaveText("A branch sense.")
@@ -155,7 +155,7 @@ struct GlossTests {
         try await expect(current.locator(".node-value-text:not([data-native])")).toHaveText("A leaf sense.")
         try await expect(current).toHaveCSS("font-weight", "600")
         // No quotes; the page's own row ids are never reused.
-        try await expect(details.locator(".attestation-view")).toHaveCount(0)
+        try await expect(details.locator(".quote-view")).toHaveCount(0)
         try await expect(details.locator("#record-row-\(english.leaf)")).toHaveCount(0)
         // The word's sentiment's Translations, open, each linked.
         let translation = details.locator(".lexicographic-equivalents-view a").filter(hasText: german.title)
@@ -228,7 +228,7 @@ struct GlossTests {
             .then(j => [j.surface, j.lemma, j.class, j.morphology, j.record.title, j.sentiment.id,
               j.equivalents[0].form, j.equivalents[0].relation, j.html.includes('gloss-view'), j.data[0].label].join('|'))
           """)
-        #expect(json == .string("scratchwords|scratchword|Noun|Number: Plural|\(english.title)|s-1-1|\(german.title)|broader sense|true|Language"))
+        #expect(json == .string("scratchwords|scratchword|Noun|Number: Plural|\(english.title)|s-1-1|\(german.title)|broader|true|Language"))
 
         // A word inside a quote opens the quote's gloss, over the
         // quote's box, as a word of a phrase opens the phrase's (user,
@@ -236,7 +236,7 @@ struct GlossTests {
         // word clicked expanded with its own gloss's rows and its record.
         try await page.openHydrated(english.path)
         try await page.locator("#record-row-\(english.leaf)-fold").click()
-        let quote = page.locator("#record-row-\(english.leaf) .attestation-quote .testament-view")
+        let quote = page.locator("#record-row-\(english.leaf) .quote-view-slot .testament-view")
         let word = quote.locator(".tei-word").filter(hasText: "scratchwords")
         try await expect(word).toHaveCount(1)
         try await word.click()

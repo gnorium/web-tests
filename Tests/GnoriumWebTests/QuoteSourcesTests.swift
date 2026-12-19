@@ -225,7 +225,7 @@ struct QuoteSourcesTests {
         "UPDATE bibliographic_overtures SET origins_json = '\(origins)' WHERE id = '\(overture.overtureID)';")
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
         try await page.openHydrated(overture.path)
-        let dagNode = page.locator(".origin-dag-node").first
+        let dagNode = page.locator(".graph-dag-node").first
         try await expect(dagNode, timeout: .seconds(15)).toBeVisible()
         try await dagNode.click()
         let citation = page.locator(".supported-by-citation:has(.pending-quote-view)").first
@@ -274,8 +274,9 @@ struct QuoteSourcesTests {
             const marks = [...layer.querySelectorAll('.tei-highlight')].filter((m) => !m.parentElement.closest('.tei-highlight'));
             const bare = (s) => s.replace(/\\s+/g, '');
             const none = 'rgba(0, 0, 0, 0)', title = (m) => m.dataset.highlight === 'title';
-            const violet = [...new Set(marks.filter((m) => !title(m)).map((m) => getComputedStyle(m).backgroundColor))];
-            const magenta = marks.filter(title).map((m) => getComputedStyle(m).backgroundColor);
+            const bg = (m) => { const c = getComputedStyle(m).backgroundColor; return c !== none ? c : getComputedStyle(m, '::before').backgroundColor; };
+            const violet = [...new Set(marks.filter((m) => !title(m)).map(bg))];
+            const magenta = marks.filter(title).map(bg);
             return [bare(marks.map((m) => m.textContent).join('')) === bare(layer.textContent),
               violet.length === 1 && violet[0] !== none,
               magenta.every((g) => g !== none && g !== violet[0]),
@@ -287,6 +288,9 @@ struct QuoteSourcesTests {
         try await expect(quotes).toHaveCount(2)
         for reflowed in [false, true] {
           if reflowed {
+            if layout == .phone {
+              try await footer.locator(".artifact-footer-overflow-btn").click()
+            }
             try await footer.locator(".artifact-reflow-toggle button").click()
             try await expect(pending.locator(".artifact-view")).toHaveAttribute("data-reflow", "true")
           }

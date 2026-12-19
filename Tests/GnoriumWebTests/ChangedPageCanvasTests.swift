@@ -27,6 +27,14 @@ struct ChangedPageCanvasTests {
     func box() async throws -> [Double] {
       try await page.evaluate(rect, as: String.self).split(separator: ",").compactMap { Double($0) }
     }
+    _ = try await page.evaluate(
+      """
+      (() => {
+        const vp = document.querySelector(".artifact-view .frame-view[data-active='true'] .frame-viewport");
+        vp.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        return true;
+      })()
+      """, as: Bool.self)
     let fitted = try await box()
     _ = try await page.evaluate(
       """
@@ -114,10 +122,10 @@ struct ChangedPageCanvasTests {
         let keptZoom = try await page.evaluate(scale, as: Double.self)
         #expect(abs(keptZoom - liveZoom) < 1e-6, "the archived copy opens at the live canvas's zoom: \(keptZoom), \(liveZoom)")
         // Each opened at its fit: the session keeps the image's zoom
-        // (artifact-core `ViewerZoom.imageKey`, so a reload opens where the
+        // (artifact-core `ViewerZoom.frameKey`, so a reload opens where the
         // reader left it), which would open the archived copy zoomed in
         // already, as the live canvas was left.
-        _ = try await page.evaluate("(() => { sessionStorage.removeItem('gnorium:artifact-zoom:image'); return 1 })()")
+        _ = try await page.evaluate("(() => { sessionStorage.removeItem('gnorium:artifact-zoom:frame'); return 1 })()")
         try await page.openHydrated(commit.madrigalPath)
         let archived = try await Self.zoomAndPan(page)
         let after = try await page.evaluate(

@@ -83,16 +83,16 @@ struct OriginDiffTests {
         try await tab.expectNoHorizontalOverflow()
         let diff = tab.locator(".origin-diff-view")
         try await expect(diff).toHaveCount(1)
-        try await expect(diff.locator(".origin-dag-view")).toHaveCount(2)
-        let proposal = diff.locator(".origin-dag-view[aria-label='Proposed origin']")
+        try await expect(diff.locator(".graph-dag-view")).toHaveCount(2)
+        let proposal = diff.locator(".graph-dag-view[aria-label='Proposed origin']")
         try await expect(proposal).toContainText("webtestsadded")
-        try await expect(proposal.locator(".origin-dag-node").filter(hasText: "webtestsremoved")).toHaveCount(0)
+        try await expect(proposal.locator(".graph-dag-node").filter(hasText: "webtestsremoved")).toHaveCount(0)
         try await expect(proposal.locator("[data-diff]:not([data-diff='unchanged'])")).toHaveCount(0)
         let comparison = diff.locator(".origin-diff-comparison")
         try await expect(comparison.locator(".diff-label")).toHaveText("Diff:")
-        let added = proposal.locator(".origin-dag-node").filter(hasText: "webtestsadded").first
+        let added = proposal.locator(".graph-dag-node").filter(hasText: "webtestsadded").first
         let dialogID = try await added.getAttribute("data-dialog-trigger")
-        let comparedID = try await comparison.locator(".origin-dag-node[data-diff='added']").getAttribute("data-dialog-trigger")
+        let comparedID = try await comparison.locator(".graph-dag-node[data-diff='added']").getAttribute("data-dialog-trigger")
         #expect(dialogID != nil && dialogID == comparedID)
         // Inspect the two graphs before opening a modal. Opening a dialog
         // makes its background inert and can cancel a touch hover mid-transition.
@@ -100,7 +100,7 @@ struct OriginDiffTests {
           let mismatches = try await diff.evaluate(
             """
             async (root) => {
-              const nodes = [...root.querySelectorAll('.origin-dag-node[data-family-hue]')];
+              const nodes = [...root.querySelectorAll('.graph-dag-node[data-family-hue]')];
               await new Promise(requestAnimationFrame);
               await Promise.allSettled(nodes.flatMap(node => node.getAnimations()).map(a => a.finished));
               const probe = document.createElement('span');
@@ -124,7 +124,7 @@ struct OriginDiffTests {
         }
         try await tab.mouse.move(x: 1, y: 1)
         try await checkFamilyColors()
-        let removed = comparison.locator(".origin-dag-node[data-diff='removed']")
+        let removed = comparison.locator(".graph-dag-node[data-diff='removed']")
         try await removed.hover()
         try await expect(removed).toHaveAttribute("data-family-hue", "blue")
         #expect(try await removed.evaluate("node => node.matches(':hover')").bool == true)
@@ -139,14 +139,14 @@ struct OriginDiffTests {
         try await expect(modalBody("changed")).toHaveCount(1)
         try await expect(modalBody("added")).toHaveCount(1)
         // DAG nodes carry diff tokens: 1 added, 1 removed, 2 modified (moved + edited), 1 unchanged (+ current sink).
-        try await expect(diff.locator(".origin-dag-node[data-diff='added']")).toHaveCount(1)
-        try await expect(diff.locator(".origin-dag-node[data-diff='removed']")).toHaveCount(1)
-        try await expect(diff.locator(".origin-dag-node[data-diff='modified']")).toHaveCount(2)
+        try await expect(diff.locator(".graph-dag-node[data-diff='added']")).toHaveCount(1)
+        try await expect(diff.locator(".graph-dag-node[data-diff='removed']")).toHaveCount(1)
+        try await expect(diff.locator(".graph-dag-node[data-diff='modified']")).toHaveCount(2)
         try await expect(diff.locator(".origin-diff-strip")).toHaveCount(0)
-        try await expect(diff.locator(".origin-dag-node[data-diff='removed']")).toContainText("webtestsremoved")
-        try await expect(diff.locator(".origin-dag-node[data-diff='added']")).toContainText("webtestsadded")
+        try await expect(diff.locator(".graph-dag-node[data-diff='removed']")).toContainText("webtestsremoved")
+        try await expect(diff.locator(".graph-dag-node[data-diff='added']")).toContainText("webtestsadded")
         // Clicking the moved node in the DAG opens its modal showing the order diff 4 -> 1.
-        let movedNode = diff.locator(".origin-dag-node[data-diff='modified']").filter(hasText: "webtestsmoved").first
+        let movedNode = diff.locator(".graph-dag-node[data-diff='modified']").filter(hasText: "webtestsmoved").first
         try await movedNode.click()
         let movedDialog = diff.locator("dialog.origin-diff-modal[open]")
         try await expect(movedDialog).toHaveCount(1)
@@ -155,7 +155,7 @@ struct OriginDiffTests {
         try await expect(diff.locator("dialog.origin-diff-modal[open]")).toHaveCount(0)
 
         // Clicking the edited node in the DAG opens its modal showing the 3 changed fields.
-        let editedNode = diff.locator(".origin-dag-node[data-diff='modified']").filter(hasText: "webtestseditedform").first
+        let editedNode = diff.locator(".graph-dag-node[data-diff='modified']").filter(hasText: "webtestseditedform").first
         try await editedNode.click()
         let changedDialog = diff.locator("dialog.origin-diff-modal[open]")
         try await expect(changedDialog).toHaveCount(1)
@@ -201,27 +201,27 @@ struct OriginDiffTests {
             });
             const meaning = root.querySelector(
               ".origin-diff-modal-body[data-origin-change='changed'] .diff-wrap-changed input[name$='-meaning']");
-            const dagAdded = root.querySelector(".origin-dag-node[data-diff='added']");
-            const dagRemoved = root.querySelector(".origin-dag-node[data-diff='removed']");
+            const dagAdded = root.querySelector(".graph-dag-node[data-diff='added']");
+            const dagRemoved = root.querySelector(".graph-dag-node[data-diff='removed']");
             return {
               frames: (() => {
-                const [upper, lower] = root.querySelectorAll('.origin-dag-frame');
+                const [upper, lower] = root.querySelectorAll('.graph-dag-frame');
                 const style = getComputedStyle(upper);
                 return ring(upper, '--border-color-orange')
                   && style.borderRadius !== '0px' && style.borderRadius === getComputedStyle(lower).borderRadius
                   && !lower.hasAttribute('data-diff-state');
               })(),
               distinct: (() => {
-                const ids = [...root.querySelectorAll('.origin-dag-view[id], .origin-dag-view [id], dialog[id]')].map(el => el.id);
+                const ids = [...root.querySelectorAll('.graph-dag-view[id], .graph-dag-view [id], dialog[id]')].map(el => el.id);
                 return ids.length === new Set(ids).size;
               })(),
               field: !!meaning && ring(meaning, '--border-color-orange'),
               dagAdded: !!dagAdded && singleBorder(dagAdded, '--border-color-green'),
               dagRemoved: !!dagRemoved && singleBorder(dagRemoved, '--border-color-red'),
-              readable: [...root.querySelectorAll(".origin-dag-view [data-diff='removed'], .origin-dag-view [data-diff='removed'] *")]
+              readable: [...root.querySelectorAll(".graph-dag-view [data-diff='removed'], .graph-dag-view [data-diff='removed'] *")]
                 .every(node => !getComputedStyle(node).textDecorationLine.includes('line-through')),
               relationship: ['added', 'modified', 'removed'].every((state, i) => {
-                const edge = root.querySelector(".origin-dag-edge-label[data-diff='" + state + "']");
+                const edge = root.querySelector(".graph-dag-edge-label[data-diff='" + state + "']");
                 if (!edge) return false;
                 const hue = ['green', 'orange', 'red'][i];
                 const style = getComputedStyle(edge);
@@ -240,7 +240,7 @@ struct OriginDiffTests {
         try await tab.keyboard.press("Escape")
         try await expect(diff.locator("dialog.origin-diff-modal[open]")).toHaveCount(0)
         for (state, hue) in [("removed", "red"), ("modified", "orange"), ("added", "green")] {
-          let edge = diff.locator(".origin-dag-edge-label[data-diff='\(state)']").first
+          let edge = diff.locator(".graph-dag-edge-label[data-diff='\(state)']").first
           try await edge.hover()
           let matched = try await edge.evaluate(
             """
@@ -262,7 +262,7 @@ struct OriginDiffTests {
         try await tab.mouse.move(x: 1, y: 1)
         if let folder = ProcessInfo.processInfo.environment["ORIGIN_DIFF_SCREENSHOTS"] {
           // From the tree's top: moved, kept, removed, changed and added.
-          _ = try await diff.evaluate("(el) => { el.scrollIntoView({ block: 'start' }); el.querySelectorAll('.origin-dag-frame').forEach(frame => frame.scrollLeft = 0); }")
+          _ = try await diff.evaluate("(el) => { el.scrollIntoView({ block: 'start' }); el.querySelectorAll('.graph-dag-frame').forEach(frame => frame.scrollLeft = 0); }")
           try await tab.screenshot(
             to: URL(fileURLWithPath: folder).appendingPathComponent(
               "origins-diff-v2-\(layout == .phone ? 375 : 1400).png"))

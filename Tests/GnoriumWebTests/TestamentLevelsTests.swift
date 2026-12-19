@@ -159,9 +159,9 @@ struct TestamentLevelsTests {
       try await publicationYear.fill("1610")
       try await expect(warning).toHaveCount(0)
 
-      // What the form posts: each event's statement by its kind, every level
-      // shown (the impression's and the issue's publications too), an empty
-      // production a slot.
+      // What the form posts: active nodes first (publication, production,
+      // reproduction), then held default-out nodes (division, impression,
+      // issue) as empty slots; the server canonicalizes and sorts by rank.
       let posted = try await form.evaluate(
         """
         (form) => {
@@ -176,7 +176,7 @@ struct TestamentLevelsTests {
       let statements = try JSONSerialization.jsonObject(with: Data(posted.utf8)) as? [[String: Any]] ?? []
       #expect(
         statements.map { $0["kind"] as? String }
-          == ["publication", "division-publication", "manufacture", "distribution", "production", "reproduction"])
+          == ["publication", "production", "reproduction", "division-publication", "manufacture", "distribution"])
       #expect(statements.first?["year"] as? Int == 1610)
       #expect(statements.allSatisfy { $0["type"] == nil }, "No creation, no provision tag.")
 
@@ -314,7 +314,10 @@ struct TestamentLevelsTests {
         // The overture's record as its page draws it, its testaments' rows
         // open on their fields: the manuscript's Production shows, its
         // Publication does not.
+        // On Revise, metadata accordions start collapsed (`a80a7fd6a`);
+        // expand the manuscript row's Metadata accordion to inspect its fields.
         let form = page.locator(".revise-bibliographic-object")
+        try await form.locator(".record-node-view .metadata-accordion > .accordion-details > .accordion-summary").first.click()
         let copy = form.locator(".activity-statement-view[data-as-namespace='production']")
         try await expect(copy).toBeVisible()
         try await expect(form.locator(".activity-statement-view[data-as-namespace='publication']")).toBeHidden()

@@ -47,21 +47,19 @@ struct VignetteLevelTests {
     try await admin.remove()
   }
 
-  /// A word's vignette has no single level (user, 2026-10-20): its
-  /// sentiments counted per level, as its record's page counts them—the
-  /// scratch word's branch and leaf both explicated, a disc beside "2
-  /// explicated".
+  /// A word's vignette shows its level as the record's page does
+  /// (`RecordLevelView`): the lowest level present across its sentiments.
   static func expectCounts(_ page: Page, path: String, layout: Layout) async throws {
     try await page.openHydrated(path)
     try await expect(page.locator(".layout-content-area .record-status-view")).toHaveCount(0)
     if layout == .phone {
       try await page.locator("[aria-label='Open menu']").filter(visible: true).first.click()
     }
-    let counts = page.locator(".record-sidebar-view .record-level-counts-view").filter(visible: true).first
-    try await expect(counts).toBeVisible()
-    try await expect(counts.locator(".record-level-counts-level")).toHaveTexts(["2 explicated"])
-    try await expect(counts.locator(".record-level-counts-level .icon-view")).toHaveCount(1)
-    try await expect(page.locator(".record-sidebar-view .record-level-view")).toHaveCount(0)
+    let level = page.locator(".record-sidebar-view .record-level-view").filter(visible: true).first
+    try await expect(level).toBeVisible()
+    try await expect(level.locator(".record-level-level")).toHaveAttribute("data-level", "explicated")
+    try await expect(level.locator(".record-level-level")).toHaveText("Explicated")
+    try await expect(level.locator(".record-level-level .icon-view")).toHaveCount(1)
     try await page.expectNoHorizontalOverflow()
     try await page.expectNoErrors()
   }

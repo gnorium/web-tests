@@ -97,14 +97,17 @@ struct LexicoRecordArtifactsTests {
         let row = page.locator("#record-row-\(scratchWord.leaf)")
         try await page.locator("#record-row-\(scratchWord.leaf)-fold").click()
         try await expect(row).toHaveAttribute("data-open-finished", "true")
-        let attestation = row.locator(".attestation-view")
+        let attestation = row.locator(".quote-view")
         let viewer = attestation.locator(".artifact-view")
         try await expect(viewer).toHaveCount(1)
+        // Quotes load lazily once scrolled into view (rootMargin 0px).
+        _ = try await attestation.evaluate("(el) => { el.scrollIntoView({ block: 'center' }); return true }")
+        try await expect(attestation.locator(".quote-view-slot")).toHaveAttribute("data-loaded", "true")
         // One artifact, its source named after its page's label (user,
         // 2026-11-09), no Source box or citation line over it.
-        try await expect(attestation.locator(".attestation-quote .quote-source-view")).toHaveCount(0)
+        try await expect(attestation.locator(".quote-view-slot .quote-source-view")).toHaveCount(0)
         try await expect(viewer.locator(".artifact-canvas-title .quote-source-tooltip-view")).toHaveCount(1)
-        try await expect(attestation.locator(".attestation-quote > .chicago-citation-view")).toHaveCount(0)
+        try await expect(attestation.locator(".quote-view-slot > .chicago-citation-view")).toHaveCount(0)
         // Opened at the quote's page, the quote highlighted.
         try await expect(
           attestation.locator(".tei-page[data-service-id='\(Self.service)'] mark[data-highlight='title']")
@@ -114,28 +117,43 @@ struct LexicoRecordArtifactsTests {
         // Its Header switch present, off at first.
         try await expect(viewer.locator(".artifact-header-toggle")).toHaveCount(1)
         try await expect(viewer).toHaveAttribute("data-header", "false")
-        // Its footer one row, scrolling sideways inside itself where its
-        // controls do not fit; neither it nor the viewer ever widens the
-        // page (user, 2026-11-03).
+        // Its footer controls stay on one vertically centered row with no
+        // horizontal overflow; on narrow containers (< 440px) the options move
+        // behind the overflow menu button. Neither it nor the viewer ever
+        // widens the page.
         let footer = try await viewer.evaluate(
           """
-          (v) => { const f = v.querySelector('.artifact-footer');
-            const items = [...f.children].filter((c) => c.getClientRects().length > 0);
-            const top = items[0].getBoundingClientRect().top;
-            return [items.every((c) => Math.abs(c.getBoundingClientRect().top - top) < 2),
-              getComputedStyle(f).overflowX === 'auto',
+          (v) => {
+            const f = v.querySelector('.artifact-footer');
+            const layout = f.querySelector('.artifact-footer-layout');
+            const centerY = (e) => { const b = e.getBoundingClientRect(); return b.top + b.height / 2; };
+            const flatten = (els) => els.flatMap((c) => getComputedStyle(c).display === 'contents' ? flatten([...c.children]) : [c]);
+            const items = flatten([...layout.children]).filter((c) => {
+              if (c.classList.contains('artifact-footer-menu')) return false;
+              const b = c.getBoundingClientRect();
+              return b.width > 0 && b.height > 0 && getComputedStyle(c).visibility !== 'hidden';
+            });
+            const cy = centerY(items[0]);
+            const overflowBtn = f.querySelector('.artifact-footer-overflow-btn');
+            const narrowOk = f.clientWidth >= 440 || (overflowBtn && overflowBtn.getBoundingClientRect().width > 0);
+            return [items.every((c) => Math.abs(centerY(c) - cy) < 2),
+              f.scrollWidth <= f.clientWidth + 1,
+              narrowOk,
               f.getBoundingClientRect().right <= v.getBoundingClientRect().right + 1,
               v.getBoundingClientRect().right <= innerWidth + 1,
               document.documentElement.scrollWidth <= innerWidth + 1,
-              f.scrollWidth, f.clientWidth, Math.round(v.getBoundingClientRect().width)].join(' '); }
+              f.scrollWidth, f.clientWidth, Math.round(v.getBoundingClientRect().width)].join(' ');
+          }
           """
         ).string ?? ""
         #expect(
-          footer.hasPrefix("true true true true true"),
-          "the footer one row, scrolling inside a viewer within the page: \(footer)")
+          footer.hasPrefix("true true true true true true"),
+          "the footer aligned with no overflow inside a viewer within the page: \(footer)")
 
         // Its XML switch is its own (a sentiment's value is its header, no
         // box of its own to switch: 2026-10-28).
+        let overflow = viewer.locator(".artifact-footer-overflow-btn")
+        if try await overflow.isVisible() { try await overflow.click() }
         try await viewer.locator(".artifact-xml-toggle button").click()
         try await expect(viewer).toHaveAttribute("data-raw", "true")
         try await viewer.locator(".artifact-xml-toggle button").click()
@@ -146,9 +164,9 @@ struct LexicoRecordArtifactsTests {
         try await expect(viewer).toHaveAttribute("data-header", "true")
         try await expect(viewer).toHaveAttribute("data-raw", "false")
 
-        // After the leaf's quotes, "View all (1)" to its quotes.
+        // After the leaf's quotes, "View all quotes" to its quotes.
         let all = row.locator(".sentiment-quotes-link")
-        try await expect(all).toHaveText("View all (1)")
+        try await expect(all).toHaveText("View all quotes")
         try await expect(all).toHaveAttribute("href", "/quotes?sentiment=\(leaf)")
         try await page.expectArtifactsUnclipped()
         try await page.expectNoErrors()
@@ -158,8 +176,8 @@ struct LexicoRecordArtifactsTests {
         try await all.click()
         try await expect(page).toHaveURL("/quotes?sentiment=\(leaf)")
         try await expect(page.locator(".quotes-content input[name='sentiment']")).toHaveValue(leaf)
-        try await expect(page.locator(".quotes-count")).toHaveText("1 quote")
-        let quote = page.locator(".quotes-content .attestation-view")
+        try await expect(page.locator(".records-count-view")).toHaveText("1 quote")
+        let quote = page.locator(".quotes-content .quote-view")
         try await expect(quote).toHaveCount(1)
         _ = try await quote.evaluate("(el) => { el.scrollIntoView({ block: 'center' }); return true }")
         try await expect(quote.locator(".artifact-view")).toHaveCount(1)
@@ -167,17 +185,16 @@ struct LexicoRecordArtifactsTests {
         try await page.expectArtifactsUnclipped()
         try await page.expectNoErrors()
 
-        // Its sentiments counted per level in the record's sidebar, as text:
-        // both explicated, a disc beside the count; no single level.
+        // Its record level in the sidebar: Explicated with its icon.
         try await page.openHydrated(scratchWord.path)
         if width.isPhone {
           try await page.locator("[aria-label='Open menu']").filter(visible: true).first.click()
         }
-        let counts = page.locator(".record-sidebar-view .record-level-counts-view").filter(visible: true).first
-        try await expect(counts).toBeVisible()
-        try await expect(counts.locator(".record-level-counts-level")).toHaveTexts(["\(width.depth) explicated"])
-        try await expect(counts.locator(".record-level-counts-level .icon-view")).toHaveCount(1)
-        try await expect(page.locator(".record-sidebar-view .record-level-view")).toHaveCount(0)
+        let level = page.locator(".record-sidebar-view .record-level-view").filter(visible: true).first
+        try await expect(level).toBeVisible()
+        try await expect(level.locator(".record-level-level")).toHaveAttribute("data-level", "explicated")
+        try await expect(level.locator(".record-level-level")).toHaveText("Explicated")
+        try await expect(level.locator(".record-level-level .icon-view")).toHaveCount(1)
         try await page.expectArtifactsUnclipped()
       }
     } catch {

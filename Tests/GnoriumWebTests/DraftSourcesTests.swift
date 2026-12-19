@@ -186,7 +186,7 @@ struct DraftSourcesTests {
       #expect(posted.contains("Bought of Sir Henry Bunbury.") && posted.contains("Sold by Sir Henry Bunbury."), "both quotes: \(posted)")
       #expect(!posted.contains("certaint"), "no quote's certainty is posted: \(posted)")
       // The step's support back (open its modal from the restored live DAG), posted in its row.
-      try await page.locator(".origin-field-view .origin-dag-node[data-origin-step-key='\(stepKey)']").click()
+      try await page.locator(".origin-field-view .graph-dag-node[data-origin-step-key='\(stepKey)']").click()
       try await expect(step.locator("dialog.origin-field-modal")).toHaveAttribute("open")
       try await expect(stepCitations).toHaveCount(1)
       try await expect(stepSource.locator("input[name$='-source-url-title']")).toHaveValue("A History of the Origin")

@@ -2,26 +2,37 @@ import Foundation
 import WebTests
 
 extension Page {
-  /// Fails where a reader is clipped or widens the page (user, 2026-11-03:
-  /// the page never widens for it; its footer is one row that scrolls
-  /// sideways inside itself where its controls do not fit): its footer one
-  /// row, scrolling on its own; the reader no wider than the screen; no
-  /// ancestor of it that hides or scrolls overflow narrower than it; and the
-  /// page's fixed and sticky chrome on screen scrolled fully sideways.
+  /// Fails where a reader is clipped or widens the page: its footer controls
+  /// aligned on one row (or behind the narrow overflow menu) with no
+  /// horizontal overflow; the reader no wider than the screen; no ancestor of
+  /// it that hides or scrolls overflow narrower than it; and the page's fixed
+  /// and sticky chrome on screen scrolled fully sideways.
   func expectArtifactsUnclipped(file: String = #fileID, filePath: String = #filePath, line: Int = #line) async throws {
     let problems = try await evaluate(
       """
       (() => {
         const out = [];
+        const centerY = (e) => { const b = e.getBoundingClientRect(); return b.top + b.height / 2; };
+        const flatten = (els) => els.flatMap((c) => getComputedStyle(c).display === 'contents' ? flatten([...c.children]) : [c]);
         for (const v of document.querySelectorAll('.artifact-view')) {
           if (!v.getClientRects().length) continue;
           const r = v.getBoundingClientRect();
           if (r.right + scrollX > innerWidth + 1) out.push('a reader wider than the screen');
           const footer = v.querySelector('.artifact-footer');
-          const items = footer ? [...footer.children].filter((c) => c.getClientRects().length > 0) : [];
-          if (items.length && !items.every((c) => Math.abs(c.getBoundingClientRect().top - items[0].getBoundingClientRect().top) < 2))
-            out.push('a footer on two rows');
-          if (footer && getComputedStyle(footer).overflowX !== 'auto') out.push('a footer that cannot scroll on its own');
+          const layout = footer ? footer.querySelector('.artifact-footer-layout') : null;
+          const items = layout
+            ? flatten([...layout.children]).filter((c) => {
+                if (c.classList.contains('artifact-footer-menu')) return false;
+                const b = c.getBoundingClientRect();
+                return b.width > 0 && b.height > 0 && getComputedStyle(c).visibility !== 'hidden';
+              })
+            : (footer ? [...footer.children].filter((c) => c.getClientRects().length > 0) : []);
+          if (items.length && !items.every((c) => Math.abs(centerY(c) - centerY(items[0])) < 2))
+            out.push('a footer with misaligned controls');
+          if (footer && footer.scrollWidth > footer.clientWidth + 1)
+            out.push('a footer that overflows horizontally');
+          if (footer && footer.getBoundingClientRect().right > r.right + 1)
+            out.push('a footer wider than its reader');
           for (let e = v.parentElement; e && e !== document.body; e = e.parentElement) {
             const ox = getComputedStyle(e).overflowX;
             if (ox === 'visible') continue;

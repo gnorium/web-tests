@@ -45,7 +45,7 @@ struct TextOnlyReaderTests {
         """)
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
         try await page.openHydrated("/mission-control/figurants/lexicographic/\(figurant)")
-        let quote = page.locator(".attestation-view").first
+        let quote = page.locator(".quote-view").first
         try await expect(quote, timeout: .seconds(15)).toBeAttached()
         _ = try await quote.evaluate("(el) => { el.scrollIntoView({ block: 'center' }); return true }")
         let viewer = quote.locator(".artifact-view")
@@ -83,8 +83,9 @@ struct TextOnlyReaderTests {
           """
           (m) => { const l = m.querySelector("[data-layer='rendering']");
             const marks = [...l.querySelectorAll('.tei-highlight')].filter((e) => !e.parentElement.closest('.tei-highlight'));
+            const bg = (e) => { const c = getComputedStyle(e).backgroundColor; return c !== 'rgba(0, 0, 0, 0)' ? c : getComputedStyle(e, '::before').backgroundColor; };
             return marks.length > 0 && marks.map((e) => e.textContent).join('').replace(/\\s+/g, '') === l.textContent.replace(/\\s+/g, '')
-              && marks.every((e) => getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)'); }
+              && marks.every((e) => bg(e) !== 'rgba(0, 0, 0, 0)'); }
           """
         ).bool
         #expect(violet == true, "all of its text the quote, violet")
@@ -102,6 +103,9 @@ struct TextOnlyReaderTests {
         try await Task.sleep(for: .milliseconds(600))
         let after = try await markup.evaluate(zoom).string ?? ""
         #expect(before != after, "the wheel zooms the text: \(before) → \(after)")
+        if layout == .phone {
+          try await footer.locator(".artifact-footer-overflow-btn").click()
+        }
         try await footer.locator(".artifact-reflow-toggle button").click()
         try await expect(viewer).toHaveAttribute("data-reflow", "true")
         let wrapped = try await markup.locator(".tei-line").first.evaluate("(l) => getComputedStyle(l).whiteSpace").string ?? ""

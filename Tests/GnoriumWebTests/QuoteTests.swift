@@ -64,7 +64,7 @@ struct QuoteTests {
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated(word.path)
         try await page.locator("#record-row-\(word.leaf)-fold").click()
-        let reader = page.locator("#record-row-\(word.leaf) .attestation-view .testament-view")
+        let reader = page.locator("#record-row-\(word.leaf) .quote-view .testament-view")
         let header = reader.locator(".artifact-header-row")
         let picker = header.locator(".testament-quoted-pages")
         let trigger = picker.locator(".dropdown-trigger")
@@ -214,9 +214,9 @@ struct QuoteTests {
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated(scratchWord.path)
         let row = page.locator("#record-row-\(scratchWord.leaf)")
-        let attestation = row.locator(".attestation-view")
+        let attestation = row.locator(".quote-view")
         // Closed, its quote is not fetched.
-        try await expect(row.locator(".attestation-quote")).toHaveAttribute("data-loaded", "false")
+        try await expect(row.locator(".quote-view-slot")).toHaveAttribute("data-loaded", "false")
         let fetchedBefore = try await page.evaluate(
           "performance.getEntriesByType('resource').filter(e => e.name.includes('/quote?')).length")
         #expect(fetchedBefore == .number(0))
@@ -232,7 +232,7 @@ struct QuoteTests {
         try await expect(attestation.locator(".quote-source-view")).toHaveCount(0)
         try await expect(attestation.locator(".quote-source-quote")).toHaveCount(0)
         try await expect(attestation.locator(".quote-source-actions")).toHaveCount(0)
-        try await expect(attestation.locator(".attestation-quote > .chicago-citation-view")).toHaveCount(0)
+        try await expect(attestation.locator(".quote-view-slot > .chicago-citation-view")).toHaveCount(0)
         try await expect(attestation.locator(".breadcrumb-view")).toHaveCount(0)
         try await expect(attestation.locator(".header-view")).toHaveCount(0)
         try await expect(
@@ -271,6 +271,8 @@ struct QuoteTests {
         let xml = quote.locator(".tei-page[data-active='true'] .tei-page-raw .code-code").first
         try await expect(xml.locator("[data-code-kind]")).toHaveCount(0)
         let toggle = quote.locator(".artifact-xml-toggle button").first
+        let overflow = quote.locator(".artifact-footer-overflow-btn").first
+        if try await overflow.isVisible() { try await overflow.click() }
         try await toggle.click()
         try await expect(xml).toBeVisible()
         try await expect(xml).toContainText("scratchword")
@@ -297,7 +299,9 @@ struct QuoteTests {
         try await expect(quote.locator("mark[data-highlight='sentence']").first).toHaveCSS("border-top-style", "none")
         let tints = try await quote.evaluate(
           """
-          box => { const tint = s => getComputedStyle(box.querySelector(`mark[data-highlight='${s}']`)).backgroundColor;
+          box => { const tint = s => { const el = box.querySelector(`mark[data-highlight='${s}']`);
+              const c = getComputedStyle(el).backgroundColor;
+              return c !== 'rgba(0, 0, 0, 0)' ? c : getComputedStyle(el, '::before').backgroundColor; };
             return tint('title') !== tint('sentence') && tint('title') !== 'rgba(0, 0, 0, 0)' }
           """)
         #expect(tints == .bool(true), "the word is not tinted apart from its sentence")
@@ -352,12 +356,12 @@ struct QuoteTests {
         try await page.openHydrated(objectPath)
         _ = try await page.evaluate(
           """
-          (() => { const slot = document.querySelector('.attestation-view');
+          (() => { const slot = document.querySelector('.quote-view');
             for (let d = slot.closest('.accordion-details'); d; d = d.parentElement.closest('.accordion-details'))
               if (!d.open) d.querySelector(':scope > .accordion-summary').click();
             slot.scrollIntoView({ block: 'center' }); return true })()
           """)
-        let objectQuote = page.locator(".attestation-view .testament-view").first
+        let objectQuote = page.locator(".quote-view .testament-view").first
         try await expect(objectQuote).toHaveCount(1)
         let objectAddress = try await objectQuote.evaluate(
           "(box) => box.closest('[data-quote-gloss]').getAttribute('data-quote-gloss')")
