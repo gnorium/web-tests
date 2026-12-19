@@ -100,8 +100,8 @@ struct ScratchWork {
       INSERT INTO bibliographic_figurants (id, batch_id, source_url, language, processing_status, title, class, edition, year, node_uuids_json, created_at)
         VALUES ('\(ids["figurant"]!)', '\(ids["submission"]!)', '\(source)', 'eng', 'pending', '\(title)', 'report', 'First edition', 1958,
           (SELECT jsonb_object_agg(key, value->>'uuid')::text FROM jsonb_each('\(shape)'::jsonb)), now());
-      INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, language, processing_status, committed_by_user_id, committed_at, created_at)
-        VALUES ('\(ids["overture"]!)', '\(ids["submission"]!)', '\(ids["figurant"]!)', '\(source)', 'eng', 'pending', '\(user)', now(), now());
+      INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, source_type, language, processing_status, committed_by_user_id, committed_at, created_at)
+        VALUES ('\(ids["overture"]!)', '\(ids["submission"]!)', '\(ids["figurant"]!)', '\(source)', 'iiif-manifest', 'eng', 'pending', '\(user)', now(), now());
       \(Self.corpus)
       INSERT INTO biblio_records (id, corpus_id, title, title_slug, class, language, genres, year, date_display, created_at, updated_at)
         VALUES ('\(ids["record"]!)', \(Self.corpusID), '\(title)', '\(slug)',

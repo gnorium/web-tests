@@ -131,7 +131,7 @@ struct OriginEvidenceTests {
         let second = rows.nth(1)
         let secondKey = try #require(try await second.getAttribute("data-origin-key"))
         // Open the second origin step's modal from the live DAG.
-        try await field.locator(".origin-dag-node[data-origin-step-key='\(secondKey)']").click()
+        try await field.locator(".graph-dag-node[data-origin-step-key='\(secondKey)']").click()
         try await expect(second.locator("dialog.origin-field-modal")).toHaveAttribute("open")
         // Open Supported by inside the step modal if closed.
         let supSummary = second.locator(".supported-by-accordion > .accordion-details > .accordion-summary").first
@@ -223,8 +223,8 @@ struct OriginEvidenceTests {
 
         // The revision's page draws the quote inside its origin step modal.
         try await page.openHydrated("\(overture)/revisions/\(revision)")
-        let quoteSlot = ".attestation-quote[data-quote-url*='card=quote']"
-        let fieldsSlot = ".attestation-quote[data-quote-url*='card=fields']"
+        let quoteSlot = ".quote-view-slot[data-quote-url*='card=quote']"
+        let fieldsSlot = ".quote-view-slot[data-quote-url*='card=fields']"
         try await expect(page.locator(".supported-by-view").locator(quoteSlot).first).toBeAttached()
         try await page.expectNoHorizontalOverflow()
 
@@ -269,7 +269,7 @@ struct OriginEvidenceTests {
           .toHaveText("Permitted")
         try await page.openHydrated(revised.work.path)
         // Open the second origin step's modal from the DAG and verify its Supported by attestation.
-        try await page.locator(".origin-view .origin-dag-node").filter(hasText: "Web tests source two").first.click()
+        try await page.locator(".origin-view .graph-dag-node").filter(hasText: "Web tests source two").first.click()
         let openModal = page.locator(".origin-view dialog.origin-step-modal[open]")
         try await expect(openModal).toHaveCount(1)
         let evidence = openModal.locator(".supported-by-view")
