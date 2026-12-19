@@ -29,10 +29,10 @@ struct SentimentEquivalentsTests {
       // Provisional, with no antecedent: a madrigal makes one vignette.
       _ = try TestAdmin.query(
         """
-        INSERT INTO lexico_record_versions (id, lexico_record_id, lexicographic_madrigal_id, status, provisional, record_json, created_at)
+        INSERT INTO lexico_record_vignettes (id, lexico_record_id, lexicographic_madrigal_id, status, provisional, record_json, created_at)
           SELECT '\(vignette)', lexico_record_id, NULL, status, true,
               jsonb_set(record_json::jsonb, '{senses,1,equivalents}', '\(term)')::text, now() + interval '1 second'
-            FROM lexico_record_versions WHERE id = '\(english.versionID)';
+            FROM lexico_record_vignettes WHERE id = '\(english.versionID)';
         """)
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
         // The English record lists the German word under the sentiment's Translations.
@@ -59,7 +59,7 @@ struct SentimentEquivalentsTests {
   }
 
   private func remove(vignette: String, words: [ScratchWord]) {
-    _ = try? TestAdmin.query("DELETE FROM lexico_record_versions WHERE id = '\(vignette)'")
+    _ = try? TestAdmin.query("DELETE FROM lexico_record_vignettes WHERE id = '\(vignette)'")
     for word in words { word.remove() }
   }
 }

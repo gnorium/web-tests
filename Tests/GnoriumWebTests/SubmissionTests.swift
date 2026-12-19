@@ -91,7 +91,7 @@ struct SubmissionTests {
       // The scratch work's testament is a print, as a permit writes it.
       _ = try TestAdmin.query(
         """
-        UPDATE biblio_record_versions
+        UPDATE biblio_record_vignettes
           SET metadata_json = replace(metadata_json, '"edition":"First edition"', '"edition":"First edition","carrier":"print"')
           WHERE id = '\(work.versionID)';
         """)
@@ -623,7 +623,7 @@ struct SubmissionTests {
       _ = try? TestAdmin.query(
         """
         BEGIN;
-        DELETE FROM lexico_record_versions WHERE lexico_record_id IN (SELECT id FROM lexico_records WHERE title = '\(title)');
+        DELETE FROM lexico_record_vignettes WHERE lexico_record_id IN (SELECT id FROM lexico_records WHERE title = '\(title)');
         DELETE FROM sentiments WHERE lemma = '\(title)';
         DELETE FROM lexicographic_overtures WHERE lexicographic_figurant_id IN
           (SELECT id FROM lexicographic_figurants WHERE title_form_json::json ->> 'title' = '\(title)');

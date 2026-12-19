@@ -100,7 +100,7 @@ struct ReaderHeaderTests {
       // The record's versions name the served manifest too.
       _ = try TestAdmin.query(
         """
-        UPDATE biblio_record_versions SET metadata_json = jsonb_set(metadata_json::jsonb, '{sourceUrl}', '"\(sourceURL)"')::text
+        UPDATE biblio_record_vignettes SET metadata_json = jsonb_set(metadata_json::jsonb, '{sourceUrl}', '"\(sourceURL)"')::text
           WHERE biblio_record_id = '\(work.recordID)';
         """)
       let viewport = layout.viewport(for: engine)
@@ -182,7 +182,7 @@ struct ReaderHeaderTests {
         // no canvas labels, and its one page has one).
         _ = try TestAdmin.query(
           """
-          UPDATE biblio_record_versions SET metadata_json = jsonb_set(metadata_json::jsonb, '{sourceUrl}', '"https://example.org/web-tests-none"')::text
+          UPDATE biblio_record_vignettes SET metadata_json = jsonb_set(metadata_json::jsonb, '{sourceUrl}', '"https://example.org/web-tests-none"')::text
             WHERE biblio_record_id = '\(work.recordID)';
           """)
         try await page.openHydrated(work.path)

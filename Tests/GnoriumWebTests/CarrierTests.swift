@@ -32,7 +32,7 @@ struct CarrierTests {
       // The article's version, as a permit writes it: contained in the host.
       _ = try TestAdmin.query(
         """
-        UPDATE biblio_record_versions
+        UPDATE biblio_record_vignettes
           SET metadata_json = replace(metadata_json, '"edition":"First edition"',
             '"edition":"First edition","carrier":"print","container":{"record":"\(host.recordID)","title":"\(host.title)","volumes":["1"],"pages":"3-5"}')
           WHERE id = '\(article.versionID)';

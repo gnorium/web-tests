@@ -24,7 +24,7 @@ struct EntriesAndCitationsTests {
   /// A work's version read for its citations: the one its citations count from.
   static func read(_ work: ScratchWork) -> String {
     """
-    INSERT INTO citation_extractions (id, biblio_record_version_id, testament_id, permitted_at, citations_version, count, extracted_at)
+    INSERT INTO citation_extractions (id, biblio_record_vignette_id, testament_id, permitted_at, citations_version, count, extracted_at)
       VALUES (gen_random_uuid(), '\(work.versionID)', '\(work.recordID)', now(), 'tei-bibl-ref-mentioned-v3', 0, now());
     """
   }
@@ -35,7 +35,7 @@ struct EntriesAndCitationsTests {
   {
     (1...count).map { line in
       """
-      INSERT INTO citations (id, biblio_record_version_id, biblio_record_id, testament_id, permitted_at, frame_id, page,
+      INSERT INTO citations (id, biblio_record_vignette_id, biblio_record_id, testament_id, permitted_at, frame_id, page,
         start_line, start_word, start_surface, end_line, end_word, end_surface, element, kind, surface, parts_json,
         language_code, status, cited_biblio_record_id, cited_lexico_record_id, resolved_at, created_at,
         entry_heading, entry_head)
@@ -51,7 +51,7 @@ struct EntriesAndCitationsTests {
   /// `canon`'s entry for a biblio-record or a lexico-record, headed `heading`, on page 3.
   static func entry(in canon: ScratchWork, heading: String, work: String? = nil, word: String? = nil) -> String {
     """
-    INSERT INTO entries (id, biblio_record_version_id, work_record_id, testament_id, permitted_at, frame_id, page,
+    INSERT INTO entries (id, biblio_record_vignette_id, work_record_id, testament_id, permitted_at, frame_id, page,
       start_line, start_word, start_surface, end_line, end_word, end_surface, kind, heading, parts_json, language_code,
       status, lexico_record_id, biblio_record_id, resolved_at, created_at)
       VALUES (gen_random_uuid(), '\(canon.versionID)', '\(canon.recordID)',
@@ -64,9 +64,9 @@ struct EntriesAndCitationsTests {
   static func clean(_ works: [ScratchWork]) -> String {
     let versions = works.map { "'\($0.versionID)'" }.joined(separator: ",")
     return """
-      DELETE FROM entries WHERE biblio_record_version_id IN (\(versions));
-      DELETE FROM citations WHERE biblio_record_version_id IN (\(versions));
-      DELETE FROM citation_extractions WHERE biblio_record_version_id IN (\(versions));
+      DELETE FROM entries WHERE biblio_record_vignette_id IN (\(versions));
+      DELETE FROM citations WHERE biblio_record_vignette_id IN (\(versions));
+      DELETE FROM citation_extractions WHERE biblio_record_vignette_id IN (\(versions));
       """
   }
 
@@ -96,16 +96,16 @@ struct EntriesAndCitationsTests {
       // A node is named by its UUID (0112, user 2026-10-12): the edition's,
       // which its row's anchor carries too.
       let targetNode = try TestAdmin.query(
-        "SELECT value->>'uuid' FROM biblio_record_versions, jsonb_each(shape_json::jsonb) WHERE id = '\(cited.versionID)' AND key LIKE 'edition-%';"
+        "SELECT value->>'uuid' FROM biblio_record_vignettes, jsonb_each(shape_json::jsonb) WHERE id = '\(cited.versionID)' AND key LIKE 'edition-%';"
       ).trimmingCharacters(in: .whitespacesAndNewlines)
       #expect(UUID(uuidString: targetNode) != nil, "the edition's UUID, not \(targetNode)")
       _ = try TestAdmin.query(
         """
         INSERT INTO inferred_citation_placements
-          (citation_id, biblio_record_id, target_version_id, node_id, basis_json, computed_at)
+          (citation_id, biblio_record_id, target_vignette_id, node_id, basis_json, computed_at)
           SELECT id, '\(citedID)', '\(cited.versionID)', '\(targetNode)',
             '{"method":"citation-context-v1","fields":["surrounding sentence"],"similarity":0.75,"margin":0.25,"exemplarIDs":[]}', now()
-          FROM citations WHERE biblio_record_version_id = '\(catalog.versionID)';
+          FROM citations WHERE biblio_record_vignette_id = '\(catalog.versionID)';
         """)
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated(cited.path)

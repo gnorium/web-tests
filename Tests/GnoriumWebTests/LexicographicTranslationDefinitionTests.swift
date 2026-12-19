@@ -38,24 +38,24 @@ struct LexicographicTranslationDefinitionTests {
       _ = try TestAdmin.query(
         """
         BEGIN;
-        UPDATE lexico_record_versions SET record_json = jsonb_set(record_json::jsonb, '{senses,1,usage,grammar}',
+        UPDATE lexico_record_vignettes SET record_json = jsonb_set(record_json::jsonb, '{senses,1,usage,grammar}',
             '["in seafaring use"]')::text
           WHERE id = '\(word.versionID)';
         -- The Arabic record translated: a version (status 2) permitted
         -- from a lexicographic epilogue, as the antecedent check requires.
-        INSERT INTO lexicographic_epilogues (id, lexico_record_id, lexico_record_version_id, sentiment_id, tei, target,
+        INSERT INTO lexicographic_epilogues (id, lexico_record_id, lexico_record_vignette_id, sentiment_id, tei, target,
             status, submitted_by_user_id, summary, value_translation_json, evaluated_at, evaluated_by_user_id)
           VALUES ('\(arabicAmendment)', '\(arabic.recordID)', '\(arabic.versionID)', '\(arabic.leaf)',
             '<sense><def>A leaf sense.</def></sense>', 'value', 'permitted', (SELECT id FROM users WHERE username = 'gnorium'),
             'Wrote the Arabic definition.', '{"languageCode":"ara","tei":"<def xml:lang=\\"ar\\">\(Self.arabic)</def>","confidence":"clear","reason":"Web tests."}', now(),
             (SELECT id FROM users WHERE username = 'gnorium'));
-        INSERT INTO lexico_record_versions (id, lexico_record_id, lexicographic_epilogue_id, status, record_json, created_at)
+        INSERT INTO lexico_record_vignettes (id, lexico_record_id, lexicographic_epilogue_id, status, record_json, created_at)
           SELECT gen_random_uuid(), lexico_record_id, '\(arabicAmendment)', 2,
               jsonb_set(record_json::jsonb, '{senses,1,tei}',
                 '"<sense><def>A leaf sense.</def><def xml:lang=\\"ar\\">\(Self.arabic)</def></sense>"')::text,
               now() + interval '1 second'
-            FROM lexico_record_versions WHERE id = '\(arabic.versionID)';
-        INSERT INTO lexicographic_epilogues (id, lexico_record_id, lexico_record_version_id, sentiment_id, tei, target,
+            FROM lexico_record_vignettes WHERE id = '\(arabic.versionID)';
+        INSERT INTO lexicographic_epilogues (id, lexico_record_id, lexico_record_vignette_id, sentiment_id, tei, target,
             status, submitted_by_user_id, summary, value_translation_json)
           VALUES ('\(amendment)', '\(word.recordID)', '\(word.versionID)', '\(word.leaf)',
             '<sense><def>A leaf sense.</def></sense>', 'value', 'pending', (SELECT id FROM users WHERE username = 'gnorium'),
@@ -147,7 +147,7 @@ struct LexicographicTranslationDefinitionTests {
     _ = try? TestAdmin.query(
       """
       BEGIN;
-      DELETE FROM lexico_record_versions WHERE lexicographic_epilogue_id IN
+      DELETE FROM lexico_record_vignettes WHERE lexicographic_epilogue_id IN
         (SELECT id FROM lexicographic_epilogues WHERE lexico_record_id IN (\(records)));
       DELETE FROM lexicographic_epilogues WHERE lexico_record_id IN (\(records));
       COMMIT;

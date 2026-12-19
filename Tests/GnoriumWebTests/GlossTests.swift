@@ -63,7 +63,7 @@ struct GlossTests {
       _ = try TestAdmin.query(
         """
         BEGIN;
-        UPDATE lexico_record_versions SET record_json = jsonb_set(record_json::jsonb, '{senses,1,equivalents}',
+        UPDATE lexico_record_vignettes SET record_json = jsonb_set(record_json::jsonb, '{senses,1,equivalents}',
             '[{"form":"\(german.title)","languageCode":"deu","recordPath":"\(german.path)#record-row-\(german.leaf)","equivalence":"broader"}]')::text
           WHERE id = '\(english.versionID)';
         COMMIT;

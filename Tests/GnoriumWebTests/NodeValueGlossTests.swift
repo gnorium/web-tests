@@ -25,7 +25,7 @@ struct NodeValueGlossTests {
     do {
       _ = try TestAdmin.query(
         """
-        UPDATE lexico_record_versions
+        UPDATE lexico_record_vignettes
           SET record_json = replace(record_json, '<def>A leaf sense.</def>',
             '<def>A leaf sense, as in <ref target=\\"\(work.path)\\">\(work.title)</ref>.</def>')
           WHERE id = '\(word.versionID)';

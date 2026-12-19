@@ -41,7 +41,7 @@ struct OriginTargetIdentityTests {
       _ = try TestAdmin.query(
         """
         BEGIN;
-        UPDATE lexico_record_versions SET record_json = jsonb_set(jsonb_set(jsonb_set(jsonb_set(record_json::jsonb,
+        UPDATE lexico_record_vignettes SET record_json = jsonb_set(jsonb_set(jsonb_set(jsonb_set(record_json::jsonb,
           '{senses,0,label}', '"\(label)"'), '{senses,1,label}', '"\(label)"'),
           '{senses,0,tei}', '"<sense><def>\(label)</def></sense>"'),
           '{senses,1,tei}', '"<sense><def>\(label)</def></sense>"')::text

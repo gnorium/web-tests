@@ -150,7 +150,7 @@ struct ScratchWord {
         VALUES ('\(ids["antiphon"]!)', '\(ids["figurant"]!)', '\(ids["overture"]!)', '\(user)', 'submitted', '\(language)', '\(title)', '\(titleForm)', now(), now());
       INSERT INTO lexicographic_madrigals (id, lexicographic_antiphon_id, lexico_record_id, proposed_content_json, processing_status, permitted_by_user_id, permitted_at, created_at, updated_at)
         VALUES ('\(ids["madrigal"]!)', '\(ids["antiphon"]!)', '\(ids["record"]!)', '{"record":\(vignette),"homographFlags":[],"evidenceRequests":[],"reasoning":"Web tests."}', \(pending ? "'pending', NULL, NULL" : "'permitted', '\(user)', now()"), now(), now());
-      INSERT INTO lexico_record_versions (id, lexico_record_id, lexicographic_madrigal_id, status, record_json, created_at)
+      INSERT INTO lexico_record_vignettes (id, lexico_record_id, lexicographic_madrigal_id, status, record_json, created_at)
         VALUES ('\(ids["version"]!)', '\(ids["record"]!)', '\(ids["madrigal"]!)', 1, '\(vignette)', now());
       COMMIT;
       """)
@@ -160,7 +160,7 @@ struct ScratchWord {
     _ = try? TestAdmin.query(
       """
       BEGIN;
-      DELETE FROM lexico_record_versions WHERE id = '\(ids["version"]!)';
+      DELETE FROM lexico_record_vignettes WHERE id = '\(ids["version"]!)';
       DELETE FROM lexicographic_madrigals WHERE id = '\(ids["madrigal"]!)';
       DELETE FROM lexicographic_antiphons WHERE id = '\(ids["antiphon"]!)';
       DELETE FROM lexicographic_overtures WHERE id = '\(ids["overture"]!)';

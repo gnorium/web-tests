@@ -30,7 +30,7 @@ struct AmendmentInsertionTests {
         """
         BEGIN;
         DELETE FROM inferred_citation_jobs WHERE record_id = '\(record)';
-        DELETE FROM biblio_record_versions WHERE biblio_record_id = '\(record)' AND id <> '\(work.versionID)';
+        DELETE FROM biblio_record_vignettes WHERE biblio_record_id = '\(record)' AND id <> '\(work.versionID)';
         DELETE FROM revisions WHERE revisable_id IN
           (SELECT id FROM bibliographic_madrigals WHERE biblio_record_id = '\(record)' AND id <> '\(work.madrigalID)');
         DELETE FROM bibliographic_madrigals WHERE biblio_record_id = '\(record)' AND id <> '\(work.madrigalID)';
@@ -41,12 +41,12 @@ struct AmendmentInsertionTests {
       // A printed witness with a copy: a volume node is offered
       // for it, and its copy hangs from its edition.
       let stood = try TestAdmin.query(
-        "SELECT shape_json FROM biblio_record_versions WHERE id = '\(work.versionID)';")
+        "SELECT shape_json FROM biblio_record_vignettes WHERE id = '\(work.versionID)';")
       let figurant = try #require(
         stood.firstMatch(of: /"edition-([0-9A-F-]+)"/).map { String($0.1) }, "\(stood)")
       _ = try TestAdmin.query(
         """
-        UPDATE biblio_record_versions
+        UPDATE biblio_record_vignettes
           SET metadata_json = replace(replace(metadata_json, 'https://example.org/web-tests', '\(fixture.baseURL)/manifest.json'), '"class":"report"', '"class":"report","carrier":"print","copyLabel":"Copy 1"'),
             -- A copy node of its own UUID over the manifest; every node
             -- it had keeps its own.
@@ -162,7 +162,7 @@ struct AmendmentInsertionTests {
         #expect(revisions == "0", "the fields are the object's first state")
         try await page.locator("button[form='madrigal-permit']").click()
         try await expect(page.locator(".mission-control-object-header-status-chip"), timeout: .seconds(15)).toHaveText("Permitted")
-        let published = try TestAdmin.query("SELECT shape_json FROM biblio_record_versions WHERE biblio_record_id = '\(record)' ORDER BY created_at DESC LIMIT 1;").trimmingCharacters(in: .whitespacesAndNewlines)
+        let published = try TestAdmin.query("SELECT shape_json FROM biblio_record_vignettes WHERE biblio_record_id = '\(record)' ORDER BY created_at DESC LIMIT 1;").trimmingCharacters(in: .whitespacesAndNewlines)
         // One Permit publishes the reviewed tree: its every node in the
         // place the object holds it, each parent node now keeping its own
         // fields (seeded from its witness, the inserted division's its
@@ -173,7 +173,7 @@ struct AmendmentInsertionTests {
         }
         #expect(try places(published) == places(stored), "\(published) vs \(stored)")
         #expect(published.contains("\"divisionNumber\":\"2\""), "\(published)")
-        let count = try TestAdmin.query("SELECT count(*) FROM biblio_record_versions WHERE biblio_record_id = '\(record)';").trimmingCharacters(in: .whitespacesAndNewlines)
+        let count = try TestAdmin.query("SELECT count(*) FROM biblio_record_vignettes WHERE biblio_record_id = '\(record)';").trimmingCharacters(in: .whitespacesAndNewlines)
         #expect(count == "2", "The amendment has one new published version")
         try await page.expectNoErrors()
         try await page.expectNoHorizontalOverflow()

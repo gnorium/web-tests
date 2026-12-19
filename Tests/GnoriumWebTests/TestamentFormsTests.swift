@@ -55,13 +55,13 @@ struct TestamentFormsTests {
     // The edition by its UUID, as every node is named (gnorium-server
     // 9eb095fd, 2026-10-12).
     let edition = try TestAdmin.query(
-      "SELECT shape_json::jsonb -> key ->> 'uuid' FROM biblio_record_versions, jsonb_object_keys(shape_json::jsonb) AS key WHERE id = '\(version)' AND key LIKE 'edition-%';"
+      "SELECT shape_json::jsonb -> key ->> 'uuid' FROM biblio_record_vignettes, jsonb_object_keys(shape_json::jsonb) AS key WHERE id = '\(version)' AND key LIKE 'edition-%';"
     ).trimmingCharacters(in: .whitespacesAndNewlines)
     let extraction = UUID().uuidString
     let citations = [UUID().uuidString, UUID().uuidString]
     func cite(_ id: String, _ surface: String, word: Int, node: String?) -> String {
       """
-      INSERT INTO citations (id, biblio_record_version_id, biblio_record_id, testament_id, permitted_at, frame_id, page,
+      INSERT INTO citations (id, biblio_record_vignette_id, biblio_record_id, testament_id, permitted_at, frame_id, page,
         start_line, start_word, start_surface, end_line, end_word, end_surface, element, kind, surface, parts_json,
         language_code, status, cited_biblio_record_id, cited_node_id, resolved_at,
         created_at, entry_head)
@@ -73,7 +73,7 @@ struct TestamentFormsTests {
     _ = try TestAdmin.query(
       """
       BEGIN;
-      INSERT INTO citation_extractions (id, biblio_record_version_id, testament_id, permitted_at, citations_version, count, extracted_at)
+      INSERT INTO citation_extractions (id, biblio_record_vignette_id, testament_id, permitted_at, citations_version, count, extracted_at)
         VALUES ('\(extraction)', '\(version)', '\(version)', now(), 'web-tests', 2, now());
       \(cite(citations[0], "The Placement Report", word: 1, node: nil))
       \(cite(citations[1], "Placement Rep.", word: 2, node: edition))

@@ -393,7 +393,7 @@ struct DraftListsTests {
               )
             )::text
         WHERE id = '\(work.madrigalID)';
-        UPDATE biblio_record_versions v
+        UPDATE biblio_record_vignettes v
         SET metadata_json = m.metadata_json, shape_json = m.shape_json
         FROM bibliographic_madrigals m
         WHERE v.id = '\(work.versionID)' AND m.id = '\(work.madrigalID)';

@@ -202,7 +202,7 @@ struct TestamentHeaderTests {
       let work = scratch.reading.work
       _ = try TestAdmin.query(
         """
-        UPDATE biblio_record_versions SET metadata_json = jsonb_set(metadata_json::jsonb, '{sourceUrl}', '"\(sourceURL)"')::text
+        UPDATE biblio_record_vignettes SET metadata_json = jsonb_set(metadata_json::jsonb, '{sourceUrl}', '"\(sourceURL)"')::text
           WHERE biblio_record_id = '\(work.recordID)';
         """)
       // A pending madrigal holding the same document, for its Revise page.

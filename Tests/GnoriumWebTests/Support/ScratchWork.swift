@@ -110,7 +110,7 @@ struct ScratchWork {
       \(chain.insert(overture: ids["overture"]!, user: user, metadata: metadata))
       INSERT INTO bibliographic_madrigals (id, thread_id, bibliographic_antiphon_id, biblio_record_id, proposed_content_json, metadata_json, shape_json, processing_status, permitted_by_user_id, permitted_at, created_at, updated_at)
         VALUES ('\(ids["madrigal"]!)', '\(ids["madrigal"]!)', '\(chain.antiphonID)', '\(ids["record"]!)', '\(Self.document)', '\(metadata)', '\(shape)', 'permitted', '\(user)', now(), now(), now());
-      INSERT INTO biblio_record_versions (id, biblio_record_id, bibliographic_madrigal_id, metadata_json, shape_json, status, created_at)
+      INSERT INTO biblio_record_vignettes (id, biblio_record_id, bibliographic_madrigal_id, metadata_json, shape_json, status, created_at)
         VALUES ('\(ids["version"]!)', '\(ids["record"]!)', '\(ids["madrigal"]!)', '\(metadata)', '\(shape)', 1, now());
       COMMIT;
       """)
@@ -124,7 +124,7 @@ struct ScratchWork {
     _ = try? TestAdmin.query(
       """
       BEGIN;
-      DELETE FROM biblio_record_versions WHERE id = '\(ids["version"]!)' AND NOT \(amended);
+      DELETE FROM biblio_record_vignettes WHERE id = '\(ids["version"]!)' AND NOT \(amended);
       DELETE FROM bibliographic_headers WHERE bibliographic_madrigal_id = '\(ids["madrigal"]!)' AND NOT \(amended);
       DELETE FROM bibliographic_madrigals WHERE id = '\(ids["madrigal"]!)' AND NOT \(amended);
       DELETE FROM bibliographic_antiphons WHERE id = '\(chain.antiphonID)' AND NOT \(amended);

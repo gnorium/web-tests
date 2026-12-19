@@ -69,7 +69,7 @@ struct OriginEvidenceTests {
           DELETE FROM biblio_record_origin_relations WHERE origin_id IN
             (SELECT id FROM biblio_record_origins WHERE biblio_record_id = '\(record)');
           DELETE FROM biblio_record_origins WHERE biblio_record_id = '\(record)';
-          DELETE FROM biblio_record_versions WHERE biblio_record_id = '\(record)'
+          DELETE FROM biblio_record_vignettes WHERE biblio_record_id = '\(record)'
             AND id <> '\(reading.work.versionID)';
           COMMIT;
           """)
@@ -104,7 +104,7 @@ struct OriginEvidenceTests {
         BEGIN;
         INSERT INTO survey_frames (id, witness_id, ordinal, label, frame_url)
           VALUES (gen_random_uuid(), '\(witness)', 1, '1', '\(image)/full/1300,/0/default.jpg');
-        UPDATE biblio_record_versions SET page_readings_json = json_build_object('\(image)', gen_random_uuid())::text
+        UPDATE biblio_record_vignettes SET page_readings_json = json_build_object('\(image)', gen_random_uuid())::text
           WHERE id = '\(quoted.versionID)';
         COMMIT;
         """)
@@ -255,7 +255,7 @@ struct OriginEvidenceTests {
         try await page.locator("button[form='madrigal-permit']").click()
         try await expect(page.locator("body"), timeout: .seconds(15)).toContainText("names no testament")
         let refused = try TestAdmin.query(
-          "SELECT count(*) FROM biblio_record_versions WHERE biblio_record_id = '\(revised.work.recordID)';"
+          "SELECT count(*) FROM biblio_record_vignettes WHERE biblio_record_id = '\(revised.work.recordID)';"
         ).trimmingCharacters(in: .whitespacesAndNewlines)
         #expect(refused == "1", "the refused Permit published a version")
 

@@ -18,7 +18,7 @@ struct DisabledPlaceholderTests {
     do {
       _ = try TestAdmin.query(
         """
-        UPDATE biblio_record_versions
+        UPDATE biblio_record_vignettes
           SET metadata_json = (metadata_json::jsonb || '{"workNote":"A note."}'::jsonb)::text
           WHERE id = '\(work.versionID)';
         """)

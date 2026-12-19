@@ -41,7 +41,7 @@ struct ScratchAssignment {
       INSERT INTO sentiment_assignments (reading_id, frame, word_id, surface, language_code, lemma, class, sentiment_uuid, assigned_by)
         VALUES ('\(nocturneID)', '\(image)', '\(wordID)', '\(surface)', 'eng', '\(lemma)', '\(wordClass)', '\(leaf)',
           'bibliographic_explication');
-      UPDATE biblio_record_versions SET page_readings_json = '{"\(image)": "\(nocturneID)"}' WHERE id = '\(testament.versionID)';
+      UPDATE biblio_record_vignettes SET page_readings_json = '{"\(image)": "\(nocturneID)"}' WHERE id = '\(testament.versionID)';
       COMMIT;
       """)
   }

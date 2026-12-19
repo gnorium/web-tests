@@ -29,7 +29,7 @@ struct ScratchReading {
         VALUES ('\(antiphonID)', '\(work.madrigalID)', '\(user)', '[]', 'submitted', now(), now());
       INSERT INTO bibliographic_madrigals (id, proposed_content_json, processing_status, biblio_record_id, bibliographic_antiphon_id, thread_id, metadata_json, created_at, updated_at)
         VALUES ('\(madrigalID)', '\(content)', 'pending', '\(work.recordID)', '\(antiphonID)', '\(madrigalID)',
-          (SELECT metadata_json FROM biblio_record_versions WHERE id = '\(work.versionID)'), now(), now());
+          (SELECT metadata_json FROM biblio_record_vignettes WHERE id = '\(work.versionID)'), now(), now());
       COMMIT;
       """)
   }

@@ -23,13 +23,13 @@ struct CitationsTests {
     _ = try TestAdmin.query(
       """
       BEGIN;
-      INSERT INTO citations (id, biblio_record_version_id, biblio_record_id, testament_id, permitted_at, frame_id, page,
+      INSERT INTO citations (id, biblio_record_vignette_id, biblio_record_id, testament_id, permitted_at, frame_id, page,
         start_line, start_word, start_surface, end_line, end_word, end_surface, element, kind, surface, parts_json,
         language_code, status, cited_biblio_record_id, resolved_at, created_at)
         VALUES ('\(citation)', '\(citing.versionID)', '\(citing.recordID)', '\(citing.recordID)',
           now(), 'c', 1, 1, 1, 'Report', 1, 1, 'Report', 'bibl', 'work', 'Report', '{}', 'eng', 'resolved',
           '\(cited.recordID)', now(), now());
-      INSERT INTO citation_extractions (id, biblio_record_version_id, testament_id, permitted_at, citations_version, count, extracted_at)
+      INSERT INTO citation_extractions (id, biblio_record_vignette_id, testament_id, permitted_at, citations_version, count, extracted_at)
         VALUES ('\(extraction)', '\(citing.versionID)', '\(citing.recordID)', now(), 'tei-bibl-ref-mentioned-v3', 1, now());
       COMMIT;
       """)

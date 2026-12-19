@@ -76,7 +76,7 @@ struct ScratchFirstPass {
     _ = try? TestAdmin.query(
       """
       BEGIN;
-      DELETE FROM lexico_record_versions WHERE lexicographic_overture_id = '\(overtureID)';
+      DELETE FROM lexico_record_vignettes WHERE lexicographic_overture_id = '\(overtureID)';
       DELETE FROM sentiments WHERE uuid = '\(sentimentID)';
       DELETE FROM sentiment_inventories WHERE language_code = 'eng' AND lemma = '\(title)' AND class = 'noun';
       \(records)

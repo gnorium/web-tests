@@ -47,7 +47,7 @@ struct PendingQuoteResolutionTests {
           DELETE FROM survey_frames WHERE witness_id = (SELECT bibliographic_figurant_id FROM bibliographic_overtures
             WHERE id = '\(reading.work.overtureID)');
           DELETE FROM inferred_citation_jobs WHERE record_id = '\(record)';
-          DELETE FROM biblio_record_versions WHERE biblio_record_id = '\(record)'
+          DELETE FROM biblio_record_vignettes WHERE biblio_record_id = '\(record)'
             AND id <> '\(reading.work.versionID)';
           COMMIT;
           """)

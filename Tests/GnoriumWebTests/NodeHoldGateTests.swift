@@ -38,7 +38,7 @@ struct NodeHoldGateTests {
       // madrigal as Submit Amendment does (`MissionControlController
       // .reopen`): one open, one discarded.
       let digitization = """
-        (SELECT (e.value ->> 'uuid')::uuid FROM biblio_record_versions v
+        (SELECT (e.value ->> 'uuid')::uuid FROM biblio_record_vignettes v
           CROSS JOIN LATERAL jsonb_each(v.shape_json::jsonb) e
           WHERE v.id = '\(work.versionID)' AND e.key LIKE 'manifest-%')
         """
@@ -46,12 +46,12 @@ struct NodeHoldGateTests {
         let palinode = UUID().uuidString
         let state = discarded ? "'discarded', now(), '\(admin.username)'" : "'pending', NULL, NULL"
         return """
-          INSERT INTO bibliographic_palinodes (id, biblio_record_id, biblio_record_version_id, submitted_by_user_id, shape_json, metadata_json, created_at)
+          INSERT INTO bibliographic_palinodes (id, biblio_record_id, biblio_record_vignette_id, submitted_by_user_id, shape_json, metadata_json, created_at)
             SELECT '\(palinode)', v.biblio_record_id, v.id, '\(user)', v.shape_json, v.metadata_json, now()
-            FROM biblio_record_versions v WHERE v.id = '\(work.versionID)';
+            FROM biblio_record_vignettes v WHERE v.id = '\(work.versionID)';
           INSERT INTO bibliographic_madrigals (id, thread_id, bibliographic_palinode_id, biblio_record_id, proposed_content_json, metadata_json, shape_json, held_testament_uuid, processing_status, discarded_at, discarded_by, created_at, updated_at)
             SELECT '\(id)', '\(id)', '\(palinode)', v.biblio_record_id, m.proposed_content_json, v.metadata_json, v.shape_json, \(digitization), \(state), now(), now()
-            FROM biblio_record_versions v JOIN bibliographic_madrigals m ON m.id = v.bibliographic_madrigal_id
+            FROM biblio_record_vignettes v JOIN bibliographic_madrigals m ON m.id = v.bibliographic_madrigal_id
             WHERE v.id = '\(work.versionID)';
           """
       }

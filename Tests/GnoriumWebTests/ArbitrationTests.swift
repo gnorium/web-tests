@@ -1638,7 +1638,7 @@ struct ArbitrationTests {
     }
     do {
       _ = try TestAdmin.query("""
-        INSERT INTO lexicographic_epilogues (id, lexico_record_id, lexico_record_version_id, sentiment_id, tei,
+        INSERT INTO lexicographic_epilogues (id, lexico_record_id, lexico_record_vignette_id, sentiment_id, tei,
           target, status, submitted_by_user_id, summary, value_translation_json)
           VALUES ('\(epilogue)', '\(word.recordID)', '\(word.versionID)', '\(word.leaf)',
             '<sense><def>A leaf sense.</def></sense>', 'value', 'pending', '\(user)', 'Web tests arbitration prompts.',

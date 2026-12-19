@@ -25,7 +25,7 @@ struct TestamentNoteTests {
     do {
       _ = try TestAdmin.query(
         """
-        UPDATE biblio_record_versions
+        UPDATE biblio_record_vignettes
           SET metadata_json = (metadata_json::jsonb
             || '{"editionNote":"\(Self.note)","workNote":"\(Self.workNote)"}'::jsonb)::text
           WHERE id = '\(work.versionID)';
@@ -280,7 +280,7 @@ struct TestamentNoteTests {
     do {
       _ = try TestAdmin.query(
         """
-        UPDATE biblio_record_versions
+        UPDATE biblio_record_vignettes
           SET metadata_json = replace(metadata_json, 'https://example.org/web-tests', '\(fixture.baseURL)/manifest.json')
           WHERE id = '\(work.versionID)';
         """)
