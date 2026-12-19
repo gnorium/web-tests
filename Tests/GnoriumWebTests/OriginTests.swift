@@ -42,7 +42,7 @@ struct OriginTests {
         """
         INSERT INTO biblio_record_origins (id, step_id, biblio_record_id, parent_id, position, target_record_id, typed_json, created_at)
           VALUES ('\(step)', gen_random_uuid(), '\(translation.recordID)', NULL, 0, NULL,
-            '{"language":"ang","title":"\(typed)","type":"treatise","date":{"era":"anno_domini","year":890,"yearQualifier":"circa"}}', now());
+            '{"language":"ang","title":"\(typed)","class":"treatise","date":{"era":"anno_domini","year":890,"yearQualifier":"circa"}}', now());
         INSERT INTO biblio_record_origin_relations (id, origin_id, position, relation)
           VALUES ('\(UUID().uuidString)', '\(step)', 0, 'translation_of'),
             ('\(UUID().uuidString)', '\(step)', 1, 'abridgment_of');
@@ -88,7 +88,7 @@ struct OriginTests {
         sql += """
           INSERT INTO biblio_record_origins (id, step_id, biblio_record_id, parent_id, position, target_record_id, typed_json, created_at)
             VALUES ('\(step)', gen_random_uuid(), '\(first.recordID)', \(parent), 0, NULL,
-              '{"language":"ang","title":"Web tests deep \(level + 1) \(first.suffix)","type":"treatise"}', now());
+              '{"language":"ang","title":"Web tests deep \(level + 1) \(first.suffix)","class":"treatise"}', now());
           INSERT INTO biblio_record_origin_relations (id, origin_id, position, relation)
             VALUES ('\(UUID().uuidString)', '\(step)', 0, 'translation_of');
 
@@ -245,7 +245,7 @@ struct OriginTests {
               )).observe(status, { attributes: true, attributeFilter: ['data-state'] });
             })()
             """)
-          for (suffix, value, name) in [("language", "lat", "Latin"), ("type", type, type)] {
+          for (suffix, value, name) in [("language", "lat", "Latin"), ("class", type, type)] {
             let dropdown = row.locator(".dropdown-view:has(#\(key)-\(suffix))")
             try await dropdown.locator(".dropdown-trigger").click()
             let search = dropdown.locator(".dropdown-search-input .search-input")
@@ -709,7 +709,7 @@ struct OriginTests {
       try await secondRelation.locator(".dropdown-option[data-value='adaptation_of']").click()
       try await secondRelation.locator(".dropdown-trigger").click()
       try await second.locator("input[name$='-title']").first.fill("Web tests typed work")
-      let secondType = second.locator(".dropdown-view:has(#\(secondKey)-type)")
+      let secondType = second.locator(".dropdown-view:has(#\(secondKey)-class)")
       try await expect(secondType.locator(".dropdown-option[data-value='other']")).toHaveCount(0)
       try await secondType.locator(".dropdown-trigger").click()
       try await secondType.locator(".dropdown-search-input .search-input").fill("Treatise")
@@ -768,7 +768,7 @@ struct OriginTests {
       #expect(secondPosted["relations"] as? [String] == ["adaptation_of"])
       let secondTyped = secondPosted["typed"] as? [String: Any] ?? [:]
       #expect(secondTyped["title"] as? String == "Web tests typed work")
-      #expect(secondTyped["type"] as? String == "treatise", "\(posted)")
+      #expect(secondTyped["class"] as? String == "treatise", "\(posted)")
       let date = secondTyped["date"] as? [String: Any] ?? [:]
       #expect(date["yearQualifier"] as? String == "range", "\(posted)")
       #expect(date["era"] as? String == "anno_domini")
@@ -900,7 +900,7 @@ struct OriginTests {
       try await expect(typedStep.locator("#origin-tree-step-1-relation")).toHaveValue("translation_of,abridgment_of")
       try await expect(typedStep.locator("#origin-tree-step-1-language")).toHaveValue("ang")
       try await expect(typedStep.locator("#origin-tree-step-1-name")).toHaveValue(typed)
-      try await expect(typedStep.locator("#origin-tree-step-1-type")).toHaveValue("treatise")
+      try await expect(typedStep.locator("#origin-tree-step-1-class")).toHaveValue("treatise")
       try await expect(typedStep.locator("#origin-tree-step-1-year-qualifier")).toHaveValue("circa")
       try await expect(typedStep.locator("#origin-tree-step-1-year")).toHaveValue("890")
       try await expect(openTypedModal.locator(".supported-by-view")).toHaveCount(0)
@@ -923,7 +923,7 @@ struct OriginTests {
       ).toHaveText(original.title)
       try await expect(recordStep.locator("a[href='\(original.path)']")).toHaveCount(0)
       try await expect(recordStep.locator("#origin-tree-step-1-1-relation")).toHaveValue("translation_of")
-      try await expect(recordStep.locator("#origin-tree-step-1-1-type")).toHaveValue("report")
+      try await expect(recordStep.locator("#origin-tree-step-1-1-class")).toHaveValue("report")
       try await expect(recordStep.locator("#origin-tree-step-1-1-year")).toHaveValue("1958")
       try await expect(recordStep.locator("#origin-tree-step-1-1-voice-item1-text-input")).toHaveValue(original.author)
       try await page.keyboard.press("Escape")
@@ -962,7 +962,7 @@ struct OriginTests {
       try await expect(wordRow.locator(".origin-field-add-child-wrap")).toBeVisible()
       for index in 0..<2 { try await expect(wordTyped.nth(index)).toBeVisible() }
       let wordKey = try await wordRow.getAttribute("data-origin-key") ?? ""
-      let wordType = wordRow.locator(".dropdown-view:has(#\(wordKey)-type)")
+      let wordType = wordRow.locator(".dropdown-view:has(#\(wordKey)-class)")
       try await expect(wordType.locator(".dropdown-option[data-value='verb']")).toHaveCount(1)
       try await expect(wordType.locator(".dropdown-option[data-value='other']")).toHaveCount(0)
       try await expect(wordRow.locator(".origin-field-typed .form-date-view")).toHaveCount(1)

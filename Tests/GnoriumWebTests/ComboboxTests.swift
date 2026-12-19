@@ -195,7 +195,7 @@ struct ComboboxTests {
     _ = try await page.evaluate(
       """
       (() => {
-        for (const [id, value] of [['work-language', 'eng'], ['work-type', 'report'], ['testament-rights-statement', 'noc_us']]) {
+        for (const [id, value] of [['work-language', 'eng'], ['work-class', 'report'], ['testament-rights-statement', 'noc_us']]) {
           const input = document.getElementById(id);
           input.value = value;
           input.dispatchEvent(new Event('change'));
@@ -294,7 +294,7 @@ struct ComboboxTests {
         _ = try await page.evaluate(
           """
           (() => {
-            for (const [id, value] of [['work-language', 'eng'], ['work-type', 'report'], ['testament-rights-statement', 'noc_us']]) {
+            for (const [id, value] of [['work-language', 'eng'], ['work-class', 'report'], ['testament-rights-statement', 'noc_us']]) {
               const input = document.getElementById(id);
               input.value = value;
               input.dispatchEvent(new Event('change'));

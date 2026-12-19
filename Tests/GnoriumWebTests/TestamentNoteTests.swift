@@ -120,7 +120,7 @@ struct TestamentNoteTests {
         _ = try await page.evaluate(
           """
           (() => {
-            for (const [id, value] of [['work-language', 'eng'], ['work-type', 'report']]) {
+            for (const [id, value] of [['work-language', 'eng'], ['work-class', 'report']]) {
               const input = document.getElementById(id);
               input.value = value;
               input.dispatchEvent(new Event('change'));

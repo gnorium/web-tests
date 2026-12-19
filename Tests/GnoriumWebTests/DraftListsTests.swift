@@ -188,7 +188,7 @@ struct DraftListsTests {
       try await page.openHydrated(Self.testamentForm)
       try await Self.dropDraft(page)
       _ = try await page.evaluate(
-        #"localStorage.setItem('gnorium:draft:' + location.pathname, JSON.stringify({"title": "Web tests kept title", "type": "play", "script": "Latn", "work-voice-item1-dropdown": "author", "work-voice-item1-text-input": "William Shakespeare", "work-voice-item2-dropdown": "translator", "work-voice-item2-text-input": "Web tests Voice Two", "work-genre-item1-text-input": "tragedy", "work-genre-item2-text-input": "Web tests typed genre"}))"#
+        #"localStorage.setItem('gnorium:draft:' + location.pathname, JSON.stringify({"title": "Web tests kept title", "class": "play", "script": "Latn", "work-voice-item1-dropdown": "author", "work-voice-item1-text-input": "William Shakespeare", "work-voice-item2-dropdown": "translator", "work-voice-item2-text-input": "Web tests Voice Two", "work-genre-item1-text-input": "tragedy", "work-genre-item2-text-input": "Web tests typed genre"}))"#
       )
       if restored {
         // The tab brought back: the page's parsed fields put back by the
@@ -399,7 +399,7 @@ struct DraftListsTests {
         WHERE v.id = '\(work.versionID)' AND m.id = '\(work.madrigalID)';
         INSERT INTO biblio_record_origins (id, biblio_record_id, position, typed_json, created_at, step_id)
         VALUES ('55555555-5555-4555-8555-555555555551', '\(work.recordID)', 0,
-          '{"language":"lat","title":"Gesta Danorum","type":"chronicle"}', now(),
+          '{"language":"lat","title":"Gesta Danorum","class":"chronicle"}', now(),
           '55555555-5555-4555-8555-555555555552');
         INSERT INTO biblio_record_origin_relations (id, origin_id, position, relation)
         VALUES ('55555555-5555-4555-8555-555555555553', '55555555-5555-4555-8555-555555555551', 0, 'adaptation_of');

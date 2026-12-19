@@ -73,7 +73,7 @@ struct ScratchWork {
     let metadata = """
       {"sourceUrl":\(encoded),"sourceType":"iiif-manifest","title":"\(title)",\
       "voices":[{"name":"\(author)","role":"author"}\(coauthor.map { #",{"name":"\#($0)","role":"author"}"# } ?? "")],\
-      "language":"eng","category":"report","edition":"First edition","year":1958,"genres":[],"isTranslation":false,\
+      "language":"eng","class":"report","edition":"First edition","year":1958,"genres":[],"isTranslation":false,\
       "translationChain":[],"activityStatements":[],"citations":[]}
       """
     // As at submission, the Figurant and the permitted tree share the
@@ -97,13 +97,13 @@ struct ScratchWork {
       """
       BEGIN;
       INSERT INTO submissions (id, user_id) VALUES ('\(ids["submission"]!)', '\(user)');
-      INSERT INTO bibliographic_figurants (id, batch_id, source_url, language, processing_status, title, type, edition, year, node_uuids_json, created_at)
+      INSERT INTO bibliographic_figurants (id, batch_id, source_url, language, processing_status, title, class, edition, year, node_uuids_json, created_at)
         VALUES ('\(ids["figurant"]!)', '\(ids["submission"]!)', '\(source)', 'eng', 'pending', '\(title)', 'report', 'First edition', 1958,
           (SELECT jsonb_object_agg(key, value->>'uuid')::text FROM jsonb_each('\(shape)'::jsonb)), now());
       INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, language, processing_status, committed_by_user_id, committed_at, created_at)
         VALUES ('\(ids["overture"]!)', '\(ids["submission"]!)', '\(ids["figurant"]!)', '\(source)', 'eng', 'pending', '\(user)', now(), now());
       \(Self.corpus)
-      INSERT INTO biblio_records (id, corpus_id, title, title_slug, type, language, genres, year, date_display, created_at, updated_at)
+      INSERT INTO biblio_records (id, corpus_id, title, title_slug, class, language, genres, year, date_display, created_at, updated_at)
         VALUES ('\(ids["record"]!)', \(Self.corpusID), '\(title)', '\(slug)',
           'report', 'eng', '[]', 1958, 'AD 1958', now(), now());
       \(voice)

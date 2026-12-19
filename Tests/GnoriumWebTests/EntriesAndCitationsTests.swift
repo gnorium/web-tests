@@ -17,7 +17,7 @@ struct EntriesAndCitationsTests {
   /// A scratch work retyped (a catalog, a dictionary…): its address moves
   /// with its type.
   static func retype(_ work: ScratchWork, _ type: String) throws -> String {
-    _ = try TestAdmin.query("UPDATE biblio_records SET type = '\(type)' WHERE id = '\(work.recordID)';")
+    _ = try TestAdmin.query("UPDATE biblio_records SET class = '\(type)' WHERE id = '\(work.recordID)';")
     return work.path.replacingOccurrences(of: "/report", with: "/\(type)")
   }
 
@@ -145,7 +145,7 @@ struct EntriesAndCitationsTests {
         try await page.expectNoHorizontalOverflow()
 
         // Filtered by type: the catalog alone.
-        try await page.openHydrated("\(cited.path)?type=catalog#record-mentioned-by")
+        try await page.openHydrated("\(cited.path)?class=catalog#record-mentioned-by")
         try await expect(page.locator("#record-mentioned-by .linked-biblio-records-item")).toHaveCount(1)
         try await expect(page.locator("#record-mentioned-by .linked-biblio-records-item")).toContainText(catalog.title)
 
@@ -220,7 +220,7 @@ struct EntriesAndCitationsTests {
         try await page.expectNoHorizontalOverflow()
 
         // Reference-type filtering on /biblio-records (`TestamentType.reference`).
-        let href = "/biblio-records?type=dictionary&type=glossary&type=thesaurus&type=concordance&type=encyclopedia&type=biographical-dictionary&type=gazetteer&type=catalog"
+        let href = "/biblio-records?class=dictionary&class=glossary&class=thesaurus&class=concordance&class=encyclopedia&class=biographical-dictionary&class=gazetteer&class=catalog"
         try await page.openHydrated(href)
         let results = page.locator(".records-results-view")
         try await expect(results.locator("a[href='\(dictionaryPath)']")).toHaveCount(1)

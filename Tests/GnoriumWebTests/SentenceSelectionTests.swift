@@ -208,7 +208,7 @@ struct SentenceSelectionTests {
           """
           (() => {
             const form = document.querySelector('.submit-sentiment-form');
-            const typeInput = form.querySelector("input[name='type']");
+            const typeInput = form.querySelector("input[name='class']");
             if (typeInput) { typeInput.value = 'noun'; }
             const valueInput = form.querySelector('#sentiment-value');
             if (valueInput) { valueInput.value = 'A test sense.'; valueInput.dispatchEvent(new Event('input', { bubbles: true })); }

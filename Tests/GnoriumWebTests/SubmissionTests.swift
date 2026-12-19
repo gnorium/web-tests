@@ -179,7 +179,7 @@ struct SubmissionTests {
 
     // The work.
     let name = "Web tests submission \(suffix)"
-    try await set(page, [("work-language", "eng"), ("work-type", "report")])
+    try await set(page, [("work-language", "eng"), ("work-class", "report")])
     try await apparatus.locator("input[name='title']").fill(name)
     try await apparatus.locator(
       "[data-item-list='work-voice'] [data-item-section='true']:not([data-item-template] *) .text-input-input"

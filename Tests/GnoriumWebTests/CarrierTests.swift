@@ -118,16 +118,16 @@ struct CarrierTests {
 
       // A type is identity: the work's Type and the container's are closed
       // lists, with no "Other".
-      for control in ["#work-type", "#container-type"] {
+      for control in ["#work-class", "#container-class"] {
         let dropdown = form.locator(".dropdown-view:has(\(control))").first
         try await expect(dropdown.locator(".dropdown-option[data-value='other']")).toHaveCount(0)
       }
-      try await expect(form.locator("input[name='container-type-other']")).toHaveCount(0)
+      try await expect(form.locator("input[name='container-class-other']")).toHaveCount(0)
 
       // The Container shows for a work that can be published in another
       // (a play: Hamlet in the First Folio) and hides for one that is itself
-      // a container kind (a journal), live as the Type changes.
-      let workType = form.locator(".dropdown-view:has(#work-type)")
+      // a container kind (a journal), live as the Class changes.
+      let workType = form.locator(".dropdown-view:has(#work-class)")
       let containerGroup = form.locator(".container-field-view")
       try await pick(workType, "journal")
       try await expect(containerGroup).toBeHidden()

@@ -140,7 +140,7 @@ struct ScratchWord {
       INSERT INTO submissions (id, user_id) VALUES ('\(ids["submission"]!)', '\(user)');
       INSERT INTO lemmas (id, citation_form, ascii_form, searchable_form, language_id, homograph_number, created_at, updated_at)
         VALUES ('\(ids["lemma"]!)', '\(title)', '\(asciiForm)', '\(asciiForm)', (SELECT id FROM languages WHERE iso639_3 = '\(language)'), 1, now(), now());
-      INSERT INTO lexico_records (id, lemma_id, title, language_code, version, type, romanized_title, created_at, updated_at)
+      INSERT INTO lexico_records (id, lemma_id, title, language_code, version, class, romanized_title, created_at, updated_at)
         VALUES ('\(ids["record"]!)', '\(ids["lemma"]!)', '\(title)', '\(language)', 1, 'noun', \(romanizedColumn), now(), now());
       INSERT INTO lexicographic_figurants (id, batch_id, language, title_form_json, anchors_json)
         VALUES ('\(ids["figurant"]!)', '\(ids["submission"]!)', '\(language)', '\(titleForm)', '[]');

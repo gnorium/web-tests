@@ -39,7 +39,7 @@ struct TypedIdentityPickTests {
           ".origin-field-typed > .form-items-view [data-item-section='true']:not([data-item-template] *)")
         try await voices.first.locator(".text-input-input").fill(work.author)
         try await Self.choose(row.locator(".dropdown-view:has(#\(key)-language)"), "eng", searching: "English")
-        try await Self.choose(row.locator(".dropdown-view:has(#\(key)-type)"), "report", searching: "Report")
+        try await Self.choose(row.locator(".dropdown-view:has(#\(key)-class)"), "report", searching: "Report")
         try await title.fill(work.title.lowercased())
         try await Task.sleep(for: .milliseconds(1500))
         try await expect(record).toHaveValue("")
@@ -89,8 +89,11 @@ struct TypedIdentityPickTests {
         try await expect(record, timeout: .seconds(15)).toHaveCount(1)
         try await expect(record).toHaveValue("")
 
-        // No URL, no record: the work's identity but for its title's case
-        // picks nothing.
+        // No URL, no record: the work's identity (including its voice) but
+        // for its title's case picks nothing.
+        let voices = source.locator(
+          ".quote-passage-own > .form-items-view [data-item-section='true']:not([data-item-template] *)")
+        try await voices.first.locator(".text-input-input").fill(work.author)
         try await Self.choose(
           source.locator(".dropdown-view:has(#quote-s1-source-url-language)"), "eng", searching: "English")
         try await Self.choose(
@@ -144,7 +147,7 @@ struct TypedIdentityPickTests {
 
         // The word's identity but for its title's case: nothing picked.
         try await title.fill(word.title.uppercased())
-        try await Self.choose(row.locator(".dropdown-view:has(#\(key)-type)"), "noun", searching: "Noun")
+        try await Self.choose(row.locator(".dropdown-view:has(#\(key)-class)"), "noun", searching: "Noun")
         try await Task.sleep(for: .milliseconds(1500))
         try await expect(record).toHaveValue("")
         try await expect(typed).toBeVisible()
@@ -191,7 +194,7 @@ struct TypedIdentityPickTests {
         let key = try await row.getAttribute("data-origin-key") ?? ""
         let record = row.locator(".origin-field-record input[name='\(key)-record']")
         try await Self.choose(row.locator(".dropdown-view:has(#\(key)-language)"), "eng", searching: "English")
-        try await Self.choose(row.locator(".dropdown-view:has(#\(key)-type)"), "noun", searching: "Noun")
+        try await Self.choose(row.locator(".dropdown-view:has(#\(key)-class)"), "noun", searching: "Noun")
         try await row.locator("#\(key)-form").fill("webtestscafe\u{301}\(suffix)")
         try await expect(record).toHaveValue(word.recordID)
         try await page.expectNoErrors()
@@ -222,7 +225,7 @@ struct TypedIdentityPickTests {
         """
         BEGIN;
         \(ScratchWork.corpus)
-        INSERT INTO biblio_records (id, corpus_id, title, title_slug, type, language, genres, year, date_display, created_at, updated_at)
+        INSERT INTO biblio_records (id, corpus_id, title, title_slug, class, language, genres, year, date_display, created_at, updated_at)
           SELECT gen_random_uuid(), \(ScratchWork.corpusID), '\(alike)', 'web-tests-placement-\(work.suffix)',
             'report', 'eng', '[]', 1958, 'AD 1958', now(), now()
           FROM generate_series(1, 101);
@@ -248,7 +251,7 @@ struct TypedIdentityPickTests {
           ".origin-field-typed > .form-items-view [data-item-section='true']:not([data-item-template] *)")
         try await voices.first.locator(".text-input-input").fill(work.author)
         try await Self.choose(row.locator(".dropdown-view:has(#\(key)-language)"), "eng", searching: "English")
-        try await Self.choose(row.locator(".dropdown-view:has(#\(key)-type)"), "report", searching: "Report")
+        try await Self.choose(row.locator(".dropdown-view:has(#\(key)-class)"), "report", searching: "Report")
         try await row.locator("#\(key)-title").fill(work.title)
         try await expect(record).toHaveValue(work.recordID)
         try await expect(row.locator(".origin-field-typed[data-origin-typed='true']")).toBeHidden()

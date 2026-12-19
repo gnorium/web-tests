@@ -32,7 +32,7 @@ struct ScratchLine {
     var sql = """
       BEGIN;
       INSERT INTO submissions (id, user_id) VALUES ('\(submissionID)', '\(user)');
-      INSERT INTO bibliographic_figurants (id, batch_id, source_url, language, processing_status, title, type, created_at)
+      INSERT INTO bibliographic_figurants (id, batch_id, source_url, language, processing_status, title, class, created_at)
         VALUES ('\(figurantID)', '\(submissionID)', 'https://example.org/web-tests', 'eng', 'pending', 'Web tests pedigree \(figurantID.prefix(8))', 'report', now());
       INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, language, processing_status, committed_by_user_id, committed_at, created_at)
         VALUES ('\(overtureID)', '\(submissionID)', '\(figurantID)', 'https://example.org/web-tests', 'eng', 'pending', '\(user)', now(), now());

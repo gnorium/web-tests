@@ -51,7 +51,7 @@ struct ScratchCommit {
       """
       BEGIN;
       INSERT INTO submissions (id, user_id) VALUES ('\(submissionID)', '\(user)');
-      INSERT INTO bibliographic_figurants (id, batch_id, source_url, language, processing_status, title, type, created_at)
+      INSERT INTO bibliographic_figurants (id, batch_id, source_url, language, processing_status, title, class, created_at)
         VALUES ('\(figurantID)', '\(submissionID)', '\(sourceURL)', 'eng', 'pending', 'Web tests commit \(figurantID.prefix(8))', 'report', now()),
                ('\(pendingFigurantID)', '\(submissionID)', '\(sourceURL)', 'eng', 'pending', 'Web tests commit \(pendingFigurantID.prefix(8))', 'report', now());
       INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, language, processing_status, created_at)

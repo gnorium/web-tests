@@ -69,7 +69,7 @@ struct ScratchQuatrain {
       """
       BEGIN;
       INSERT INTO submissions (id, user_id) VALUES ('\(submissionID)', '\(user)');
-      INSERT INTO bibliographic_figurants (id, batch_id, source_url, source_type, source_pages_json, language, processing_status, title, type, created_at)
+      INSERT INTO bibliographic_figurants (id, batch_id, source_url, source_type, source_pages_json, language, processing_status, title, class, created_at)
         VALUES ('\(figurantID)', '\(submissionID)', '\(source)', 'pdf', '\(pagesJSON)', 'eng', 'pending', '\(title)', 'report', now());
       INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, source_type, source_pages_json, language, processing_status, title, committed_by_user_id, committed_at, created_at)
         VALUES ('\(overtureID)', '\(submissionID)', '\(figurantID)', '\(source)', 'pdf', '\(pagesJSON)', 'eng', 'pending', '\(title)', '\(user)', now(), now());

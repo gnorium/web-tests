@@ -50,7 +50,7 @@ struct OriginDiffTests {
       let certaintyPart = certainty.map { #","certainty":"\#($0)""# } ?? ""
       // Each step's own id, the same on both sides of the revision.
       let id = ids[form, default: UUID().uuidString]
-      return #"{"id":"\#(id)","relations":["borrowed_from"]\#(certaintyPart),"typed":{"form":"\#(renamed ?? form)","type":"noun","language":"\#(language)","voices":[]\#(meaningPart)},"origins":[]}"#
+      return #"{"id":"\#(id)","relations":["borrowed_from"]\#(certaintyPart),"typed":{"form":"\#(renamed ?? form)","class":"noun","language":"\#(language)","voices":[]\#(meaningPart)},"origins":[]}"#
     }
     do {
       let user = try admin.column("id")
