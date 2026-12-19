@@ -75,12 +75,10 @@ struct GraphTests {
         try await page.openHydrated("/graph")
         try await expect(page.locator("meta[name='robots']")).toHaveAttribute("content", "index, follow")
         try await expect(page.locator(".graph-title")).toHaveText("Graph")
-        let query = page.locator("form.graph-query")
-        try await expect(query.locator(".graph-relation")).toHaveCount(1)
-        try await expectTexts(query.locator(".graph-word"), ["of"])
-        try await expect(query.getByRole(.combobox, name: "Record")).toHaveCount(1)
-        // A card as the filter bar's, and no sidebar.
-        try await expect(page.locator("form.graph-query.query-card-view")).toHaveCount(1)
+        let query = page.locator("form.graph-slot-form")
+        try await expect(query.locator("#graph-query-dag.graph-dag-view")).toHaveCount(1)
+        try await expect(query.locator(".graph-slot-toolbar")).toHaveCount(1)
+        try await expect(query.locator("#graph-anchor-card")).toHaveCount(1)
         try await expect(page.locator("aside")).toHaveCount(0)
         // The swap icon (2026-10-03): the two arrows one above the other,
         // the same size, a clear gap between them, offset to fill a square,
@@ -90,7 +88,7 @@ struct GraphTests {
         let stacked = try await page.evaluate(
           """
           (() => {
-            const svg = document.querySelector('form.graph-query svg.arrow-left-right-icon-view');
+            const svg = document.querySelector('form.graph-slot-form svg.arrow-left-right-icon-view');
             const box = svg.getBoundingClientRect();
             const use = svg.querySelector('use');
             const symbol = use && document.getElementById(use.href.baseVal.slice(1));
@@ -123,22 +121,26 @@ struct GraphTests {
           })()
           """)
         #expect(stacked == .bool(true), "The swap arrows sit one above the other, centered together.")
-        let relations = query.locator(".graph-relation [data-dropdown-option='true']")
-        try await expect(relations.first).toHaveAttribute("data-display", "Mentions")
-        for plural in [
-          "Translations", "Expositions", "Derivatives", "Borrowings", "Affixes", "Back-formations", "Eponyms",
-          "Containers", "Equivalents", "Etymons",
+        // Open the Relation modal from the DAG edge pill.
+        try await query.locator("#graph-query-dag #graph-edge-pill-0").click()
+        let firstEdgeModal = page.locator("dialog#graph-edge-modal-0[open]")
+        try await expect(firstEdgeModal).toHaveCount(1)
+        let relations = firstEdgeModal.locator(".graph-relation [data-dropdown-option='true']")
+        try await expect(relations.first).toHaveAttribute("data-display", "Mention")
+        for noun in [
+          "Translation", "Exposition", "Derivative", "Borrowing", "Affix", "Back-formation", "Eponym",
+          "Container", "Equivalent", "Etymon",
         ] {
-          try await expect(query.locator(".graph-relation [data-display='\(plural)']")).toHaveCount(1)
+          try await expect(firstEdgeModal.locator(".graph-relation [data-display='\(noun)']")).toHaveCount(1)
         }
-        try await expect(page.locator("#graph-relation-dag")).toHaveCount(0)
+        try await expect(page.locator("#graph-query-dag")).toHaveCount(1)
         try await expect(page.locator(".filter-bar-view")).toHaveCount(0)
         // The open list never breaks a word: each word of each option on one line.
-        try await query.locator(".graph-relation .dropdown-trigger").click()
-        try await expect(query.locator(".graph-relation .dropdown-menu")).toBeVisible()
+        try await firstEdgeModal.locator(".graph-relation .dropdown-trigger").click()
+        try await expect(firstEdgeModal.locator(".graph-relation .dropdown-menu")).toBeVisible()
         let broken = try await page.evaluate(
           """
-          [...document.querySelectorAll("form.graph-query .graph-relation .dropdown-option-display-text")].flatMap(el => {
+          [...document.querySelectorAll("dialog#graph-edge-modal-0[open] .graph-relation .dropdown-option-display-text")].flatMap(el => {
             const text = el.firstChild; const out = []; let at = 0;
             for (const word of text.data.split(' ')) {
               const range = document.createRange(); range.setStart(text, at); range.setEnd(text, at + word.length);
@@ -149,67 +151,83 @@ struct GraphTests {
           """)
         #expect(broken == .array([]), "Words broken over lines: \(broken)")
         let inside = try await page.evaluate(
-          "(() => { const m = document.querySelector('form.graph-query .graph-relation .dropdown-menu').getBoundingClientRect(); return m.left >= 0 && m.right <= window.innerWidth + 1 })()")
+          "(() => { const m = document.querySelector('dialog#graph-edge-modal-0[open] .graph-relation .dropdown-menu').getBoundingClientRect(); return m.left >= 0 && m.right <= window.innerWidth + 1 })()")
         #expect(inside == .bool(true), "The open list stays inside the viewport.")
         await shoot(page, "relations", layout)
+        // First Escape closes the dropdown; second closes the Relation modal.
         try await page.keyboard.press("Escape")
+        try await expect(firstEdgeModal.locator(".graph-relation .dropdown-menu")).not.toBeVisible()
+        try await page.keyboard.press("Escape")
+        try await expect(firstEdgeModal).toHaveCount(0)
 
-        // The record chosen from its suggestions.
-        let record = query.getByRole(.combobox, name: "Record")
+        // The record chosen from its suggestions inside the anchor modal.
+        try await query.locator("#graph-query-dag #graph-anchor-card").click()
+        let anchorModal = page.locator("dialog#graph-anchor-modal[open]")
+        try await expect(anchorModal).toHaveCount(1)
+        let record = anchorModal.getByRole(.combobox, name: "Record")
         try await record.fill(cited.suffix)
-        let suggestion = query.locator("#graph-record-listbox [role='option']").filter(hasText: cited.title)
+        let suggestion = anchorModal.locator("#graph-record-listbox [role='option']").filter(hasText: cited.title)
         try await expect(suggestion.first).toBeVisible()
         try await suggestion.first.click()
         try await expect(query.locator("input[name='record']")).toHaveValue(cited.path)
+        try await anchorModal.locator("[data-dialog-close='true']").click()
+        try await expect(anchorModal).toHaveCount(0)
 
         // "Mentions of [the cited work]".
         try await page.openHydrated(Self.query(["mention-of"], record: cited.path))
         try await expect(page.locator("meta[name='robots']")).toHaveAttribute("content", "noindex, follow")
-        try await expect(page.locator(".records-count-view")).toContainText("1 mention")
         // Flipped (sentence form): "[the citing work] is mention of" lists the cited one.
         try await page.openHydrated(Self.query(["mention-of"], record: citing.path, extra: "&form=sentence"))
-        try await expect(page.locator(".records-count-view")).toContainText("1 record")
-        let named = page.locator(".graph-table tbody tr")
-        try await expect(named).toHaveCount(1)
-        try await expect(named.locator("a[href='\(cited.path)'] .breadcrumb-label-text")).toHaveText(cited.title)
-        try await expect(named.locator("a.graph-count")).toHaveAttribute(
-          "href", "\(citing.path)/citations?biblio-record=\(cited.recordID)&direction=cites")
-        try await page.openHydrated(Self.query(["mention-of"], record: cited.path))
-        let row = page.locator(".graph-table tbody tr")
-        try await expect(row).toHaveCount(1)
-        // The record the site's way: "Language › Title" over its type.
-        let listed = row.locator(".graph-record-view").first
-        try await expect(listed.locator("a[href='\(citing.path)'] .breadcrumb-label-context")).toHaveText("English")
-        try await expect(listed.locator("a[href='\(citing.path)'] .breadcrumb-label-text")).toHaveText(citing.title)
-        try await expect(listed.locator(".record-type-view")).toHaveCount(1)
-        let count = row.locator("a.graph-count")
-        try await expect(count).toHaveText("3 mentions")
-        try await expect(count).toHaveAttribute(
-          "href", "\(cited.path)/citations?biblio-record=\(citing.recordID)&direction=citations")
-        // The DAG drawing (OriginDAGView): subjects flow down into the record
-        // asked, edges named with wire-knockout pills and rectilinear arrows.
-        let drawing = page.locator("#graph-relation-dag")
-        try await expect(drawing).toHaveCount(1)
-        try await expectTexts(drawing.locator(".origin-dag-node .breadcrumb-label-text"), [citing.title, cited.title])
-        try await expectTexts(drawing.locator(".origin-dag-edge-label-text"), ["mention of"])
-        try await expect(drawing.locator(".origin-dag-wire")).toHaveCount(1)
-        try await expect(drawing.locator(".origin-dag-arrow")).toHaveCount(1)
-        let fits = try await drawing.locator(".origin-dag-frame").evaluate("el => el.getBoundingClientRect().right <= window.innerWidth + 1")
-        #expect(fits == .bool(true), "The drawing fits the page's width.")
-        // Zoom controls scale the DAG stage and reset back to 100%.
-        let dag = page.locator(".graph-dag-view").first
-        try await dag.locator("[data-graph-zoom='in']").click()
-        try await expect(dag.locator(".graph-dag-zoom-reset .button-label")).toHaveText("115%")
-        try await dag.locator(".graph-dag-zoom-reset").click()
-        try await expect(dag.locator(".graph-dag-zoom-reset .button-label")).toHaveText("100%")
-        // Clicking an edge pill opens its detail modal with Subject, Relation, Object, and Evidence.
-        try await drawing.locator(".origin-dag-edge-label").first.click()
-        let edgeModal = page.locator("dialog.graph-dag-edge-modal[open]")
-        try await expect(edgeModal).toHaveCount(1)
-        try await expect(edgeModal).toContainText("mention of")
-        try await expect(edgeModal).toContainText("3 mentions")
+        let citedNode = page.locator("#graph-query-dag .graph-dag-node").filter(hasText: cited.title)
+        try await expect(citedNode.locator("a[href='\(cited.path)'] .breadcrumb-label-text")).toHaveText(cited.title)
+        try await citedNode.locator(".record-label-meta").click()
+        let citedModal = page.locator("dialog.graph-dag-node-modal[open]")
+        try await expect(citedModal.locator("a[href='\(citing.path)/citations?biblio-record=\(cited.recordID)&direction=cites']")).toHaveCount(1)
         try await page.keyboard.press("Escape")
-        try await expect(edgeModal).toHaveCount(0)
+        try await expect(citedModal).toHaveCount(0)
+
+        try await page.openHydrated(Self.query(["mention-of"], record: cited.path))
+        let citingNode = page.locator("#graph-query-dag .graph-dag-node").filter(hasText: citing.title)
+        try await expect(citingNode).toHaveCount(1)
+        // The record the site's way: "Language › Title" over its kind and class.
+        try await expect(citingNode.locator("a[href='\(citing.path)'] .breadcrumb-label-context")).toHaveText("English")
+        try await expect(citingNode.locator("a[href='\(citing.path)'] .breadcrumb-label-text")).toHaveText(citing.title)
+        try await expect(citingNode.locator(".record-label-meta")).toContainText("Biblio-record")
+        try await expect(citingNode.locator(".record-label-meta")).toContainText("Report")
+        // The unified DAG drawing: subjects flow down into the record asked.
+        let drawing = page.locator("#graph-query-dag")
+        try await expect(drawing).toHaveCount(1)
+        try await expect(drawing).toHaveAttribute("data-graph-dag-zoomable", "true")
+        let initialZoom = try await drawing.getAttribute("data-graph-dag-zoom").flatMap { Int($0) }
+        if layout == .desktop {
+          #expect(initialZoom == 100, "Desktop fits at 100%, got \(String(describing: initialZoom))")
+        } else {
+          #expect((initialZoom ?? 0) > 0 && (initialZoom ?? 0) <= 100, "Phone fits within 100%, got \(String(describing: initialZoom))")
+        }
+        try await expectTexts(drawing.locator(".graph-dag-node .breadcrumb-label-text"), [citing.title, cited.title])
+        try await expectTexts(drawing.locator(".graph-dag-edge-label-text"), ["mention"])
+        try await expect(drawing.locator(".graph-dag-wire")).toHaveCount(1)
+        try await expect(drawing.locator(".graph-dag-arrow")).toHaveCount(1)
+        let fits = try await drawing.locator(".graph-dag-frame").evaluate("el => el.getBoundingClientRect().right <= window.innerWidth + 1")
+        #expect(fits == .bool(true), "The drawing fits the page's width.")
+        // ViewerZoom keyboard controls zoom in (+) and reset to fit (Escape).
+        let frame = drawing.locator(".graph-dag-frame")
+        try await expect(frame).toHaveAttribute("data-dag-viewer", "true")
+        try await expect(frame).toHaveAttribute("data-zoomed", "false")
+        try await frame.focus()
+        try await page.keyboard.press("+")
+        try await expect(frame).toHaveAttribute("data-zoomed", "true")
+        try await page.keyboard.press("Escape")
+        try await expect(frame).toHaveAttribute("data-zoomed", "false")
+        // Clicking the listed node's meta opens its detail modal with evidence ("3 mentions").
+        try await citingNode.locator(".record-label-meta").click()
+        let nodeModal = page.locator("dialog.graph-dag-node-modal[open]")
+        try await expect(nodeModal).toHaveCount(1)
+        try await expect(nodeModal).toContainText("mention")
+        try await expect(nodeModal).toContainText(citing.title)
+        try await expect(nodeModal).toContainText(cited.title)
+        let count = nodeModal.locator("a[href='\(cited.path)/citations?biblio-record=\(citing.recordID)&direction=citations']")
+        try await expect(count).toHaveText("3 mentions")
         // The records lists' filter bar, "All" never an option.
         let filters = page.locator(".filter-bar-view")
         try await expect(filters).toHaveCount(1)
@@ -220,107 +238,72 @@ struct GraphTests {
 
         // A filter narrows the records listed.
         try await page.openHydrated(Self.query(["mention-of"], record: cited.path, extra: "&language=eng"))
-        try await expect(page.locator(".graph-table tbody tr a[href='\(citing.path)']")).toHaveCount(1)
+        try await expect(page.locator("#graph-query-dag .graph-dag-node a[href='\(citing.path)']")).toHaveCount(1)
         try await page.openHydrated(Self.query(["mention-of"], record: cited.path, extra: "&language=fra"))
-        try await expect(page.locator(".records-count-view")).toContainText("0 mentions")
-        try await expect(page.locator(".graph-empty-message")).toHaveText("No mentions.")
+        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("No mentions.")
         // Voice name, the paths' records' voice names' atom: one name a row,
         // repeatable, the rows OR'd (user, 2026-10-08).
         let author = citing.author.lowercased().addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         try await page.openHydrated(
           Self.query(["mention-of"], record: cited.path, extra: "&voice=\(author)&voice=web%20tests%20nobody"))
-        try await expect(page.locator(".graph-table tbody tr a[href='\(citing.path)']")).toHaveCount(1)
+        try await expect(page.locator("#graph-query-dag .graph-dag-node a[href='\(citing.path)']")).toHaveCount(1)
         try await expect(page.locator(".filter-bar-view .filter-bar-row")).toHaveCount(2)
         try await expect(
           page.locator(".filter-bar-view .filter-bar-field-picker .dropdown-selected-text").filter(hasText: "Voice name")
         ).toHaveCount(2)
         try await page.openHydrated(Self.query(["mention-of"], record: cited.path, extra: "&voice=web%20tests%20nobody"))
-        try await expect(page.locator(".records-count-view")).toContainText("0 mentions")
+        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("No mentions.")
 
-        // None: said in words, no drawing.
+        // None: said in words on the empty slot node inside the DAG.
         try await page.openHydrated(Self.query(["container-of"], record: cited.path))
-        try await expect(page.locator(".records-count-view")).toContainText("0 containers")
-        try await expect(page.locator(".graph-empty-message")).toHaveText("No containers.")
-        try await expect(page.locator("#graph-relation-dag")).toHaveCount(0)
+        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("No containers.")
 
-        // No record: every pair, the record each is of in its own column.
+        // No record: every pair shown in the DAG.
         try await page.openHydrated(Self.query(["translation-of"], record: ""))
-        try await expect(page.locator(".records-count-view")).toContainText("pair")
         try await expect(page.locator(".filter-bar-view.query-card-view")).toHaveCount(1)
-        let pair = page.locator(".graph-table tbody tr").filter(hasText: translation.title)
-        try await expect(pair).toHaveCount(1)
-        try await expect(pair.locator("a[href='\(citing.path)']")).toHaveCount(1)
-        // Each end's column named after the relation: subjects by the
-        // plural, objects by the noun.
-        try await expectHeaders(page, listed: "Translations", last: "Translation of")
+        try await expect(page.locator("#graph-query-dag .graph-dag-node a[href='\(translation.path)']")).toHaveCount(1)
+        try await expect(page.locator("#graph-query-dag .graph-dag-node a[href='\(citing.path)']")).toHaveCount(1)
 
         // "+" adds a hop: "Translations of mentions of [the cited work]".
         try await page.openHydrated(Self.query(["translation-of"], record: cited.path))
-        try await expect(page.locator(".graph-empty-message")).toHaveText("No translations.")
-        try await page.locator("form.graph-query button[aria-label='Add a relation']").click()
-        let second = page.locator("form.graph-query .graph-hop").nth(1)
-        try await expect(second).toBeVisible()
+        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("No translations.")
+        try await page.locator("form.graph-slot-form button[aria-label='Add a relation']").click()
+        try await expect(page.locator("#graph-query-dag .graph-dag-edge-label")).toHaveCount(2)
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
-        try await expect(page.locator("form.graph-query input[name='record']")).toHaveValue(cited.path)
-        try await second.locator(".dropdown-trigger").click()
-        try await second.locator(".dropdown-option[data-value='mention-of']").click()
-        try await page.locator("form.graph-query button[type='submit']").filter(hasText: "Search").click()
-        try await expect(page.locator(".records-count-view")).toContainText("1 translation")
-        let chained = page.locator(".graph-table tbody tr")
-        try await expect(chained).toHaveCount(1)
-        try await expect(chained.locator("a[href='\(translation.path)']")).toHaveCount(1)
-        try await expect(chained.locator(".graph-via a[href='\(citing.path)']")).toHaveCount(1)
-        // "Translations of / incoming mentions of / [record]", laid out as the
-        // filter bar: each word on its control's line, + on the first hop
-        // and − on the second; a phone stacks the rest at full width, swap
-        // and Search last; a desktop ends the first hop's line with + and
-        // the actions and the second's with −.
-        try await expectTexts(page.locator("form.graph-query .graph-word"), ["of", "of"])
-        // Icon-only: the Codex add and subtract icons, no "+"/"−" character.
-        try await expect(page.locator("form.graph-query .graph-add")).toHaveText("")
-        try await expect(page.locator("form.graph-query .graph-add svg.plus-icon-view")).toHaveCount(1)
-        try await expect(page.locator("form.graph-query .graph-add")).toHaveAttribute("aria-label", "Add a relation")
-        try await expect(page.locator("form.graph-query .graph-remove")).toHaveText("")
-        try await expect(page.locator("form.graph-query .graph-remove svg.minus-icon-view")).toHaveCount(1)
-        let laidOut = try await page.evaluate(
-          """
-          (() => {
-            const q = document.querySelector('form.graph-query');
-            const r = s => q.querySelector(s).getBoundingClientRect();
-            const [first, second] = [...q.querySelectorAll('.graph-relation')].map(e => e.getBoundingClientRect());
-            const [of1, of2] = [...q.querySelectorAll('.graph-word')].map(e => e.getBoundingClientRect());
-            const add = r('.graph-add'), remove = r('a.graph-remove'), record = r('.graph-record');
-            const swap = r('.graph-swap'), search = r('.graph-search');
-            const middle = b => (b.top + b.bottom) / 2;
-            const worded = Math.abs(middle(of1) - middle(first)) < 2 && of1.left > first.right
-              && Math.abs(middle(of2) - middle(second)) < 2 && of2.left > second.right;
-            if (window.innerWidth <= 768) {
-              return worded && [add, remove, record, swap, search].every(b => Math.abs(b.width - q.querySelector('.graph-grid').getBoundingClientRect().width) < 1)
-                && add.top >= first.bottom && second.top >= add.bottom && remove.top >= second.bottom
-                && record.top >= remove.bottom && swap.top >= record.bottom && search.top >= swap.bottom;
-            }
-            return worded && Math.abs(middle(add) - middle(first)) < 2 && add.left > of1.right
-              && Math.abs(middle(swap) - middle(first)) < 2 && swap.left > add.right && search.left > swap.right
-              && Math.abs(middle(remove) - middle(second)) < 2 && remove.left > of2.right
-              && Math.abs(record.left - first.left) < 1 && record.top >= second.bottom;
-          })()
-          """)
-        #expect(laidOut == .bool(true), "The query is laid out as the filter bar (\(layout)).")
-        try await expect(page.locator("form.graph-query a.graph-remove[data-weight='subtle']")).toHaveCount(1)
-        try await expect(page.locator("form.graph-query button.graph-add[data-weight='subtle']")).toHaveCount(1)
-        try await expectHeaders(page, listed: "Translations", last: nil)
+        try await expect(page.locator("form.graph-slot-form input[name='record']")).toHaveValue(cited.path)
+        try await page.locator("#graph-query-dag #graph-edge-pill-1").click()
+        let secondEdgeModal = page.locator("dialog#graph-edge-modal-1[open]")
+        try await expect(secondEdgeModal).toHaveCount(1)
+        try await secondEdgeModal.locator(".graph-relation .dropdown-trigger").click()
+        try await secondEdgeModal.locator(".dropdown-option[data-value='mention-of']").click()
+        try await secondEdgeModal.locator("[data-dialog-close='true']").click()
+        try await expect(secondEdgeModal).toHaveCount(0)
+        try await page.locator("form.graph-slot-form button.graph-search").click()
+        try await expect(page.locator("#graph-query-dag .graph-dag-node a[href='\(translation.path)']")).toHaveCount(1)
+        try await expect(page.locator("#graph-query-dag .graph-dag-node a[href='\(citing.path)']")).toHaveCount(1)
+        try await expect(page.locator("#graph-query-dag .graph-dag-node a[href='\(cited.path)']")).toHaveCount(1)
+        // Toolbar controls keep their labels and icons, and stack/row cleanly via WrapToStackView.
+        try await expect(page.locator("form.graph-slot-form button.graph-add")).toHaveText("Relation")
+        try await expect(page.locator("form.graph-slot-form button.graph-add svg.plus-icon-view")).toHaveCount(1)
+        try await expect(page.locator("form.graph-slot-form button.graph-add")).toHaveAttribute("aria-label", "Add a relation")
+        try await expect(page.locator("form.graph-slot-form button.graph-add[data-weight='subtle']")).toHaveCount(1)
         try await expectTexts(
-          page.locator("#graph-relation-dag .origin-dag-node .breadcrumb-label-text"),
+          page.locator("#graph-query-dag .graph-dag-node .breadcrumb-label-text"),
           [translation.title, citing.title, cited.title])
         try await expectTexts(
-          page.locator("#graph-relation-dag .origin-dag-edge-label-text"), ["translation of", "mention of"])
+          page.locator("#graph-query-dag .graph-dag-edge-label-text"), ["translation", "mention"])
         await shoot(page, "chain", layout)
-        // Every hop after the first removable, by its −.
-        let removes = page.locator("form.graph-query a[aria-label='Remove this relation']")
+        // Every hop after the first removable from its Relation modal.
+        try await page.locator("#graph-query-dag #graph-edge-pill-1").click()
+        try await expect(secondEdgeModal).toHaveCount(1)
+        let removes = secondEdgeModal.locator("a[aria-label='Remove this relation']")
         try await expect(removes).toHaveCount(1)
+        try await expect(removes).toHaveText("Relation")
+        try await expect(removes.locator("svg.minus-icon-view")).toHaveCount(1)
+        try await expect(removes).toHaveAttribute("data-weight", "subtle")
         try await removes.click()
-        try await expect(page.locator("form.graph-query .graph-hop")).toHaveCount(1)
-        try await expect(page.locator(".graph-empty-message")).toHaveText("No translations.")
+        try await expect(page.locator("#graph-query-dag .graph-dag-edge-label")).toHaveCount(1)
+        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("No translations.")
 
         // A work's Origin opens the record-first form: "[this work] is
         // translation of" → what it translates, the arrow from it.
@@ -335,61 +318,53 @@ struct GraphTests {
         try await expect(origin.locator(".origin-section-tree")).toHaveCSS("row-gap", "8px")
         try await fromOrigin.click()
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
-        let sentence = page.locator("form.graph-query")
+        let sentence = page.locator("form.graph-slot-form")
         try await expect(sentence.locator("input[name='record']")).toHaveValue(translation.path)
-        // "[record] is / [translation] of" (user, 2026-09-30): "of" beside
-        // the dropdown, as "is" beside the record, never in its options.
-        try await expectTexts(sentence.locator(".graph-word"), ["is", "of"])
-        try await expect(sentence.locator(".graph-relation .dropdown-selected-text")).toHaveText("translation")
-        try await expect(sentence.locator(".graph-relation [data-display='adaptation']")).toHaveCount(1)
-        try await expect(sentence.locator(".graph-relation [data-display$=' of']")).toHaveCount(0)
-        let worded = try await page.evaluate(
-          """
-          (() => {
-            const q = document.querySelector('form.graph-query');
-            const [is, of] = [...q.querySelectorAll('.graph-word')].map(e => e.getBoundingClientRect());
-            const record = q.querySelector('.graph-record').getBoundingClientRect();
-            const relation = q.querySelector('.graph-relation').getBoundingClientRect();
-            const middle = b => (b.top + b.bottom) / 2;
-            return Math.abs(middle(is) - middle(record)) < 2 && is.left > record.right
-              && Math.abs(middle(of) - middle(relation)) < 2 && of.left > relation.right
-              && relation.top >= record.bottom && Math.abs(relation.left - record.left) < 1
-              && Math.abs(of.left - is.left) < 1;
-          })()
-          """)
-        #expect(worded == .bool(true), "Each word on its control's line, in one column (\(layout)).")
-        try await expect(page.locator(".records-count-view")).toContainText("1 record")
-        let translated = page.locator(".graph-table tbody tr")
-        try await expect(translated).toHaveCount(1)
-        try await expect(translated.locator("a[href='\(citing.path)']")).toHaveCount(1)
-        try await expect(translated.locator("a.graph-count")).toHaveAttribute("href", "\(translation.path)#origin")
-        // The objects listed, named by the noun: "Translation of".
-        try await expectHeaders(page, listed: "Translation of", last: nil)
+        try await expect(sentence.locator("input[name='form']")).toHaveValue("sentence")
+        try await sentence.locator("#graph-query-dag #graph-edge-pill-0").click()
+        let sentenceEdgeModal = page.locator("dialog#graph-edge-modal-0[open]")
+        try await expect(sentenceEdgeModal.locator(".graph-relation .dropdown-selected-text")).toHaveText("Translation")
+        try await expect(sentenceEdgeModal.locator(".graph-relation [data-display='Adaptation']")).toHaveCount(1)
+        try await expect(sentenceEdgeModal.locator(".graph-relation [data-display$=' of']")).toHaveCount(0)
+        try await page.keyboard.press("Escape")
+        try await expect(sentenceEdgeModal).toHaveCount(0)
+        let sentenceCiting = page.locator("#graph-query-dag .graph-dag-node").filter(hasText: citing.title)
+        try await expect(sentenceCiting.locator("a[href='\(citing.path)']")).toHaveCount(1)
+        try await sentenceCiting.locator(".record-label-meta").click()
+        let sentenceModal = page.locator("dialog.graph-dag-node-modal[open]")
+        try await expect(sentenceModal.locator("a[href='\(translation.path)#origin']")).toHaveCount(1)
+        try await page.keyboard.press("Escape")
+        try await expect(sentenceModal).toHaveCount(0)
         try await expectTexts(
-          page.locator("#graph-relation-dag .origin-dag-node .breadcrumb-label-text"), [translation.title, citing.title])
-        try await expectTexts(page.locator("#graph-relation-dag .origin-dag-edge-label-text"), ["translation of"])
+          page.locator("#graph-query-dag .graph-dag-node .breadcrumb-label-text"), [translation.title, citing.title])
+        try await expectTexts(page.locator("#graph-query-dag .graph-dag-edge-label-text"), ["translation"])
         // The arrow runs subject to object: the translation sits in rank 0 above the citing work in rank 1.
-        let rootRank = try await page.locator("#graph-relation-dag .origin-dag-node").first.getAttribute("data-dag-rank")
-        let targetRank = try await page.locator("#graph-relation-dag .origin-dag-node").nth(1).getAttribute("data-dag-rank")
+        let rootRank = try await page.locator("#graph-query-dag .graph-dag-node").first.getAttribute("data-dag-rank")
+        let targetRank = try await page.locator("#graph-query-dag .graph-dag-node").nth(1).getAttribute("data-dag-rank")
         #expect(rootRank == "0" && targetRank == "1", "Subject flows down to object: \(rootRank ?? "nil") -> \(targetRank ?? "nil")")
         await shoot(page, "record-first", layout)
         // The swap control (⇄, not reload) turns it round, the relation and
         // the record kept.
-        let swap = sentence.locator("button[aria-label='Put the relation first']")
+        let swap = sentence.locator("button[aria-label='Swap anchor to object']")
         try await expect(swap.locator("svg.arrow-left-right-icon-view")).toHaveCount(1)
         try await swap.click()
-        try await expectTexts(page.locator("form.graph-query .graph-word"), ["of"])
-        try await expect(page.locator("form.graph-query input[name='record']")).toHaveValue(translation.path)
-        try await expect(page.locator(".graph-empty-message")).toHaveText("No translations.")
+        try await expect(page.locator("form.graph-slot-form input[name='form']")).toHaveCount(0)
+        try await expect(page.locator("form.graph-slot-form button[aria-label='Swap anchor to subject']")).toHaveCount(1)
+        try await expect(page.locator("form.graph-slot-form input[name='record']")).toHaveValue(translation.path)
+        try await expect(page.locator("#graph-query-dag .graph-dag-node[data-linked='false'] .record-label-title")).toHaveText("No translations.")
 
-        // Chained, each hop's row "[noun] of".
+        // Chained, each hop's edge label uses its bare noun.
         try await page.openHydrated(
           Self.query(["translation-of", "mention-of"], record: translation.path, extra: "&form=sentence"))
-        try await expectTexts(page.locator("form.graph-query .graph-word"), ["is", "of", "of"])
+        try await expect(page.locator("form.graph-slot-form input[name='form']")).toHaveValue("sentence")
         try await expectTexts(
-          page.locator("form.graph-query .graph-relation .dropdown-selected-text"), ["translation", "mention"])
-        try await expectTexts(
-          page.locator("#graph-relation-dag .origin-dag-edge-label-text"), ["translation of", "mention of"])
+          page.locator("#graph-query-dag .graph-dag-edge-label-text"), ["translation", "mention"])
+        try await page.locator("#graph-query-dag #graph-edge-pill-0").click()
+        try await expect(page.locator("dialog#graph-edge-modal-0[open] .graph-relation .dropdown-selected-text")).toHaveText("Translation")
+        try await page.keyboard.press("Escape")
+        try await page.locator("#graph-query-dag #graph-edge-pill-1").click()
+        try await expect(page.locator("dialog#graph-edge-modal-1[open] .graph-relation .dropdown-selected-text")).toHaveText("Mention")
+        try await page.keyboard.press("Escape")
 
         // "Mentions of [the cited work]", as its Mentioned by opens it.
         try await page.openHydrated(cited.path)
@@ -398,8 +373,8 @@ struct GraphTests {
         try await expect(fromCitations).toHaveText("View in graph")
         // Opened by its address: the accordion is still opening under a tap.
         try await page.goto(try await fromCitations.getAttribute("href") ?? "")
-        try await expect(page.locator("form.graph-query input[name='record']")).toHaveValue(cited.path)
-        try await expect(page.locator(".graph-table tbody tr a[href='\(citing.path)']")).toHaveCount(1)
+        try await expect(page.locator("form.graph-slot-form input[name='record']")).toHaveValue(cited.path)
+        try await expect(page.locator("#graph-query-dag .graph-dag-node a[href='\(citing.path)']")).toHaveCount(1)
 
         // The records sidebars do not link it; the bare list is indexed, a
         // filtered one not.
@@ -418,19 +393,6 @@ struct GraphTests {
         throw WebTestError("\(error)\n…and cleaning up failed too: \(removal)")
       }
       throw error
-    }
-  }
-
-  /// The listed column's header, and the other end's (nil: no such column),
-  /// each found by its column's id (`GraphView`: "listed", "last"), its
-  /// label the text expected.
-  private func expectHeaders(_ page: Page, listed: String, last: String?) async throws {
-    try await expect(page.locator(".graph-table th[data-table-column-id='listed'] .table-header-label")).toHaveText(listed)
-    let lastHeader = page.locator(".graph-table th[data-table-column-id='last'] .table-header-label")
-    if let last {
-      try await expect(lastHeader).toHaveText(last)
-    } else {
-      try await expect(lastHeader).toHaveCount(0)
     }
   }
 
