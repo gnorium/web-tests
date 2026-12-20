@@ -99,10 +99,11 @@ struct LexicoRecordArtifactsTests {
         try await expect(row).toHaveAttribute("data-open-finished", "true")
         let attestation = row.locator(".quote-view")
         let viewer = attestation.locator(".artifact-view")
-        try await expect(viewer).toHaveCount(1)
-        // Quotes load lazily once scrolled into view (rootMargin 0px).
+        // Quotes load lazily once scrolled into view (rootMargin 0px); closed
+        // leaf sentiments omit the pre-fetch spinner frame to keep SSR lean.
         _ = try await attestation.evaluate("(el) => { el.scrollIntoView({ block: 'center' }); return true }")
         try await expect(attestation.locator(".quote-view-slot")).toHaveAttribute("data-loaded", "true")
+        try await expect(viewer).toHaveCount(1)
         // One artifact, its source named after its page's label (user,
         // 2026-11-09), no Source box or citation line over it.
         try await expect(attestation.locator(".quote-view-slot .quote-source-view")).toHaveCount(0)
@@ -118,8 +119,8 @@ struct LexicoRecordArtifactsTests {
         try await expect(viewer.locator(".artifact-header-toggle")).toHaveCount(1)
         try await expect(viewer).toHaveAttribute("data-header", "false")
         // Its footer controls stay on one vertically centered row with no
-        // horizontal overflow; on narrow containers (< 440px) the options move
-        // behind the overflow menu button. Neither it nor the viewer ever
+        // horizontal overflow; on narrow containers (< 504px) the options move
+        // behind the collapsible icon row trigger. Neither it nor the viewer ever
         // widens the page.
         let footer = try await viewer.evaluate(
           """
@@ -135,7 +136,7 @@ struct LexicoRecordArtifactsTests {
             });
             const cy = centerY(items[0]);
             const overflowBtn = f.querySelector('.artifact-footer-overflow-btn');
-            const narrowOk = f.clientWidth >= 440 || (overflowBtn && overflowBtn.getBoundingClientRect().width > 0);
+            const narrowOk = f.clientWidth >= 504 || (overflowBtn && overflowBtn.getBoundingClientRect().width > 0);
             return [items.every((c) => Math.abs(centerY(c) - cy) < 2),
               f.scrollWidth <= f.clientWidth + 1,
               narrowOk,
