@@ -373,7 +373,7 @@ struct DraftListsTests {
       let copyNodeID = "copy-\(figurant)"
       let copyMetadataPatch = """
         {"formerOwners":[{"id":"\(owner1)","name":"Sir Thomas Hanmer"},{"id":"\(owner2)","name":"Sir William Bunbury"}],\
-        "outgoingCitations":[\
+        "supports":[\
         {"id":"\(supA)","claims":[{"field":"formerOwners","row":"\(owner1)"},{"field":"formerOwners","row":"\(owner2)"}],\
         "quotes":[{"id":"\(qA)","anchors":[],"pending":{"text":"Hanmer to Bunbury.","title":"Catalog","voices":[]}}]},\
         {"id":"\(supB)","claims":[{"field":"formerOwners","row":"\(owner2)"}],\

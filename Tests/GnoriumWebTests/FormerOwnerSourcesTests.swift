@@ -141,7 +141,7 @@ struct FormerOwnerSourcesTests {
 
       // Posted as the copy's list: its claim the owner's row, its Source,
       // its form by place.
-      let json = page.locator("input[name='outgoing-citations-json-5']")
+      let json = page.locator("input[name='supports-json-5']")
       let posted = try await json.evaluate("(i) => i.value").string ?? ""
       #expect(posted.contains("\"claims\":[\"formerOwners:"), "its claim the owner's row: \(posted)")
       #expect(posted.contains("\"source\":"), "a new card posts its Source: \(posted)")
@@ -210,7 +210,7 @@ struct FormerOwnerSourcesTests {
       try await page.addForm(in: source, from: ".quote-typed-word[data-typed-word='4']")
       try await expect(marked).toHaveTexts(["Cavendish", "'tis"])
 
-      let json = page.locator("input[name='outgoing-citations-json-5']")
+      let json = page.locator("input[name='supports-json-5']")
       let posted = try await json.evaluate("(i) => i.value").string ?? ""
       #expect(
         posted.contains(#""forms":[[[{"surface":"Cavendish","word":3}],[{"surface":"'tis","word":4}]]]"#),

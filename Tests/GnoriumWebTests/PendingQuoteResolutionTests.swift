@@ -82,7 +82,7 @@ struct PendingQuoteResolutionTests {
       let step = UUID().uuidString
       let pending =
         #"[{"id":"\#(step)","relations":["based_on"],"typed":{"title":"Web tests source","voices":[]},"origins":[],"#
-        + #""outgoingCitations":[{"id":"\#(UUID().uuidString)","claims":[{"field":"origin","row":"\#(step)"}],"#
+        + #""supports":[{"id":"\#(UUID().uuidString)","claims":[{"field":"origin","row":"\#(step)"}],"#
         + #""quotes":[{"id":"\#(UUID().uuidString)","anchors":[],"#
         + #""pending":{"sourceURL":"\#(source)","images":[1,2],"text":"\#(Self.opening) \#(Self.rest)"}}]}]}]"#
       _ = try TestAdmin.query(
@@ -108,7 +108,7 @@ struct PendingQuoteResolutionTests {
       let anchors = try TestAdmin.query(
         """
         SELECT q -> 'anchors' FROM bibliographic_overtures,
-          jsonb_array_elements(origins_json::jsonb -> 0 -> 'outgoingCitations' -> 0 -> 'quotes') q
+          jsonb_array_elements(origins_json::jsonb -> 0 -> 'supports' -> 0 -> 'quotes') q
         WHERE id = '\(other.overtureID)';
         """
       )
