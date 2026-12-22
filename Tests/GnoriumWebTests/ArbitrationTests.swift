@@ -1018,7 +1018,7 @@ struct ArbitrationTests {
     // Its rotating marks stand still with it (user, 2026-10-21).
     try await expect(session).toHaveAttribute("data-replay-paused", "true")
     #expect(try await session.evaluate("""
-      el => [...el.querySelectorAll('.rotating-sector-shape, .rotating-ring-sector-shape, .rotating-ring-sector-with-disc-ring, .rotating-dotted-ring-sector-shape')]
+      el => [...el.querySelectorAll('.rotating-sector-shape, .rotating-ring-sector-shape, .rotating-ring-sector-with-disc-ring, .rotating-dotted-ring-sector-shape, .rotating-spoked-ring-sector-shape')]
         .every(shape => getComputedStyle(shape).animationPlayState === 'paused')
       """).bool == true, "Paused, the replayed session's marks are held")
     // A click on the track's 3/4: 90s, still paused.

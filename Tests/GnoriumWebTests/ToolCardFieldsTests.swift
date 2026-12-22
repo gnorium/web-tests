@@ -30,7 +30,8 @@ struct ToolCardFieldsTests {
   static let usage =
     #"[{"process":"explication","call_id":"model_1","provider":"DeepSeek","model":"deepseek-flash","input_tokens":23172,"output_tokens":1381,"reasoning_tokens":1241,"cost_usd":0.05463,"latency_ms":30312.5,"started_at":1,"finished_at":2}]"#
 
-  /// Each datum of the card as `depth|label=value`, a group's value `{}`.
+  /// Each datum of the card as `depth|label=value`, a group's value `{}`, a
+  /// table's value `table:col1,col2;r0c0|r0c1;r1c0|r1c1`.
   static func signature(_ id: String) -> String {
     """
     (() => {
@@ -39,7 +40,16 @@ struct ToolCardFieldsTests {
         let depth = 0;
         for (let p = d.parentElement; p && p !== card; p = p.parentElement) if (p.classList.contains('tool-field-group')) depth++;
         const label = d.querySelector(':scope > .datum-label').textContent.trim();
-        const value = d.classList.contains('tool-field-group') ? '{}' : d.querySelector(':scope > .datum-value').textContent.trim();
+        let value;
+        if (d.classList.contains('tool-field-group')) {
+          value = '{}';
+        } else if (d.classList.contains('tool-field-table')) {
+          const cols = [...d.querySelectorAll('thead th')].map(th => th.textContent.trim()).join(',');
+          const rows = [...d.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim()).join('|')).join(';');
+          value = 'table:' + cols + ';' + rows;
+        } else {
+          value = d.querySelector(':scope > .datum-value').textContent.trim();
+        }
         return depth + '|' + label + '=' + value;
       }).join('\\n');
     })()
@@ -115,7 +125,10 @@ struct ToolCardFieldsTests {
     }
     do {
       let user = try admin.column("id")
-      let trace = Self.blocks(prefix: "") + [["type": "text", "content": "Done."]]
+      let trace = Self.blocks(prefix: "") + [[
+        "type": "text",
+        "content": "Done.\n\n| Column | Identifier | Source | Detail |\n| --- | --- | --- | --- |\n| 1 | 01A27823-8FE8-8050-8402-8F59E419124E | https://example.org/long/path/for/horizontal/scroll/check | Verified wide markdown table row |\n",
+      ]]
       _ = try TestAdmin.query(
         """
         BEGIN;
@@ -227,16 +240,17 @@ struct ToolCardFieldsTests {
           try await expect(card.locator(".accordion-content .datum-view").first).toBeAttached()
           try await expect(card).toHaveAttribute("data-open-finished", "true")
         }
-        // White sends, gray sees: the thinking card, every card, and an
-        // argument datum on the page's base ground; the result box gray
-        // and its datums the read-only field's gray; no card alternates
-        // by depth (user, 2026-10-10).
+        // White sends, gray sees: the thinking card, every card, and arguments
+        // sit directly on the page's white ground; results, stubs, and tool
+        // schemas sit in gray `ToolResultBoxView`s with borderless transparent
+        // datums—no redundant input boxes or alternating depth tints.
         let grounds = try await page.evaluate("""
           (() => {
             const probe = document.createElement('span'); document.body.append(probe)
             const token = (name) => { probe.style.backgroundColor = 'var(--background-color-' + name + ')'; return getComputedStyle(probe).backgroundColor }
-            const [white, seen, field] = [token('base'), token('neutral-subtle'), token('disabled')]; probe.remove()
+            const [white, seen] = [token('base'), token('neutral-subtle')]; probe.remove()
             const bg = (el) => getComputedStyle(el).backgroundColor
+            const clear = (c) => c === 'rgba(0, 0, 0, 0)' || c === 'transparent'
             const cards = [...document.querySelectorAll('.computorium-session-output-thinking-rendered, .computorium-session-tool-call-rendered, .computorium-session-tools-rendered, .computorium-session-compaction-rendered')]
             const thinking = document.querySelector('.computorium-session-output-thinking-rendered')
             const argument = document.querySelector('#computorium-session-tool-ws .computorium-session-tool-call-args .datum-view > .datum-value')
@@ -244,8 +258,8 @@ struct ToolCardFieldsTests {
             const result = resultBox.querySelector('.datum-view > .datum-value')
             const boxes = [...document.querySelectorAll('.tool-result-box-view')]
             return {
-              thinking: bg(thinking) === white, argument: bg(argument) === white,
-              box: bg(resultBox) === seen, result: bg(result) === field && field !== white,
+              thinking: bg(thinking) === white, argument: clear(bg(argument)) && getComputedStyle(argument).borderTopWidth === '0px',
+              box: bg(resultBox) === seen, result: clear(bg(result)) && getComputedStyle(result).borderTopWidth === '0px' && seen !== white,
               cardCount: cards.length, boxCount: boxes.length,
               cardsOff: cards.filter(c => bg(c) !== white).map(c => c.className + '=' + bg(c)).join(','),
               boxesOff: boxes.filter(b => bg(b) !== seen).map(b => b.className + '=' + bg(b)).join(','),
@@ -254,8 +268,8 @@ struct ToolCardFieldsTests {
           })()
           """, as: Grounds.self)
         #expect(grounds.thinking, "The thinking card is white: \(grounds)")
-        #expect(grounds.argument, "An argument datum is white: \(grounds)")
-        #expect(grounds.box && grounds.result, "A result box and its datums are gray: \(grounds)")
+        #expect(grounds.argument, "An argument datum is borderless transparent on white card: \(grounds)")
+        #expect(grounds.box && grounds.result, "A result box is gray with borderless transparent datums: \(grounds)")
         #expect(grounds.cardCount >= 9 && grounds.cardsOff.isEmpty, "No card alternates: every card white: \(grounds)")
         #expect(grounds.boxCount >= 5 && grounds.boxesOff.isEmpty, "Every seen box gray: \(grounds)")
         #expect(grounds.surfaces == 0, "The transcript takes no depth tint: \(grounds)")
@@ -287,25 +301,46 @@ struct ToolCardFieldsTests {
             return [color('computorium-session-tool-rc') === green, color('computorium-session-tool-fx') === red, compaction === orange].join(' ')
           })()
           """, as: String.self) == "true true true", "ok green, failed red, compaction orange")
-        // The call's inputs and what came back stand 16 apart, further
-        // than the 8 between the datums inside either (user, 2026-10-10).
+        // The call's inputs and what came back stand 16 apart; fields inside a
+        // hairline list separate via 8px padding and 1px hairline borders.
         #expect(try await page.evaluate("""
           (() => {
-            const card = document.querySelector('#computorium-session-tool-rc').closest('.computorium-session-tool-call');
+            const card = document.querySelector('#computorium-session-tool-ws').closest('.computorium-session-tool-call');
             const content = card.querySelector('.accordion-content');
             const fields = card.querySelector('.computorium-session-tool-call-args');
-            return getComputedStyle(content).rowGap + ' ' + (fields ? getComputedStyle(fields).rowGap : '8px');
+            if (!fields) return 'missing-args';
+            return getComputedStyle(content).rowGap + ' ' + getComputedStyle(fields).rowGap;
           })()
-          """, as: String.self) == "16px 8px", "Inputs and output 16 apart, datums 8")
-        // A web search: its results under their own key, one nested group
-        // a page.
+          """, as: String.self) == "16px 0px", "Inputs and output 16 apart, hairline fields 0 gap")
+        // A web search: uniform array of 2 plain objects collapses into a
+        // horizontal-scroll hairline table in exact first-seen key order with
+        // no spurious vertical scrollbar.
         let search = try await page.evaluate(Self.signature("computorium-session-tool-ws"), as: String.self)
         for line in [
-          "0|query=sea", "0|results[0]={}", "1|url=https://example.org/page", "1|title=Page",
-          "1|published_date=2024-05-01", "1|text=The page's text.", "0|results[1]={}", "1|title=Other",
+          "0|query=sea",
+          "0|results=table:url,title,published_date,text;https://example.org/page|Page|2024-05-01|The page's text.;https://example.org/other|Other|—|Other text.",
         ] {
           #expect(search.contains(line), "web_search shows \(line): \(search)")
         }
+        #expect(try await page.evaluate("""
+          (() => {
+            const sc = document.querySelector('#computorium-session-tool-ws .tool-fields-table-scroll');
+            if (!sc) return false;
+            const cs = getComputedStyle(sc);
+            return cs.overflowY === 'hidden' && cs.flexShrink === '0' && sc.scrollHeight <= sc.clientHeight + 1
+              && cs.borderTopWidth === '0px' && cs.borderTopLeftRadius === '0px';
+          })()
+          """, as: Bool.self), "Auto-table scroll wrapper is sharp, unboxed, and never gets a spurious vertical scrollbar")
+        #expect(try await page.evaluate("""
+          (() => {
+            const groups = [...document.querySelectorAll('#computorium-session-tool-sp .tool-field-group:not(:last-child)')];
+            if (groups.length === 0) return false;
+            return groups.every(g => {
+              const v = g.querySelector(':scope > .datum-value');
+              return v && Math.abs(g.getBoundingClientRect().bottom - v.getBoundingClientRect().bottom) <= 1.5;
+            });
+          })()
+          """, as: Bool.self), "Nested group vertical rail meets its bottom hairline divider flush with no floating gap")
         // Nested objects recurse; an array of plain values is its text;
         // zero is a number and false a boolean; no JSON is printed.
         let saved = try await page.evaluate(Self.signature("computorium-session-tool-sp"), as: String.self)
@@ -323,14 +358,14 @@ struct ToolCardFieldsTests {
         // A datum box is large: 12 inside its 1px border (user, 2026-10-10).
         let wrappers = try await page.evaluate("""
           (() => {
-            const plain = [...document.querySelectorAll('#computorium-session-tool-sp .datum-view:not(.tool-field-group) > .datum-value')];
+            const plain = [...document.querySelectorAll('#computorium-session-tool-sp .datum-view:not(.tool-field-group):not(.tool-field-table) > .datum-value')];
             const bare = plain.every(v => v.children.length === 1 && v.firstElementChild.classList.contains('datum-text') && v.firstElementChild.children.length === 0);
             const block = document.querySelector('#computorium-session-tool-rc .tool-field-block');
             const field = block.closest('.datum-value');
             const cs = getComputedStyle(block);
             const flush = cs.borderTopWidth === '0px' && cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.paddingTop === '0px'
-              && block.getBoundingClientRect().top - field.getBoundingClientRect().top <= 13.5
-              && field.getBoundingClientRect().bottom - block.getBoundingClientRect().bottom <= 13.5;
+              && block.getBoundingClientRect().top - field.getBoundingClientRect().top <= 1.5
+              && field.getBoundingClientRect().bottom - block.getBoundingClientRect().bottom <= 1.5;
             return { count: plain.length, bare, flush };
           })()
           """, as: Wrappers.self)
@@ -369,6 +404,46 @@ struct ToolCardFieldsTests {
         try await expect(content).not.toContainText("input_tokens")
         try await expect(content).not.toContainText("bookkeeping")
         try await expect(session.locator(".chat-template-raw-view")).toHaveCount(0)
+        #expect(try await page.evaluate("""
+          (() => {
+            const sc = document.querySelector('.computorium-session-output-rendered .markdown-table-scroll');
+            if (!sc) return false;
+            const cs = getComputedStyle(sc);
+            return cs.overflowY === 'hidden' && cs.flexShrink === '0' && sc.scrollHeight <= sc.clientHeight + 1;
+          })()
+          """, as: Bool.self), "Rendered markdown table has zero spurious vertical scrollbar")
+        // Deeply nested objects indent consistently at 16px without dotted keys
+        // and scroll sideways inside `.tool-fields-view` without widening the page.
+        #expect(try await page.evaluate("""
+          (() => {
+            const host = document.querySelector('#computorium-session-tool-sp .tool-result-box-fields');
+            if (!host) return false;
+            const wrapper = document.createElement('div');
+            wrapper.className = 'datum-view tool-field tool-field-group';
+            let cur = wrapper;
+            for (let d = 0; d < 12; d++) {
+              const lbl = document.createElement('div'); lbl.className = 'datum-label'; lbl.textContent = 'd' + d;
+              const val = document.createElement('div'); val.className = 'datum-value';
+              const txt = document.createElement('div'); txt.className = 'datum-text';
+              const mem = document.createElement('div'); mem.className = 'tool-field-members';
+              txt.appendChild(mem); val.appendChild(txt); cur.appendChild(lbl); cur.appendChild(val);
+              if (d === 11) {
+                const leaf = document.createElement('div'); leaf.className = 'datum-view tool-field';
+                leaf.innerHTML = '<div class="datum-label">leaf</div><div class="datum-value"><div class="datum-text">deep-value-payload</div></div>';
+                mem.appendChild(leaf);
+              } else {
+                const next = document.createElement('div'); next.className = 'datum-view tool-field tool-field-group';
+                mem.appendChild(next); cur = next;
+              }
+            }
+            host.appendChild(wrapper);
+            const scrollsLocally = getComputedStyle(host).overflowX === 'auto'
+              && (host.clientWidth < 380 ? host.scrollWidth > host.clientWidth : true);
+            const noPageOverflow = document.documentElement.scrollWidth <= window.innerWidth + 1;
+            wrapper.remove();
+            return scrollsLocally && noPageOverflow;
+          })()
+          """, as: Bool.self), "Deeply nested ToolFieldsView scrolls sideways locally without page overflow")
         recorded = [signature, search, saved]
         try await page.expectNoHorizontalOverflow()
 
@@ -433,12 +508,13 @@ struct ToolCardFieldsTests {
             const token = (name) => { probe.style.backgroundColor = 'var(--background-color-' + name + ')'; return getComputedStyle(probe).backgroundColor }
             const [white, seen] = [token('base'), token('neutral-subtle')]; probe.remove()
             const bg = (el) => getComputedStyle(el).backgroundColor
+            const clear = (c) => c === 'rgba(0, 0, 0, 0)' || c === 'transparent'
             const cards = [...document.querySelectorAll('.computorium-session-output-thinking-rendered, .computorium-session-tool-call-rendered, .computorium-session-tools-rendered, .computorium-session-compaction-rendered')]
             const argument = document.querySelector('#computorium-session-tool-live_ws .computorium-session-tool-call-args .datum-view > .datum-value')
             const box = document.querySelector('#computorium-session-tool-live_ws .computorium-session-tool-call-result-box')
-            return [cards.length >= 9, cards.every(c => bg(c) === white), bg(argument) === white, bg(box) === seen].join(' ')
+            return [cards.length >= 9, cards.every(c => bg(c) === white), clear(bg(argument)), bg(box) === seen].join(' ')
           })()
-          """, as: String.self) == "true true true true", "Live cards (9+) white, live argument white, live result box gray")
+          """, as: String.self) == "true true true true", "Live cards (9+) white, live argument transparent on white, live result box gray")
         try await expect(page.locator(".computorium-session-output-content")).not.toContainText("input_tokens")
         try await expect(page.locator(".computorium-session-output-content")).not.toContainText("bookkeeping")
         try await page.expectNoErrors()

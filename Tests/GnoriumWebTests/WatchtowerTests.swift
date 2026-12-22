@@ -202,7 +202,8 @@ struct WatchtowerTests {
       let figures = try await page.evaluate("""
         (() => {
           const kinds = ['rotating-dotted-ring-sector-view', 'rotating-ring-sector-with-disc-view',
-            'rotating-ring-sector-view', 'rotating-sector-view', 'ringed-disc-icon-view', 'dotted-ring-view',
+            'rotating-ring-sector-view', 'rotating-sector-view', 'rotating-spoked-ring-sector-view',
+            'ringed-disc-icon-view', 'dotted-ring-view', 'spoked-ring-view',
             'ring-icon-view', 'disc-icon-view', 'check-icon-view', 'inbox-icon-view', 'octagon-alert-icon-view', 'triangle-alert-icon-view',
             'signature-icon-view', 'stamp-icon-view']
           const owner = figure => {

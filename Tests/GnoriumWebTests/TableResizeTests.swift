@@ -267,6 +267,15 @@ struct TableResizeTests {
         try await expect(link).toHaveCount(1)
         try await expect(link).toHaveText("Worker 1")
         try await expect(page.locator(".mission-control-workers-table th[data-table-column-id='process']")).toHaveCount(0)
+        #expect(try await page.evaluate("""
+          (() => {
+            const sc = document.querySelector('.mission-control-workers-table .table-scroll');
+            const wrap = document.querySelector('.mission-control-workers-table .table-inner-wrapper');
+            if (!sc || !wrap) return false;
+            const cs = getComputedStyle(sc), ws = getComputedStyle(wrap);
+            return cs.overflowY === 'hidden' && cs.flexShrink === '0' && ws.flexShrink === '0' && sc.scrollHeight <= sc.clientHeight + 1;
+          })()
+          """, as: Bool.self), "TableView scroll wrapper never creates a spurious vertical scrollbar")
         if layout == .phone { try await link.tap() }
         else { try await link.click() }
         try await expect(page.locator("h1")).toHaveText("Worker 1")
