@@ -3,18 +3,17 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// A stored typed quote's reader in a diff (user, 2026-11-05), as
-/// `PendingQuoteView` draws one: a quote by a Source URL whose frames are
-/// "1"…"3", the quote on frame 2 (`data-markup-frames`), added (its Quote
-/// card's `data-quote-state`), its page's code diffed as every line added
-/// under its text pane (`TestamentView`'s slot under `.artifact-under-markup`).
+/// A stored typed quote's reader in a diff (user, 2026-11-05; unified
+/// right-pane `[±]` compare/diff, 2026-12-22), as `PendingQuoteView` draws
+/// one: a quote by a Source URL whose frames are "1"…"3", the quote on
+/// frame 2 (`data-markup-frames`), added (its Quote card's `data-quote-state`).
 ///
-/// - "the diff is not shown of the quote pane why? should be like trace":
-///   under Raw its Diff box stands under its text pane as a traced page's
-///   does, the pane ringed green.
-/// - "on paging through it still shows pg 326's quote and diff why?": paged
-///   to another frame, its pane is empty, with no ring and no diff; paged
-///   back, all three again.
+/// - Entering XML with Frame OFF auto-opens `[±]` with the added diff in the
+///   right compare pane at full height; leaving XML auto-closes `[±]`.
+/// - Entering XML with Frame ON keeps `XML | Frame` without hijacking Frame;
+///   clicking `[±]` swaps to `XML | Diff` mutually exclusively.
+/// - Paged to another frame, its pane is empty, with no ring and no diff, and
+///   `[±]` disabled; paged back, all three again.
 ///
 /// The client against the markup the server draws (artifact-core
 /// `ArtifactView`, gnorium-web `TestamentView`, `QuoteSourceView`), its
@@ -29,7 +28,7 @@ struct TypedQuoteDiffTests {
     let assets = root.appendingPathComponent("gnorium-web/Public")
     let css = try [
       "layout-view.css", "tei-view.css", "artifact-view.css", "frame-view.css", "code-view.css", "diff-view.css",
-      "testament-view.css", "quote-source-view.css",
+      "frame-diff-view.css", "testament-view.css", "quote-source-view.css",
     ].map {
       try String(contentsOf: assets.appendingPathComponent("style-sheets/" + $0), encoding: .utf8)
     }.joined(separator: "\n")
@@ -43,7 +42,8 @@ struct TypedQuoteDiffTests {
       body{margin:0}</style><link rel="icon" href="data:,"></head><body>
       <div class="quote-source-box"><fieldset class="quote-source-quote" data-quote-state="added"><div class="quote-source-artifact">
       <div class="testament-view" data-amendment-preview="" data-pages-url="" data-page-viewed-url=""><div class="testament-reader">
-      <div class="artifact-view" \#(source) data-markup-shown="true" data-typed-text="true" data-header="false">
+      <div class="artifact-view" \#(source) data-markup-shown="true" data-typed-text="true" data-header="false" data-compare-shown="false" data-compare-auto="true" data-split-switch="true" data-diff-split="false">
+      <header class="artifact-header"><div class="artifact-header-row"><span class="artifact-canvas-label"></span><div class="artifact-header-actions"><div class="artifact-split-toggle" data-pressed="false"><button type="button" aria-label="Split diff" aria-pressed="false" disabled aria-disabled="true">Split</button></div><div class="artifact-compare-toggle" data-pressed="false"><button type="button" aria-label="Diff" aria-pressed="false">±</button></div>\#(withScan ? #"<div class="artifact-canvas-toggle" data-pressed="true"><button type="button" aria-label="Frame" aria-pressed="true">Frame</button></div>"# : "")</div></div></header>
       <div class="artifact-viewer-container"><div class="artifact-markup-viewport" data-header-only="false" data-sheet-host="true">
       <div class="artifact-markup-box"><div class="artifact-markup" id="artifact-markup"><div class="tei-view" data-editable="false">
       <div class="tei-page" id="tei-page-0" data-service-id="#page" data-active="true" data-has-markup="true">
@@ -52,14 +52,16 @@ struct TypedQuoteDiffTests {
       </span></span></div></div></div></div>
       <div class="tei-page-raw" data-layer="markup"><div class="code-view" data-lined="true"><code class="code-code"><span class="code-line" data-code-number="1">
       """# + code + #"""
-      </span></code></div></div></div></div></div></div>
-      <div class="artifact-under-markup"><div class="testament-diffs"><div class="testament-diff" data-service-id="#page" data-active="false" data-edited="true" data-translation-edited="false" data-page-state="added" data-translation-state="" data-kept="false">
+      </span></code></div></div></div></div></div><div class="artifact-split-pane artifact-split-previous" role="region" aria-label="Previous diff"></div></div></div>
+      <div class="artifact-compare-viewport" data-sheet-host="true"><div class="artifact-compare-box"><div class="artifact-compare">
+      <div class="artifact-compare-parse" tabindex="0"><div class="tei-view" data-editable="false"><div class="tei-page" id="tei-compare-page-0" data-service-id="#page" data-active="true" data-has-markup="false" data-page-index="0"><div class="tei-page-text" data-layer="rendering"></div></div></div></div>
+      <div class="artifact-compare-diff"><div class="testament-diffs"><div class="testament-diff" data-service-id="#page" data-active="false" data-edited="true" data-translation-edited="false" data-page-state="added" data-translation-state="" data-kept="false">
       <div class="frame-diff-view" data-changed="true" data-well-formed="true"><div class="diff-view" data-shape="box" data-diff-mode="code"><div class="diff-box"><div class="diff-lines">
       <div class="diff-row" data-diff-line="inserted" data-diff-at="1"><span class="diff-sign">+</span><span class="diff-content">
       """# + code + #"""
-      </span></div></div></div></div></div></div></div></div></div>
+      </span></div></div></div></div></div></div></div></div><div class="artifact-split-pane artifact-split-proposed" role="region" aria-label="Proposed diff"></div></div></div></div>
       \#(withScan ? #"<div class="artifact-object"></div>"# : "")</div>
-      <footer class="artifact-footer"><div class="artifact-footer-start"><div class="artifact-xml-toggle"><button>XML</button></div><div class="artifact-reflow-toggle"><button>Reflow</button></div></div></footer>
+      <footer class="artifact-footer" data-footer-menu-open="false" data-edge-fade-view="true"><div class="artifact-footer-layout"><div class="artifact-footer-menu"><div class="artifact-footer-start"><div class="artifact-footer-start-inner"><div class="artifact-xml-toggle"><button>XML</button></div><div class="artifact-reflow-toggle"><button>Reflow</button></div></div></div></div><div class="artifact-footer-end"></div></div></footer>
       </div></div></div></div></fieldset></div><script src="/loader.js"></script></body></html>
       """#
     let canvases = (1...3).map { #"{"id":"/scan\#($0)","w":1200,"h":2000,"imgs":["/scan.svg"]}"# }.joined(separator: ",")
@@ -75,10 +77,16 @@ struct TypedQuoteDiffTests {
         body: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="2000"/>"#.utf8)),
     ]
     // The faces its style sheets draw it in: the page's serif, the code's
-    // mono, the controls' sans.
-    for font in ["noto-sans.woff2", "noto-sans-italic.woff2", "noto-sans-mono.woff2", "noto-serif.woff2", "noto-serif-italic.woff2"] {
-      files["/fonts/" + font] = .init(
-        contentType: "font/woff2", body: try Data(contentsOf: assets.appendingPathComponent("fonts/" + font)))
+    // mono, the controls' sans (including latin subsets referenced by CSS).
+    for font in [
+      "noto-sans.woff2", "noto-sans-latin.woff2", "noto-sans-italic.woff2",
+      "noto-sans-mono.woff2", "noto-sans-mono-latin.woff2",
+      "noto-serif.woff2", "noto-serif-italic.woff2",
+    ] {
+      let url = assets.appendingPathComponent("fonts/" + font)
+      if FileManager.default.fileExists(atPath: url.path) {
+        files["/fonts/" + font] = .init(contentType: "font/woff2", body: try Data(contentsOf: url))
+      }
     }
     let sheets = assets.appendingPathComponent("style-sheets")
     for name in try FileManager.default.contentsOfDirectory(atPath: sheets.path)
@@ -107,14 +115,15 @@ struct TypedQuoteDiffTests {
   static let shown = """
     (() => {
       const view = document.querySelector('.artifact-view'), page = view.querySelector('.artifact-markup .tei-page');
-      const box = view.querySelector('.artifact-markup-box'), s = getComputedStyle(box);
+      const isSplit = view.dataset.diffSplit === 'true';
+      const box = view.querySelector(isSplit ? '.artifact-compare-box' : '.artifact-markup-box'), s = getComputedStyle(box);
       const raw = view.querySelector(".artifact-xml-toggle[data-pressed='true']");
       const text = page.querySelector(raw ? "[data-layer='markup']" : "[data-layer='rendering']");
       const rows = [...view.querySelectorAll(".testament-diff .diff-row")].filter((r) => r.getClientRects().length && r.getBoundingClientRect().height > 0);
       return { service: page.dataset.serviceId || '', active: view.querySelectorAll(".artifact-markup .tei-page[data-active='true']").length,
         markupShown: view.dataset.markupShown || '', textShown: !!text && text.getClientRects().length > 0 && text.getBoundingClientRect().height > 0,
         ring: s.outlineStyle === 'none' || s.outlineWidth === '0px' ? '' : s.outlineColor + ' ' + s.borderTopColor,
-        zone: view.querySelector('.artifact-under-markup').dataset.shown || '', rows: rows.length };
+        zone: view.dataset.compareShown || '', rows: rows.length };
     })()
     """
 
@@ -148,17 +157,29 @@ struct TypedQuoteDiffTests {
           try await expect(reader).toHaveAttribute("data-raw", raw ? "true" : "false")
         }
         let regular = try await reader.evaluate(
-          "(el) => Math.abs(el.getBoundingClientRect().height - Math.max(window.innerHeight * .64, 480)) < 1")
-        #expect(regular.bool == true)
+          """
+          (el) => {
+            const h = el.getBoundingClientRect().height;
+            const target = Math.max(window.innerHeight * .64, 480);
+            const hdr = el.querySelector('.artifact-header')?.getBoundingClientRect().height ?? 0;
+            const ctr = el.querySelector('.artifact-viewer-container')?.getBoundingClientRect().height ?? 0;
+            const ftr = el.querySelector('.artifact-footer')?.getBoundingClientRect().height ?? 0;
+            const rowH = getComputedStyle(el).getPropertyValue('--artifact-row-height');
+            return Math.abs(h - target) < 1 ? 'ok' : `h=${h} target=${target} hdr=${hdr} ctr=${ctr} ftr=${ftr} rowH=${rowH} w=${el.getBoundingClientRect().width} vw=${window.innerWidth} vh=${window.innerHeight}`;
+          }
+          """)
+        #expect(regular.string == "ok", "reader height mismatch: \(regular.string ?? "nil")")
       }
       try await page.expectNoErrors()
     }
   }
 
-  /// Under Raw, the added quote's Diff box under its text pane, every line
-  /// of its code added, the pane ringed green; Raw off, the zone put away.
+  /// With Frame on, entering XML preserves `XML | Frame`; clicking `[±]`
+  /// swaps mutually exclusively to full-height `XML | Diff` in the right pane.
+  /// With Frame off (`withScan: false`), entering XML auto-opens `[±]` and
+  /// leaving XML auto-closes it.
   @Test(arguments: [1440, 440])
-  func anAddedTypedQuoteShowsItsDiffUnderItsPane(width: Int) async throws {
+  func anAddedTypedQuoteShowsItsDiffInRightPane(width: Int) async throws {
     let server = try await Self.server()
     defer { server.stop() }
     let config = BrowserTestConfiguration(
@@ -168,26 +189,137 @@ struct TypedQuoteDiffTests {
       try await expect(page.locator("html")).toHaveAttribute("data-wasm-status", "started")
       // On its own frame (2, the reader's start), the page reads it.
       try await expect(page.locator(".artifact-markup .tei-page")).toHaveAttribute("data-service-id", "/scan2")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-canvas-shown", "true")
+      // Split toggle sits in the header left of `[±]`, always visible and disabled in Parse mode.
+      let splitBtn = page.locator(".artifact-split-toggle button")
+      try await expect(splitBtn).toBeVisible()
+      try await expect(splitBtn).toHaveAttribute("aria-disabled", "true")
+      // Turning XML ON auto-opens `[±]` even over Frame (hijacking Frame cleanly).
       try await Self.toggle(page, ".artifact-xml-toggle", true)
       try await expect(page.locator(".artifact-view")).toHaveAttribute("data-raw", "true")
-      try await expect(page.locator(".artifact-under-markup")).toHaveAttribute("data-shown", "true")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-canvas-shown", "false")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-shown", "true")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-diff-split", "false")
+      try await expect(splitBtn).not.toHaveAttribute("aria-disabled", "true")
       let rows = page.locator(".testament-diff[data-active='true'] .diff-row[data-diff-line='inserted']")
       try await expect(rows).toHaveCount(1)
       try await expect(rows.first).toBeVisible()
       try await expect(rows.first).toContainText("For Tragedy")
       let shown = try await page.evaluate(Self.shown, as: Shown.self)
-      #expect(!shown.ring.isEmpty, "at \(width), the added quote's pane wears no ring: \(shown)")
-      // Under the pane, in its column.
-      let under = try await page.evaluate(
+      #expect(!shown.ring.isEmpty, "at \(width), the added quote's Proposed pane wears no ring: \(shown)")
+      // Unified mode is Proposed XML (left/top, ringed) | Unified Diff (right/bottom, unringed).
+      let unified = try await page.evaluate(
         """
-        (() => { const pane = document.querySelector('.artifact-markup-box').getBoundingClientRect();
-          const box = document.querySelector(".testament-diff[data-active='true'] .diff-box").getBoundingClientRect();
-          return box.top >= pane.bottom - 1 && box.left >= pane.left - 2 && box.right <= pane.right + 2 })()
+        (() => {
+          const leftBox = document.querySelector('.artifact-markup-box').getBoundingClientRect();
+          const leftStyle = getComputedStyle(document.querySelector('.artifact-markup-box'));
+          const rightStyle = getComputedStyle(document.querySelector('.artifact-compare-box'));
+          const diffBox = document.querySelector(".testament-diff[data-active='true'] .diff-box").getBoundingClientRect();
+          const leftRing = leftStyle.outlineStyle !== 'none' && leftStyle.outlineWidth !== '0px';
+          const rightRing = rightStyle.outlineStyle !== 'none' && rightStyle.outlineWidth !== '0px';
+          const placed = \(width) > 720
+            ? (diffBox.left >= leftBox.right - 2 && Math.abs(diffBox.height - leftBox.height) <= 6)
+            : (diffBox.top >= leftBox.bottom - 2);
+          return (placed && leftRing && !rightRing) ? 'ok' : `placed=${placed} leftRing=${leftRing} rightRing=${rightRing} left(${Math.round(leftBox.left)},${Math.round(leftBox.top)},${Math.round(leftBox.width)}x${Math.round(leftBox.height)}) diff(${Math.round(diffBox.left)},${Math.round(diffBox.top)},${Math.round(diffBox.width)}x${Math.round(diffBox.height)})`;
+        })()
+        """, as: String.self)
+      #expect(unified == "ok", "at \(width), Unified mode should be Proposed (ringed) | Unified Diff (unringed): \(unified)")
+      // Turning Split ON shows Previous (left/top, spacer) | Proposed (right/bottom, ringed).
+      try await Self.toggle(page, ".artifact-split-toggle", true)
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-diff-split", "true")
+      // Wait for the 400ms Hard FLIP transition on `.artifact-compare-viewport` to settle.
+      try await page.evaluate(
+        """
+        (async () => {
+          const el = document.querySelector('.artifact-compare-viewport');
+          const deadline = performance.now() + 1500;
+          while (el && performance.now() < deadline) {
+            const t = getComputedStyle(el).transform;
+            if (!t || t === 'none') break;
+            await new Promise(r => requestAnimationFrame(r));
+          }
+          return true;
+        })()
         """, as: Bool.self)
-      #expect(under, "at \(width), the Diff box is not under the quote's text pane")
+      let splitPlaced = try await page.evaluate(
+        """
+        (() => {
+          const prev = document.querySelector('.artifact-split-previous').getBoundingClientRect();
+          const prop = document.querySelector('.artifact-split-proposed').getBoundingClientRect();
+          const ok = \(width) > 720
+            ? (prop.left >= prev.right - 2 && Math.abs(prop.height - prev.height) <= 4)
+            : (prop.top >= prev.bottom - 2);
+          return ok ? 'ok' : `prev(${Math.round(prev.left)},${Math.round(prev.top)},${Math.round(prev.width)}x${Math.round(prev.height)}) prop(${Math.round(prop.left)},${Math.round(prop.top)},${Math.round(prop.width)}x${Math.round(prop.height)})`;
+        })()
+        """, as: String.self)
+      #expect(splitPlaced == "ok", "at \(width), Split panes are misaligned: \(splitPlaced)")
+      try await expect(page.locator(".artifact-split-previous .diff-row[data-diff-line='spacer']")).toHaveCount(1)
+      try await expect(page.locator(".artifact-split-proposed .diff-row[data-diff-line='inserted']")).toHaveCount(1)
+      let splitRing = try await page.evaluate(
+        """
+        (() => {
+          const leftBox = getComputedStyle(document.querySelector('.artifact-markup-box'));
+          const rightBox = getComputedStyle(document.querySelector('.artifact-compare-box'));
+          const leftHas = leftBox.outlineStyle !== 'none' && leftBox.outlineWidth !== '0px';
+          const rightHas = rightBox.outlineStyle !== 'none' && rightBox.outlineWidth !== '0px';
+          return !leftHas && rightHas ? 'ok' : `left=${leftBox.outlineStyle}/${leftBox.outlineWidth} right=${rightBox.outlineStyle}/${rightBox.outlineWidth}`;
+        })()
+        """, as: String.self)
+      #expect(splitRing == "ok", "at \(width), only the right Proposed box should wear the ring in Split mode: \(splitRing)")
+      // Turning Split OFF restores Proposed (ringed) | Unified Diff (unringed).
+      try await Self.toggle(page, ".artifact-split-toggle", false)
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-diff-split", "false")
+      // Leaving XML auto-closes `[±]` and restores Frame.
       try await Self.toggle(page, ".artifact-xml-toggle", false)
-      try await expect(page.locator(".artifact-under-markup")).toHaveAttribute("data-shown", "false")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-shown", "false")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-canvas-shown", "true")
+      try await expect(splitBtn).toHaveAttribute("aria-disabled", "true")
+      // Manual `[±]` in Parse shows Previous Parse (left/top) | Proposed Parse (right/bottom, ringed).
+      try await Self.toggle(page, ".artifact-compare-toggle", true)
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-shown", "true")
+      try await expect(splitBtn).toHaveAttribute("aria-disabled", "true")
+      try await expect(page.locator(".artifact-compare-parse")).toBeVisible()
+      // Wait for the 400ms Hard FLIP transition on `.artifact-markup-viewport` to settle.
+      try await page.evaluate(
+        """
+        (async () => {
+          const el = document.querySelector('.artifact-markup-viewport');
+          const deadline = performance.now() + 1500;
+          while (el && performance.now() < deadline) {
+            const t = getComputedStyle(el).transform;
+            if (!t || t === 'none') break;
+            await new Promise(r => requestAnimationFrame(r));
+          }
+          return true;
+        })()
+        """, as: Bool.self)
+      let parseOrder = try await page.evaluate(
+        """
+        (() => {
+          const prev = document.querySelector('.artifact-compare-viewport').getBoundingClientRect();
+          const prop = document.querySelector('.artifact-markup-viewport').getBoundingClientRect();
+          const ok = \(width) > 720
+            ? (prev.right <= prop.left + 2)
+            : (prev.bottom <= prop.top + 2);
+          return ok ? 'ok' : `prev(${Math.round(prev.left)},${Math.round(prev.top)},${Math.round(prev.width)}x${Math.round(prev.height)}) prop(${Math.round(prop.left)},${Math.round(prop.top)},${Math.round(prop.width)}x${Math.round(prop.height)})`;
+        })()
+        """, as: String.self)
+      #expect(parseOrder == "ok", "at \(width), Parse diff should show Previous left/top and Proposed right/bottom: \(parseOrder)")
       try await expect(rows.first).toBeHidden()
+      try await page.expectNoErrors()
+    }
+    // With no scan (Frame off), XML auto-opens and auto-closes `[±]`.
+    let noScanServer = try await Self.server(withScan: false)
+    defer { noScanServer.stop() }
+    let noScanConfig = BrowserTestConfiguration(
+      baseURL: URL(string: noScanServer.baseURL)!, engines: [.chrome], defaultTimeout: .seconds(30))
+    try await withPage(.chrome, noScanConfig, viewport: .init(width: width, height: 800)) { page in
+      try await page.goto("/")
+      try await expect(page.locator("html")).toHaveAttribute("data-wasm-status", "started")
+      try await Self.toggle(page, ".artifact-xml-toggle", true)
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-shown", "true")
+      try await Self.toggle(page, ".artifact-xml-toggle", false)
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-shown", "false")
       try await page.expectNoErrors()
     }
   }
@@ -205,7 +337,7 @@ struct TypedQuoteDiffTests {
       try await expect(page.locator("html")).toHaveAttribute("data-wasm-status", "started")
       try await expect(page.locator(".artifact-markup .tei-page")).toHaveAttribute("data-service-id", "/scan2")
       try await Self.toggle(page, ".artifact-xml-toggle", true)
-      try await expect(page.locator(".artifact-under-markup")).toHaveAttribute("data-shown", "true")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-shown", "true")
       func turn(to service: String) async throws -> Shown {
         _ = try await page.evaluate(
           "(() => { document.querySelector('.artifact-view').dispatchEvent(new CustomEvent('artifact-show-service', { detail: '\(service)' })); return true })()")
@@ -228,8 +360,9 @@ struct TypedQuoteDiffTests {
         #expect(back.zone == "true" && back.rows == 1, "at \(width), back on its frame from \(other), no diff: \(back)")
       }
       // Raw off, its text itself: on its frame alone.
+      try await Self.toggle(page, ".artifact-compare-toggle", false)
       try await Self.toggle(page, ".artifact-xml-toggle", false)
-      try await expect(page.locator(".artifact-under-markup")).toHaveAttribute("data-shown", "false")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-shown", "false")
       let read = try await page.evaluate(Self.shown, as: Shown.self)
       #expect(read.active == 1 && read.textShown, "at \(width), Raw off, on its frame: \(read)")
       let elsewhere = try await turn(to: "/scan3")
@@ -281,8 +414,18 @@ struct TypedQuoteDiffTests {
         try await expect(reader).toBeVisible()
         _ = try await reader.evaluate("(e) => { e.scrollIntoView({ block: 'center' }); return true }")
         let regular = try await reader.evaluate(
-          "(el) => Math.abs(el.getBoundingClientRect().height - Math.max(window.innerHeight * .64, 480)) < 1")
-        #expect(regular.bool == true)
+          """
+          (el) => {
+            const h = el.getBoundingClientRect().height;
+            const target = Math.max(window.innerHeight * .64, 480);
+            const hdr = el.querySelector('.artifact-header')?.getBoundingClientRect().height ?? 0;
+            const ctr = el.querySelector('.artifact-viewer-container')?.getBoundingClientRect().height ?? 0;
+            const ftr = el.querySelector('.artifact-footer')?.getBoundingClientRect().height ?? 0;
+            const rowH = getComputedStyle(el).getPropertyValue('--artifact-row-height');
+            return Math.abs(h - target) < 1 ? 'ok' : `h=${h} target=${target} hdr=${hdr} ctr=${ctr} ftr=${ftr} rowH=${rowH} w=${el.getBoundingClientRect().width} vw=${window.innerWidth} vh=${window.innerHeight}`;
+          }
+          """)
+        #expect(regular.string == "ok", "reader height mismatch: \(regular.string ?? "nil")")
         try await expect(reader).toHaveAttribute("data-markup-frames", "2")
         let pane = reader.locator(".artifact-markup .tei-page").first
         try await expect(pane, timeout: .seconds(15)).toHaveAttribute("data-service-id", fixture.baseURL + "/page-2")

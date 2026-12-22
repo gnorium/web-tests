@@ -115,7 +115,7 @@ struct TestamentHeaderTests {
           return lines.length > 0 && marks.every((n, i) => n === String(i + 1)) ? 'from 1' : marks.slice(0, 5).join(',')
         }
         const shown = visible(head)
-        const under = view.querySelector('.artifact-under-markup')
+        const under = view.querySelector('.artifact-compare-header')
         const object = view.querySelector('.artifact-object')
         const body = view.querySelector('.artifact-viewer-container')
         return {
@@ -132,7 +132,7 @@ struct TestamentHeaderTests {
           underShown: visible(under),
           headerCount: head ? head.querySelectorAll('.code-line').length : 0,
           headerNumbers: head ? numbers(head) : '',
-          headerGround: head ? getComputedStyle(head.querySelector('.code-view')).backgroundColor : '',
+          headerGround: (() => { const code = head?.querySelector('.code-view'); return code ? getComputedStyle(code).backgroundColor : ''; })(),
           markupGround: markup ? getComputedStyle(markup).backgroundColor : '',
           headerEditable: !!head?.querySelector('[contenteditable], textarea, input'),
           pageNumbers: own ? numbers(own) : '',
@@ -155,6 +155,21 @@ struct TestamentHeaderTests {
       state = try await Self.state(page)
     }
     return state
+  }
+
+  static func openFooterMenuIfCollapsed(_ view: Locator) async throws {
+    let footer = view.locator(".artifact-footer").first
+    try await expect(footer, timeout: .seconds(10)).toBeAttached()
+    let open = try await footer.getAttribute("data-footer-menu-open")
+    if open == "false" {
+      let overflow = view.locator(".artifact-footer-overflow-btn").first
+      try await expect(view.locator(".artifact-footer-layout").first, timeout: .seconds(10)).toBeVisible()
+      let needsOpen = try await overflow.evaluate("(el) => getComputedStyle(el).display !== 'none'")
+      if needsOpen.bool == true {
+        _ = try await overflow.evaluate("(el) => { el.click(); return true; }")
+        try await expect(footer).toHaveAttribute("data-footer-menu-open", "true")
+      }
+    }
   }
 
   /// The first reader's XML switched to `on` once it is hydrated (it wears
@@ -223,6 +238,7 @@ struct TestamentHeaderTests {
             .querySelector(':scope > .accordion-details > .accordion-summary').click(); return true; })()
           """)
         let view = page.locator(".artifact-view").first
+        try await Self.openFooterMenuIfCollapsed(view)
         let toggle = view.locator(".artifact-header-toggle button")
         try await expect(toggle).toBeVisible()
         try await Self.setXML(page, false)
@@ -251,6 +267,7 @@ struct TestamentHeaderTests {
         // Header on, XML off: the header's code alone in the column, the
         // rendered page put away; on the gray, read-only, numbered from 1.
         try await toggle.click()
+        try await expect(view.locator(".artifact-document-header .code-line").first, timeout: .seconds(10)).toBeVisible()
         state = try await Self.state(page)
         #expect(state.header == "true" && state.pressed == "true" && state.raw == "false", "header on: \(state)")
         #expect(state.shown && !state.boxShown && !state.underShown, "the header is not alone in the column: \(state)")
@@ -264,6 +281,7 @@ struct TestamentHeaderTests {
         // holding no header.
         try await Self.setXML(page, true)
         try await expect(view).toHaveAttribute("data-header", "false")
+        try await expect(view.locator(".artifact-markup .tei-page[data-active='true'] .tei-page-raw .code-line").first, timeout: .seconds(10)).toBeVisible()
         state = try await Self.state(page)
         #expect(state.pressed == "false" && !state.shown && state.boxShown, "XML on kept the header: \(state)")
         #expect(state.pageNumbers == "from 1", "the page is numbered \(state.pageNumbers)")
@@ -324,6 +342,7 @@ struct TestamentHeaderTests {
         // XML on again puts the header away.
         try await page.openHydrated("\(revising.madrigalPath)/revise")
         let reviseView = page.locator(".artifact-view").first
+        try await Self.openFooterMenuIfCollapsed(reviseView)
         try await Self.setXML(page, true)
         let value = try await page.evaluate(
           "(() => document.querySelector(\".tei-page[data-active='true'] .tei-page-edit textarea\").value)()",
@@ -355,6 +374,7 @@ struct TestamentHeaderTests {
       bare = plain
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated(plain.reading.path)
+        try await Self.openFooterMenuIfCollapsed(page.locator(".artifact-view").first)
         try await expect(page.locator(".artifact-view .artifact-xml-toggle").first).toBeVisible()
         try await expect(page.locator(".artifact-header-toggle")).toHaveCount(0)
         try await expect(page.locator(".artifact-document-header")).toHaveCount(0)
@@ -368,6 +388,7 @@ struct TestamentHeaderTests {
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated(headerOnly.reading.path)
         let view = page.locator(".artifact-view").first
+        try await Self.openFooterMenuIfCollapsed(view)
         let toggle = view.locator(".artifact-header-toggle button")
         try await expect(toggle).toBeVisible()
         try await expect(view.locator(".artifact-xml-toggle")).toHaveCount(0)

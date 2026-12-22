@@ -106,12 +106,32 @@ struct ReviseEditorTests {
           if name == "fragment" {
             try await expect(diff.locator(".diff-row[data-diff-line='removed']")).toHaveCount(1)
             try await expect(diff.locator(".diff-row[data-diff-line='inserted']")).toHaveCount(1)
+            // First edit auto-opens live `[±]` Unified diff beside the editor.
+            try await expect(page.locator(".artifact-view").first).toHaveAttribute("data-compare-shown", "true")
+            try await expect(diff).toBeVisible()
+            try await expect(page.locator(".artifact-markup").first).toHaveAttribute("data-diff-state", "changed")
+            // Temporary Split inspection works on Revise too (Original − left | Edited + right).
+            try await page.locator(".artifact-split-toggle button").first.click()
+            try await expect(page.locator(".artifact-view").first).toHaveAttribute("data-diff-split", "true")
+            try await expect(page.locator(".artifact-split-previous .diff-row[data-diff-line='removed']")).toHaveCount(1)
+            try await expect(page.locator(".artifact-split-proposed .diff-row[data-diff-line='inserted']")).toHaveCount(1)
+            try await page.locator(".artifact-split-toggle button").first.click()
+            try await expect(page.locator(".artifact-view").first).toHaveAttribute("data-diff-split", "false")
+            // Returning to Parse auto-closes `[±]`; opening `[±]` manually shows Original (left) | Edited (right).
+            try await page.locator(".artifact-xml-toggle button").first.click()
+            try await expect(page.locator(".artifact-view").first).toHaveAttribute("data-raw", "false")
+            try await expect(page.locator(".artifact-view").first).toHaveAttribute("data-compare-shown", "false")
+            try await expect(page.locator(".artifact-markup .tei-page[data-active='true'] [data-layer='rendering']").first, timeout: .seconds(10)).toContainText("New line")
+            try await page.locator(".artifact-compare-toggle button").first.click()
+            try await expect(page.locator(".artifact-view").first).toHaveAttribute("data-compare-shown", "true")
+            try await expect(page.locator(".artifact-compare-parse").first, timeout: .seconds(10)).toContainText("Old line")
+            try await expect(page.locator(".artifact-compare-parse").first).toBeVisible()
           } else {
             // Byte for byte (user, 2026-10-15): its own header and side
             // break are changes too, each line shown; the word among them.
             try await expect(diff.locator(".diff-row[data-diff-line='inserted']").filter(hasText: "New line")).toHaveCount(1)
+            try await expect(page.locator(".artifact-markup").first).toHaveAttribute("data-diff-state", "changed")
           }
-          try await expect(page.locator(".artifact-markup").first).toHaveAttribute("data-diff-state", "changed")
         }
         try await page.expectNoErrors()
       }
@@ -345,35 +365,36 @@ struct ReviseEditorTests {
         let diff = page.locator(".testament-diff[data-active='true'] .diff-view[data-diff-mode='code']")
         try await expect(diff.locator(".diff-row[data-diff-line='inserted']")).toHaveCount(1)
         try await expect(diff.locator(".diff-row[data-diff-line='inserted']")).toContainText("illegible")
-        // The diff under the markup pane, in the reader; its box the one
-        // scrollport between it and the reader, both ways, as the pane is
-        // (scrolled with the pane, user, 2026-10-16; its zone never
-        // scrolls, user, 2026-11-05), and nothing wider than the page (user,
-        // 2026-10-15).
+        // Live diff auto-opens `[±]` as soon as the page is edited on Revise.
+        try await expect(page.locator(".artifact-view").first).toHaveAttribute("data-compare-shown", "true")
+        // The diff sits in the right compare pane beside the markup pane; its
+        // box is the one scrollport between it and the reader, both ways, as
+        // the pane is, and nothing wider than the page.
         let layout = try await page.evaluate(
           """
           (() => { const box = document.querySelector(".testament-diff[data-active='true'] .diff-box");
             const reader = box.closest('.artifact-view');
-            const pane = reader.querySelector('.artifact-markup'), zone = box.closest('.artifact-under-markup');
+            const pane = reader.querySelector('.artifact-markup'), zone = box.closest('.artifact-compare-diff');
             const scrolls = e => /(auto|scroll)/.test(getComputedStyle(e).overflowY + getComputedStyle(e).overflowX);
-            // The scrollports from each zone's content up to the reader.
             const chain = start => { const out = []; for (let e = start; e && e !== reader; e = e.parentElement) if (scrolls(e)) out.push(e.className.split(' ')[0]); return out; };
             const inside = [...box.querySelectorAll('*')].filter(scrolls).length + [...pane.querySelectorAll('*')].filter(e => scrolls(e) && e.closest('.artifact-markup') === pane && e !== pane && getComputedStyle(e).display !== 'none' && e.offsetParent).length;
-            return JSON.stringify({ under: zone.getBoundingClientRect().top >= pane.getBoundingClientRect().bottom - 1,
+            return JSON.stringify({ beside: zone.getBoundingClientRect().left >= pane.getBoundingClientRect().right - 2,
               diff: chain(box), markup: chain(pane), nested: inside,
               overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }); })()
           """, as: String.self)
         #expect(
-          layout == #"{"under":true,"diff":["diff-box"],"markup":["artifact-markup"],"nested":0,"overflow":0}"#,
+          layout == #"{"beside":true,"diff":["diff-box"],"markup":["artifact-markup"],"nested":0,"overflow":0}"#,
           "one scrollport a zone, none nested, nothing wider than the page: \(layout)")
-        // The markup pane and its diff, the column split evenly.
+        // The markup pane and its right-pane diff share the width and full height evenly.
         let split = try await page.evaluate(
           """
           (() => { const pane = document.querySelector('.artifact-markup-box').getBoundingClientRect();
-            const zone = document.querySelector('.artifact-under-markup').getBoundingClientRect();
-            return Math.abs(pane.height - zone.height) <= 2 ? 'even' : `${Math.round(pane.height)} over ${Math.round(zone.height)}`; })()
+            const zone = document.querySelector('.artifact-compare-box').getBoundingClientRect();
+            return (Math.abs(pane.width - zone.width) <= 2 && Math.abs(pane.height - zone.height) <= 2)
+              ? 'even'
+              : `${Math.round(pane.width)}x${Math.round(pane.height)} vs ${Math.round(zone.width)}x${Math.round(zone.height)}`; })()
           """, as: String.self)
-        #expect(split == "even", "the markup pane over its diff: \(split)")
+        #expect(split == "even", "the markup pane beside its diff: \(split)")
         if let directory = ProcessInfo.processInfo.environment["GNORIUM_SCREENSHOT_DIR"] {
           _ = try await page.evaluate("(() => { document.querySelector('.artifact-view').scrollIntoView({block: 'start'}); return 1 })()")
           try await page.screenshot(to: URL(fileURLWithPath: directory).appendingPathComponent("revise-830-changed.png"))
@@ -455,6 +476,7 @@ struct ReviseEditorTests {
         let third = try await Self.expectColoredPage(page, 2)
         let now = try await Self.paste(page, third.text.replacingOccurrences(of: ">ETYMOLOGICAL<", with: ">ETYMOLOGIC<"))
         #expect(now.ring == "changed" && now.diff, "the changed page: ring '\(now.ring)', diff \(now.diff)")
+        try await expect(page.locator(".artifact-view").first).toHaveAttribute("data-compare-shown", "true")
         struct Parts: Decodable {
           let pane: [Double]
           let diff: [Double]
@@ -506,7 +528,7 @@ struct ReviseEditorTests {
         #expect(diff > diffBefore, "the wheel over the diff did not scroll its box: \(diffBefore) → \(diff)")
         let code = try await page.evaluate(paneTop, as: Double.self)
         #expect(code > 0, "the code did not follow the diff's box: \(code)")
-        let zone = try await page.evaluate("(() => document.querySelector('.artifact-under-markup').scrollTop)()", as: Double.self)
+        let zone = try await page.evaluate("(() => document.querySelector('.artifact-compare-diff').scrollTop)()", as: Double.self)
         #expect(zone == 0, "the diff's zone scrolled \(zone): its box is the diff's scroller")
         try await page.expectNoErrors()
       }
@@ -804,7 +826,7 @@ struct ReviseEditorTests {
         try await Self.xmlOn(page)
 
         // Edit p. 1.
-        let code1 = page.locator(".tei-page[data-active='true'] .tei-page-edit .code-code").first
+        let code1 = page.locator(".artifact-markup .tei-page[data-active='true'] .tei-page-edit .code-code").first
         try await expect(code1).toBeVisible()
         try await RevisePagesTests.replaceCode(code1, with: "<div>\n  <p rend=\"x\">Page one edited</p>\n</div>", page: page)
         try await expect(modifiedCard).toBeVisible()
@@ -812,14 +834,14 @@ struct ReviseEditorTests {
 
         // Turn to p. 3 via the Evidence roster and edit p. 3.
         try await page.locator(".roster-row[data-position='2']").first.click()
-        try await expect(page.locator(".tei-page[data-active='true']")).toHaveAttribute("data-page-index", "2")
-        let code3 = page.locator(".tei-page[data-active='true'] .tei-page-edit .code-code").first
+        try await expect(page.locator(".artifact-markup .tei-page[data-active='true']")).toHaveAttribute("data-page-index", "2")
+        let code3 = page.locator(".artifact-markup .tei-page[data-active='true'] .tei-page-edit .code-code").first
         try await RevisePagesTests.replaceCode(code3, with: "<div>\n  <p rend=\"x\">Page three edited</p>\n</div>", page: page)
         try await expect(modifiedCard).toHaveText("Modified p. 1 and p. 3.")
 
         // Click `p. 1` in the Modified card -> jumps directly back to frame 0 and marks it current.
         try await modifiedCard.locator(".testament-modified-page").nth(0).click()
-        try await expect(page.locator(".tei-page[data-active='true']")).toHaveAttribute("data-page-index", "0")
+        try await expect(page.locator(".artifact-markup .tei-page[data-active='true']")).toHaveAttribute("data-page-index", "0")
         try await expect(modifiedCard.locator(".testament-modified-page").nth(0)).toHaveAttribute("aria-current", "page")
 
         // Verify card sits directly below the reader and the selected edited roster row has solid orange fill.
@@ -861,13 +883,13 @@ struct ReviseEditorTests {
 
         // Reverting both edits back to each editor's defaultValue hides the card again.
         let orig1 = try await page.evaluate(
-          "document.querySelector('.tei-page[data-active=\"true\"] .code-editor-input').defaultValue", as: String.self)
+          "document.querySelector('.artifact-markup .tei-page[data-active=\"true\"] .code-editor-input').defaultValue", as: String.self)
         try await RevisePagesTests.replaceCode(code1, with: orig1, page: page)
         try await expect(modifiedCard).toHaveText("Modified p. 3.")
         try await modifiedCard.locator(".testament-modified-page").nth(0).click()
-        try await expect(page.locator(".tei-page[data-active='true']")).toHaveAttribute("data-page-index", "2")
+        try await expect(page.locator(".artifact-markup .tei-page[data-active='true']")).toHaveAttribute("data-page-index", "2")
         let orig3 = try await page.evaluate(
-          "document.querySelector('.tei-page[data-active=\"true\"] .code-editor-input').defaultValue", as: String.self)
+          "document.querySelector('.artifact-markup .tei-page[data-active=\"true\"] .code-editor-input').defaultValue", as: String.self)
         try await RevisePagesTests.replaceCode(code3, with: orig3, page: page)
         try await expect(modifiedCard).toBeHidden()
         _ = (page1, page2, page3)
