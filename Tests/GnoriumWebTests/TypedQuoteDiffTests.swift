@@ -43,7 +43,7 @@ struct TypedQuoteDiffTests {
       <div class="quote-source-box"><fieldset class="quote-source-quote" data-quote-state="added"><div class="quote-source-artifact">
       <div class="testament-view" data-amendment-preview="" data-pages-url="" data-page-viewed-url=""><div class="testament-reader">
       <div class="artifact-view" \#(source) data-markup-shown="true" data-typed-text="true" data-header="false" data-compare-shown="false" data-compare-auto="true" data-split-switch="true" data-diff-split="false">
-      <header class="artifact-header"><div class="artifact-header-row"><span class="artifact-canvas-label"></span><div class="artifact-header-actions"><div class="artifact-split-toggle" data-pressed="false"><button type="button" aria-label="Split diff" aria-pressed="false" disabled aria-disabled="true">Split</button></div><div class="artifact-compare-toggle" data-pressed="false"><button type="button" aria-label="Diff" aria-pressed="false">±</button></div>\#(withScan ? #"<div class="artifact-canvas-toggle" data-pressed="true"><button type="button" aria-label="Frame" aria-pressed="true">Frame</button></div>"# : "")</div></div></header>
+      <header class="artifact-header"><div class="artifact-header-row"><span class="artifact-canvas-label"></span><div class="artifact-header-actions"><div class="artifact-split-toggle" data-pressed="false"><button type="button" aria-label="Split" aria-pressed="false" disabled aria-disabled="true">Split</button></div><div class="artifact-compare-toggle" data-pressed="false"><button type="button" aria-label="Diff" aria-pressed="false">±</button></div>\#(withScan ? #"<div class="artifact-canvas-toggle" data-pressed="true"><button type="button" aria-label="Frame" aria-pressed="true">Frame</button></div>"# : "")</div></div></header>
       <div class="artifact-viewer-container"><div class="artifact-markup-viewport" data-header-only="false" data-sheet-host="true">
       <div class="artifact-markup-box"><div class="artifact-markup" id="artifact-markup"><div class="tei-view" data-editable="false">
       <div class="tei-page" id="tei-page-0" data-service-id="#page" data-active="true" data-has-markup="true">
@@ -53,7 +53,7 @@ struct TypedQuoteDiffTests {
       <div class="tei-page-raw" data-layer="markup"><div class="code-view" data-lined="true"><code class="code-code"><span class="code-line" data-code-number="1">
       """# + code + #"""
       </span></code></div></div></div></div></div><div class="artifact-split-pane artifact-split-previous" role="region" aria-label="Previous diff"></div></div></div>
-      <div class="artifact-compare-viewport" data-sheet-host="true"><div class="artifact-compare-box"><div class="artifact-compare">
+      <div class="artifact-compare-viewport" data-sheet-host="true">\#(withScan ? #"<div class="artifact-compare-object"></div>"# : "")<div class="artifact-compare-box"><div class="artifact-compare">
       <div class="artifact-compare-parse" tabindex="0"><div class="tei-view" data-editable="false"><div class="tei-page" id="tei-compare-page-0" data-service-id="#page" data-active="true" data-has-markup="false" data-page-index="0"><div class="tei-page-text" data-layer="rendering"></div></div></div></div>
       <div class="artifact-compare-diff"><div class="testament-diffs"><div class="testament-diff" data-service-id="#page" data-active="false" data-edited="true" data-translation-edited="false" data-page-state="added" data-translation-state="" data-kept="false">
       <div class="frame-diff-view" data-changed="true" data-well-formed="true"><div class="diff-view" data-shape="box" data-diff-mode="code"><div class="diff-box"><div class="diff-lines">
@@ -191,6 +191,25 @@ struct TypedQuoteDiffTests {
       try await expect(page.locator(".artifact-markup .tei-page")).toHaveAttribute("data-service-id", "/scan2")
       try await expect(page.locator(".artifact-view")).toHaveAttribute("data-canvas-shown", "true")
       // Split toggle sits in the header left of `[±]`, always visible and disabled in Parse mode.
+      // Verify Split button carries the concise 1-word label & no content-visibility blanking on diff rows or code lines.
+      let perfAndLabel = try await page.evaluate(
+        """
+        (() => {
+          const splitBtn = document.querySelector('.artifact-split-toggle button');
+          const codeLine = document.querySelector('.artifact-markup .code-line');
+          const diffRow = document.querySelector('.artifact-compare .diff-row');
+          const lineCV = codeLine ? getComputedStyle(codeLine).contentVisibility : '';
+          const diffCV = diffRow ? getComputedStyle(diffRow).contentVisibility : '';
+          return {
+            splitAria: splitBtn?.getAttribute('aria-label') ?? '',
+            lineCV,
+            diffCV,
+          };
+        })()
+        """)
+      #expect(perfAndLabel.object?["splitAria"]?.string == "Split")
+      #expect(perfAndLabel.object?["lineCV"]?.string != "auto")
+      #expect(perfAndLabel.object?["diffCV"]?.string != "auto")
       let splitBtn = page.locator(".artifact-split-toggle button")
       try await expect(splitBtn).toBeVisible()
       try await expect(splitBtn).toHaveAttribute("aria-disabled", "true")
@@ -228,7 +247,7 @@ struct TypedQuoteDiffTests {
       try await Self.toggle(page, ".artifact-split-toggle", true)
       try await expect(page.locator(".artifact-view")).toHaveAttribute("data-diff-split", "true")
       // Wait for the 400ms Hard FLIP transition on `.artifact-compare-viewport` to settle.
-      try await page.evaluate(
+      _ = try await page.evaluate(
         """
         (async () => {
           const el = document.querySelector('.artifact-compare-viewport');
@@ -280,7 +299,7 @@ struct TypedQuoteDiffTests {
       try await expect(splitBtn).toHaveAttribute("aria-disabled", "true")
       try await expect(page.locator(".artifact-compare-parse")).toBeVisible()
       // Wait for the 400ms Hard FLIP transition on `.artifact-markup-viewport` to settle.
-      try await page.evaluate(
+      _ = try await page.evaluate(
         """
         (async () => {
           const el = document.querySelector('.artifact-markup-viewport');
@@ -426,6 +445,10 @@ struct TypedQuoteDiffTests {
           }
           """)
         #expect(regular.string == "ok", "reader height mismatch: \(regular.string ?? "nil")")
+        let dagWillChange = try await page.evaluate(
+          "(() => { const s = document.querySelector('.graph-dag-stage'); return s ? getComputedStyle(s).willChange : 'none'; })()",
+          as: String.self)
+        #expect(dagWillChange != "transform", "vector graph stage must not freeze a 1x GPU layer via will-change: transform")
         try await expect(reader).toHaveAttribute("data-markup-frames", "2")
         let pane = reader.locator(".artifact-markup .tei-page").first
         try await expect(pane, timeout: .seconds(15)).toHaveAttribute("data-service-id", fixture.baseURL + "/page-2")
@@ -453,5 +476,149 @@ struct TypedQuoteDiffTests {
     }
     holder?.remove()
     try await admin.remove()
+  }
+
+  /// Dual Side-by-Side Parse Diff Overlay (`[±]` + `[≡]`): turning `[±]` on in
+  /// Parse keeps `[≡]` enabled when a scan exists; turning `[≡]` on shows both
+  /// `.artifact-compare-object` (left) and `.artifact-object` (right) with
+  /// their respective parses and `.artifact-structure` SVGs overlaid, and
+  /// leaving `[±]` returns cleanly to single-pane Overlay.
+  @Test
+  func dualParseOverlayShowsBothScansAndStructures() async throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent()
+    let assets = root.appendingPathComponent("gnorium-web/Public")
+    let css = try [
+      "layout-view.css", "tei-view.css", "artifact-view.css", "frame-view.css", "code-view.css", "diff-view.css",
+      "frame-diff-view.css", "testament-view.css",
+    ].map {
+      try String(contentsOf: assets.appendingPathComponent("style-sheets/" + $0), encoding: .utf8)
+    }.joined(separator: "\n")
+    let scanLayout = "block main - 100 100 900 100 900 900 100 900;line - - 100 100 900 100 900 200 100 200 100 180 900 180"
+    let textBlock = "100,100 900,100 900,900 100,900"
+    let rawLines = (1...60).map { "<span class=\"code-line\" data-code-number=\"\($0)\">&lt;zone xml:id=\"z\($0)\" ulx=\"100\" uly=\"\($0 * 10)\"/&gt;\n</span>" }.joined()
+    let diffLines = (1...5).map {
+      "<div class=\"diff-row\" data-diff-line=\"unchanged\" data-diff-at=\"\($0)\"><span class=\"diff-sign\"> </span><span class=\"diff-content\"><span data-code-kind=\"code-tag\">&lt;</span><span data-code-kind=\"code-name\">zone</span> <span data-code-kind=\"code-attr\">xml:id</span>=<span data-code-kind=\"code-value\">\"z\($0)\"</span><span data-code-kind=\"code-tag\">/&gt;</span></span></div>"
+    }.joined() + "<div class=\"diff-row\" data-diff-line=\"inserted\" data-diff-at=\"6\"><span class=\"diff-sign\">+</span><span class=\"diff-content\"><span class=\"diff-changed\">&lt;zone xml:id=\"z99\"/&gt;</span></span></div>"
+    let html =
+      "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>"
+      + css + "body{margin:0}.artifact-view{height:640px}</style><link rel=\"icon\" href=\"data:,\"></head><body>"
+      + """
+      <div class="testament-view" data-amendment-preview="" data-pages-url="" data-page-viewed-url=""><div class="testament-reader">
+      <div class="artifact-view" data-manifest-url="/manifest" data-start-canvas="0" data-start-service="/scan1" data-canvas-shown="true" data-canvas-confirmed="false" data-markup-shown="true" data-header="false" data-compare-shown="false" data-compare-auto="true" data-split-switch="true" data-diff-split="false">
+      <header class="artifact-header"><div class="artifact-header-row"><span class="artifact-canvas-label">p. 1</span><div class="artifact-header-actions"><div class="artifact-split-toggle" data-pressed="false"><button type="button" aria-label="Split" aria-pressed="false" disabled aria-disabled="true">Split</button></div><div class="artifact-compare-toggle" data-pressed="false"><button type="button" aria-label="Diff" aria-pressed="false">±</button></div><div class="artifact-canvas-toggle" data-pressed="true"><button type="button" aria-label="Frame" aria-pressed="true">Frame</button></div></div></div></header>
+      <div class="artifact-viewer-container">
+      <div class="artifact-markup-viewport" data-header-only="false" data-sheet-host="true"><div class="artifact-markup-box"><div class="artifact-markup" id="artifact-markup"><div class="tei-view" data-editable="false">
+      <div class="tei-page" id="tei-page-0" data-service-id="/scan1" data-active="true" data-has-markup="true" data-text-block="\(textBlock)" data-scan-layout="\(scanLayout)" data-body-leading="1.2">
+      <div class="tei-page-text" data-layer="rendering"><div class="tei-text-block" style="width:400px;height:400px;font-size:16px;line-height:1.2"><span class="tei-line">After line one</span></div></div>
+      <div class="tei-page-raw" data-layer="markup"><div class="code-view" data-lined="true"><code class="code-code" data-code-syntax="xml">\(rawLines)</code></div></div>
+      </div></div></div><div class="artifact-split-pane artifact-split-previous" role="region" aria-label="Previous diff"></div></div></div>
+      <div class="artifact-compare-viewport" data-sheet-host="true"><div class="artifact-compare-object"></div><div class="artifact-compare-box"><div class="artifact-compare">
+      <div class="artifact-compare-parse" tabindex="0"><div class="tei-view" data-editable="false">
+      <div class="tei-page" id="tei-compare-page-0" data-service-id="/scan1" data-active="true" data-has-markup="true" data-page-index="0" data-text-block="\(textBlock)" data-scan-layout="\(scanLayout)" data-body-leading="1.2">
+      <div class="tei-page-text" data-layer="rendering"><div class="tei-text-block" style="width:400px;height:400px;font-size:16px;line-height:1.2"><span class="tei-line">Before line one</span></div></div>
+      </div></div></div>
+      <div class="artifact-compare-diff"><div class="testament-diffs"><div class="testament-diff" data-service-id="/scan1" data-active="true" data-edited="true" data-translation-edited="false" data-page-state="changed" data-translation-state="" data-kept="false">
+      <div class="frame-diff-view" data-changed="true" data-well-formed="true"><div class="diff-view" data-shape="box" data-diff-mode="code"><div class="diff-box"><div class="diff-lines">\(diffLines)</div></div></div></div></div></div></div>
+      <div class="artifact-split-pane artifact-split-proposed" role="region" aria-label="Proposed diff"></div></div></div></div>
+      <div class="artifact-object"></div></div>
+      <footer class="artifact-footer" data-footer-menu-open="false" data-edge-fade-view="true"><div class="artifact-footer-layout"><div class="artifact-footer-menu"><div class="artifact-footer-start"><div class="artifact-footer-start-inner"><div class="artifact-xml-toggle" data-pressed="false"><button>XML</button></div><div class="artifact-reflow-toggle" data-pressed="false"><button>Reflow</button></div><div class="artifact-detach-toggle" data-pressed="false"><button>Detach</button></div><div class="artifact-overlay-toggle" data-pressed="false"><button>Overlay</button></div></div></div></div><div class="artifact-footer-end"></div></div></footer>
+      </div></div></div><script src="/loader.js"></script></body></html>
+      """
+    var files: [String: FixtureServer.File] = [
+      "/": .init(contentType: "text/html", body: Data(html.utf8)),
+      "/loader.js": .init(contentType: "text/javascript", body: try Data(contentsOf: assets.appendingPathComponent("loader.js"))),
+      "/client.wasm": .init(contentType: "application/wasm", body: try Data(contentsOf: assets.appendingPathComponent("client.wasm"))),
+      "/manifest": .init(contentType: "application/json", body: Data(#"{"canvases":[{"id":"/scan1","w":1000,"h":1000,"imgs":["/scan.svg"]}]}"#.utf8)),
+      "/scan.svg": .init(contentType: "image/svg+xml", body: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"/>"#.utf8)),
+    ]
+    for font in [
+      "noto-sans.woff2", "noto-sans-latin.woff2", "noto-sans-italic.woff2",
+      "noto-sans-mono.woff2", "noto-sans-mono-latin.woff2",
+      "noto-serif.woff2", "noto-serif-italic.woff2",
+    ] {
+      let url = assets.appendingPathComponent("fonts/" + font)
+      if FileManager.default.fileExists(atPath: url.path) {
+        files["/fonts/" + font] = .init(contentType: "font/woff2", body: try Data(contentsOf: url))
+      }
+    }
+    let sheets = assets.appendingPathComponent("style-sheets")
+    for name in try FileManager.default.contentsOfDirectory(atPath: sheets.path)
+    where name.hasSuffix(".css") || name.hasSuffix(".json") {
+      files["/style-sheets/\(name)"] = .init(
+        contentType: name.hasSuffix(".css") ? "text/css" : "application/json",
+        body: try Data(contentsOf: sheets.appendingPathComponent(name)))
+    }
+    let server = try await FixtureServer(files: files)
+    defer { server.stop() }
+    let config = BrowserTestConfiguration(
+      baseURL: URL(string: server.baseURL)!, engines: [.chrome], defaultTimeout: .seconds(30))
+    try await withPage(.chrome, config, viewport: .init(width: 1440, height: 800)) { page in
+      try await page.goto("/")
+      try await expect(page.locator("html")).toHaveAttribute("data-wasm-status", "started")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-canvas-confirmed", "true")
+      // 1. Parse [±] keeps Overlay enabled and clicking Overlay enters Dual Overlay.
+      try await Self.toggle(page, ".artifact-compare-toggle", true)
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-shown", "true")
+      let overlayBtn = page.locator(".artifact-overlay-toggle button")
+      try await expect(overlayBtn).not.toHaveAttribute("aria-disabled", "true")
+      try await Self.toggle(page, ".artifact-overlay-toggle", true)
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-overlay", "true")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-overlay-active", "true")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-overlay-registered", "true")
+      try await expect(page.locator(".artifact-compare-parse .artifact-structure")).toHaveCount(1)
+      try await expect(page.locator(".artifact-markup .artifact-structure")).toHaveCount(1)
+      struct DualCheck: Decodable {
+        let sideBySide: Bool
+        let leftStruct: Int
+        let rightStruct: Int
+      }
+      let dualCheck = try await page.evaluate(
+        """
+        (() => {
+          const leftObj = document.querySelector('.artifact-compare-object').getBoundingClientRect();
+          const rightObj = document.querySelector('.artifact-object').getBoundingClientRect();
+          const leftStruct = document.querySelectorAll('.artifact-compare-parse .artifact-structure').length;
+          const rightStruct = document.querySelectorAll('.artifact-markup .artifact-structure').length;
+          return {
+            sideBySide: leftObj.width > 100 && rightObj.width > 100 && leftObj.right <= rightObj.left + 2,
+            leftStruct,
+            rightStruct,
+          };
+        })()
+        """, as: DualCheck.self)
+      #expect(dualCheck.sideBySide)
+      #expect(dualCheck.leftStruct >= 1)
+      #expect(dualCheck.rightStruct >= 1)
+      // 2. Turning [±] OFF returns cleanly to single-pane Overlay.
+      try await Self.toggle(page, ".artifact-compare-toggle", false)
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-overlay", "false")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-overlay-active", "true")
+      // 3. XML auto-opens [±] with syntax spans in Unified Diff & Split Diff, and paints beyond line 24 on scroll.
+      try await Self.toggle(page, ".artifact-xml-toggle", true)
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-shown", "true")
+      let diffSyntaxCount = try await page.evaluate("document.querySelectorAll('.artifact-compare-diff [data-code-kind]').length", as: Int.self)
+      #expect(diffSyntaxCount > 0)
+      try await Self.toggle(page, ".artifact-split-toggle", true)
+      let splitSyntaxCount = try await page.evaluate("document.querySelectorAll('.artifact-split-proposed [data-code-kind]').length", as: Int.self)
+      #expect(splitSyntaxCount > 0)
+      try await Self.toggle(page, ".artifact-split-toggle", false)
+      // Wait for read-only XML syntax highlighting to finish past line 24 after scrolling.
+      let scrolledPainted = try await page.evaluate(
+        """
+        (async () => {
+          const scroller = document.querySelector('.artifact-markup');
+          scroller.scrollTop = scroller.scrollHeight;
+          scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          await new Promise(r => setTimeout(r, 150));
+          const nameHL = CSS.highlights.get('code-name');
+          const attrHL = CSS.highlights.get('code-attr');
+          return Math.max(nameHL?.size ?? 0, attrHL?.size ?? 0);
+        })()
+        """, as: Int.self)
+      #expect(scrolledPainted >= 50, "read-only XML should highlight all 60 lines on scroll, got \(scrolledPainted)")
+      try await page.expectNoErrors()
+    }
   }
 }
