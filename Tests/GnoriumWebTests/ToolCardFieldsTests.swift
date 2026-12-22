@@ -259,6 +259,21 @@ struct ToolCardFieldsTests {
         #expect(grounds.cardCount >= 9 && grounds.cardsOff.isEmpty, "No card alternates: every card white: \(grounds)")
         #expect(grounds.boxCount >= 5 && grounds.boxesOff.isEmpty, "Every seen box gray: \(grounds)")
         #expect(grounds.surfaces == 0, "The transcript takes no depth tint: \(grounds)")
+        let cardBlanking = try await page.evaluate("""
+          (() => {
+            const bad = [];
+            for (const sel of ['.computorium-session-tool-call', '.computorium-session-tools', '.computorium-session-compaction', '.computorium-session-output-thinking']) {
+              const els = [...document.querySelectorAll(sel)];
+              if (els.length === 0) { bad.push('missing ' + sel); continue; }
+              for (const el of els) {
+                const cv = getComputedStyle(el).contentVisibility;
+                if (cv && cv !== 'visible') { bad.push(sel + ' contentVisibility=' + cv); break; }
+              }
+            }
+            return bad.join('; ');
+          })()
+          """, as: String.self)
+        #expect(cardBlanking.isEmpty, "No scroll-blanking content-visibility on session cards: \(cardBlanking)")
         // A card header's dot is its own vocabulary (never the roster's
         // marks): green for a call that came back, red for one that
         // failed, orange for a compaction (user, 2026-10-10).

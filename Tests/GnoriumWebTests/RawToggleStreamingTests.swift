@@ -352,6 +352,23 @@ struct RawToggleStreamingTests {
           """, as: Bool.self), "The stream ends")
         let toRaw = try await page.evaluate("window.__pressRawToggle(true)", as: Toggle.self)
         #expect(toRaw.changed, "The Raw toggle pressed, Raw shows: \(toRaw)")
+        let blankingRules = try await page.evaluate("""
+          (() => {
+            const bad = [];
+            const raw = document.querySelector('.chat-template-raw-view');
+            if (!raw) return 'missing .chat-template-raw-view';
+            const c = getComputedStyle(raw).contain;
+            if (c.includes('paint') || c.includes('content') || c.includes('strict')) bad.push('raw contain=' + c);
+            const paras = [...document.querySelectorAll('.chat-template-raw-paragraph')];
+            if (paras.length === 0) return 'missing .chat-template-raw-paragraph';
+            for (const el of paras) {
+              const cv = getComputedStyle(el).contentVisibility;
+              if (cv && cv !== 'visible') { bad.push('paragraph contentVisibility=' + cv); break; }
+            }
+            return bad.join('; ');
+          })()
+          """, as: String.self)
+        #expect(blankingRules.isEmpty, "No scroll-blanking content-visibility or paint containment rules: \(blankingRules)")
         // Its last runs, complete, colored exactly as a recorded Raw's.
         let exact = try await page.evaluate("window.__lastRunsExact()", as: Exactness.self)
         #expect(exact.exact, "Raw's last runs are colored exactly once complete: \(exact)")
