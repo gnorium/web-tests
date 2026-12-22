@@ -478,13 +478,14 @@ struct TypedQuoteDiffTests {
     try await admin.remove()
   }
 
-  /// Dual Side-by-Side Parse Diff Overlay (`[±]` + `[≡]`): turning `[±]` on in
-  /// Parse keeps `[≡]` enabled when a scan exists; turning `[≡]` on shows both
-  /// `.artifact-compare-object` (left) and `.artifact-object` (right) with
-  /// their respective parses and `.artifact-structure` SVGs overlaid, and
-  /// leaving `[±]` returns cleanly to single-pane Overlay.
+  /// Single-pane Parse-over-Parse Diff Overlay (`[±]` + `[Overlay]`):
+  /// turning `[±]` on in Parse keeps `[Overlay]` enabled; turning `[Overlay]`
+  /// on slides Previous Parse (faded to 0.25) and Proposed Parse (1.0) into
+  /// one full-width stacked pane, disables Detach, draws quiet/orange/green/red
+  /// `.artifact-structure` diff boxes comparing both parses, and supports
+  /// switching straight to Frame Overlay (`[Frame]`) or closing cleanly.
   @Test
-  func dualParseOverlayShowsBothScansAndStructures() async throws {
+  func parseDiffOverlayStacksParsesWithChangeBoxes() async throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().deletingLastPathComponent()
     let assets = root.appendingPathComponent("gnorium-web/Public")
@@ -510,13 +511,13 @@ struct TypedQuoteDiffTests {
       <div class="artifact-viewer-container">
       <div class="artifact-markup-viewport" data-header-only="false" data-sheet-host="true"><div class="artifact-markup-box"><div class="artifact-markup" id="artifact-markup"><div class="tei-view" data-editable="false">
       <div class="tei-page" id="tei-page-0" data-service-id="/scan1" data-active="true" data-has-markup="true" data-text-block="\(textBlock)" data-scan-layout="\(scanLayout)" data-body-leading="1.2">
-      <div class="tei-page-text" data-layer="rendering"><div class="tei-text-block" style="width:400px;height:400px;font-size:16px;line-height:1.2"><span class="tei-line">After line one</span></div></div>
+      <div class="tei-page-text" data-layer="rendering"><div class="tei-text-block" style="width:400px;height:400px;font-size:16px;line-height:1.2"><div class="tei-line"><span>Same </span><span>line one</span></div><div class="tei-line">London: as also</div><div class="tei-line">Added line three</div></div></div>
       <div class="tei-page-raw" data-layer="markup"><div class="code-view" data-lined="true"><code class="code-code" data-code-syntax="xml">\(rawLines)</code></div></div>
       </div></div></div><div class="artifact-split-pane artifact-split-previous" role="region" aria-label="Previous diff"></div></div></div>
-      <div class="artifact-compare-viewport" data-sheet-host="true"><div class="artifact-compare-object"></div><div class="artifact-compare-box"><div class="artifact-compare">
+      <div class="artifact-compare-viewport" data-sheet-host="true"><div class="artifact-compare-box"><div class="artifact-compare">
       <div class="artifact-compare-parse" tabindex="0"><div class="tei-view" data-editable="false">
       <div class="tei-page" id="tei-compare-page-0" data-service-id="/scan1" data-active="true" data-has-markup="true" data-page-index="0" data-text-block="\(textBlock)" data-scan-layout="\(scanLayout)" data-body-leading="1.2">
-      <div class="tei-page-text" data-layer="rendering"><div class="tei-text-block" style="width:400px;height:400px;font-size:16px;line-height:1.2"><span class="tei-line">Before line one</span></div></div>
+      <div class="tei-page-text" data-layer="rendering"><div class="tei-text-block" style="width:400px;height:400px;font-size:16px;line-height:1.2"><div class="tei-line">Same line one</div><div class="tei-line">London : as also</div></div></div>
       </div></div></div>
       <div class="artifact-compare-diff"><div class="testament-diffs"><div class="testament-diff" data-service-id="/scan1" data-active="true" data-edited="true" data-translation-edited="false" data-page-state="changed" data-translation-state="" data-kept="false">
       <div class="frame-diff-view" data-changed="true" data-well-formed="true"><div class="diff-view" data-shape="box" data-diff-mode="code"><div class="diff-box"><div class="diff-lines">\(diffLines)</div></div></div></div></div></div></div>
@@ -557,7 +558,7 @@ struct TypedQuoteDiffTests {
       try await page.goto("/")
       try await expect(page.locator("html")).toHaveAttribute("data-wasm-status", "started")
       try await expect(page.locator(".artifact-view")).toHaveAttribute("data-canvas-confirmed", "true")
-      // 1. Parse [±] keeps Overlay enabled and clicking Overlay enters Dual Overlay.
+      // 1. Parse [±] keeps Overlay enabled and clicking Overlay stacks Proposed over Previous in one full-width pane.
       try await Self.toggle(page, ".artifact-compare-toggle", true)
       try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-shown", "true")
       let overlayBtn = page.locator(".artifact-overlay-toggle button")
@@ -565,35 +566,51 @@ struct TypedQuoteDiffTests {
       try await Self.toggle(page, ".artifact-overlay-toggle", true)
       try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-overlay", "true")
       try await expect(page.locator(".artifact-view")).toHaveAttribute("data-overlay-active", "true")
-      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-overlay-registered", "true")
-      try await expect(page.locator(".artifact-compare-parse .artifact-structure")).toHaveCount(1)
+      try await expect(page.locator(".artifact-detach-toggle button")).toHaveAttribute("aria-disabled", "true")
       try await expect(page.locator(".artifact-markup .artifact-structure")).toHaveCount(1)
-      struct DualCheck: Decodable {
-        let sideBySide: Bool
-        let leftStruct: Int
-        let rightStruct: Int
+      struct StackedCheck: Decodable {
+        let stackedFullWidth: Bool
+        let prevOpacity: Double
+        let withinCount: Int
+        let offCount: Int
+        let extraCount: Int
       }
-      let dualCheck = try await page.evaluate(
+      // Wait for the 400ms overlay slide + fade to settle.
+      let stacked = try await page.evaluate(
         """
-        (() => {
-          const leftObj = document.querySelector('.artifact-compare-object').getBoundingClientRect();
-          const rightObj = document.querySelector('.artifact-object').getBoundingClientRect();
-          const leftStruct = document.querySelectorAll('.artifact-compare-parse .artifact-structure').length;
-          const rightStruct = document.querySelectorAll('.artifact-markup .artifact-structure').length;
+        (async () => {
+          await new Promise(r => setTimeout(r, 550));
+          const container = document.querySelector('.artifact-viewer-container').getBoundingClientRect();
+          const prevVP = document.querySelector('.artifact-compare-viewport');
+          const propVP = document.querySelector('.artifact-markup-viewport');
+          const prevRect = prevVP.getBoundingClientRect();
+          const propRect = propVP.getBoundingClientRect();
+          const opacity = parseFloat(getComputedStyle(prevVP).opacity);
+          const withinCount = document.querySelectorAll('.artifact-markup .artifact-structure [data-state="within"]').length;
+          const offCount = document.querySelectorAll('.artifact-markup .artifact-structure [data-state="off"]').length;
+          const extraCount = document.querySelectorAll('.artifact-markup .artifact-structure [data-state="extra"]').length;
           return {
-            sideBySide: leftObj.width > 100 && rightObj.width > 100 && leftObj.right <= rightObj.left + 2,
-            leftStruct,
-            rightStruct,
+            stackedFullWidth:
+              Math.abs(prevRect.left - propRect.left) <= 2 &&
+              Math.abs(prevRect.width - propRect.width) <= 2 &&
+              Math.abs(propRect.width - container.width) <= 2,
+            prevOpacity: opacity,
+            withinCount,
+            offCount,
+            extraCount,
           };
         })()
-        """, as: DualCheck.self)
-      #expect(dualCheck.sideBySide)
-      #expect(dualCheck.leftStruct >= 1)
-      #expect(dualCheck.rightStruct >= 1)
-      // 2. Turning [±] OFF returns cleanly to single-pane Overlay.
-      try await Self.toggle(page, ".artifact-compare-toggle", false)
+        """, as: StackedCheck.self)
+      #expect(stacked.stackedFullWidth)
+      #expect(abs(stacked.prevOpacity - 0.25) < 0.05, "expected Previous Parse faded to 0.25, got \(stacked.prevOpacity)")
+      #expect(stacked.withinCount >= 2, "identical line should draw quiet within boxes, got \(stacked.withinCount)")
+      #expect(stacked.offCount >= 2, "changed punctuation space line should draw orange off boxes, got \(stacked.offCount)")
+      #expect(stacked.extraCount >= 1, "added line should draw green extra box, got \(stacked.extraCount)")
+      // 2. Switching to [Frame] transitions straight from Parse-over-Parse overlay to Frame overlay.
+      try await Self.toggle(page, ".artifact-canvas-toggle", true)
       try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-overlay", "false")
       try await expect(page.locator(".artifact-view")).toHaveAttribute("data-overlay-active", "true")
+      try await expect(page.locator(".artifact-view")).toHaveAttribute("data-overlay-registered", "true")
       // 3. XML auto-opens [±] with syntax spans in Unified Diff & Split Diff, and paints beyond line 24 on scroll.
       try await Self.toggle(page, ".artifact-xml-toggle", true)
       try await expect(page.locator(".artifact-view")).toHaveAttribute("data-compare-shown", "true")
