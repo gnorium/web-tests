@@ -590,11 +590,11 @@ struct ArbitrationTests {
           .toContainText("Stopped: no answer in round 6 after 3 tries.")
         try await expect(failed).not.toContainText("SESSION_")
         // Continue: large, blue solid, semibold, a row of its own, as a
-        // call's Commit; posted to the call.
+        // call's Commit; posted to gnorium's failed reply.
         let continueButton = failed.locator(".locution-call-actions .locution-continue")
         try await expect(continueButton).toHaveCount(1)
         try await expect(continueButton).toHaveText("Continue")
-        try await expect(failed.locator("form.locution-continue-form[action$='/locutions/\(callID)/continue']"))
+        try await expect(failed.locator("form.locution-continue-form[action$='/locutions/\(replyID)/continue']"))
           .toHaveCount(1)
         #expect(try await continueButton.evaluate("""
           el => ['button-color-blue', 'button-weight-solid', 'button-size-large'].every(c => el.classList.contains(c))
@@ -650,7 +650,7 @@ struct ArbitrationTests {
           == "committed|\(sessionID)")
         #expect(try TestAdmin.query("SELECT upper(arbitration_session_id::text) FROM locutions WHERE id = '\(replyID)'") == sessionID)
         #expect(try TestAdmin.query("""
-          SELECT count(*) FROM event_logs WHERE action = 'continue' AND resource_id = '\(callID)' AND user_id = '\(adminID)'
+          SELECT count(*) FROM event_logs WHERE action = 'continue' AND resource_id = '\(replyID)' AND user_id = '\(adminID)'
           """) == "1")
         // Posted in place (user, 2026-10-18): no reload, the transcript's
         // end brought into view and followed as the session goes on.
@@ -688,7 +688,7 @@ struct ArbitrationTests {
         // One instance: no pager.
         try await expect(resumed.locator(".locution-pages-nav")).toHaveCount(0)
         // The Continue, an act of the thread.
-        let act = page.locator(".thread-event-line").filter(hasText: "continued locution \(callID)")
+        let act = page.locator(".thread-event-line").filter(hasText: "continued locution \(replyID)")
         try await expect(act).toHaveCount(1)
         // Its instance word drawn and hidden until a second instance
         // (user, 2026-10-24).
