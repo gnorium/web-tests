@@ -215,8 +215,10 @@ struct ArtifactOverlayTests {
         contentType: "application/json",
         body: Data(manifest.utf8)),
       "/scan.svg": .init(contentType: "image/svg+xml", body: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="4800" height="6400"/>"#.utf8)),
-      "/fonts/noto-sans.woff2": .init(contentType: "font/woff2", body: try Data(contentsOf: assets.appendingPathComponent("fonts/noto-sans.woff2"))),
     ]
+    for font in ["noto-sans.woff2", "noto-sans-latin.woff2", "noto-sans-latin-ext.woff2", "noto-sans-other.woff2", "noto-sans-italic.woff2", "noto-serif.woff2", "noto-serif-italic.woff2"] {
+      files["/fonts/" + font] = .init(contentType: "font/woff2", body: try Data(contentsOf: assets.appendingPathComponent("fonts/" + font)))
+    }
     // The built stylesheets the client asks for as it draws (`loader.js`:
     // the list, then each sheet a view registers), so a page loads clean.
     let sheets = assets.appendingPathComponent("style-sheets")
@@ -835,7 +837,7 @@ struct ArtifactOverlayTests {
       "/scan.jpg": .init(contentType: "image/jpeg", body: scan),
       "/gloss": .init(contentType: "text/html", body: Data(#"<div class="gloss-view"><p>A gloss.</p></div>"#.utf8)),
     ]
-    for font in ["noto-serif.woff2", "noto-serif-italic.woff2", "noto-sans.woff2", "noto-sans-italic.woff2"] {
+    for font in ["noto-serif.woff2", "noto-serif-italic.woff2", "noto-sans.woff2", "noto-sans-latin.woff2", "noto-sans-latin-ext.woff2", "noto-sans-other.woff2", "noto-sans-italic.woff2"] {
       files["/fonts/" + font] = .init(contentType: "font/woff2", body: try Data(contentsOf: assets.appendingPathComponent("fonts/" + font)))
     }
     let server = try await FixtureServer(files: files)
@@ -986,8 +988,10 @@ struct ArtifactOverlayTests {
       "/manifest": .init(contentType: "application/json", body: Data(manifest.utf8)),
       "/scan.svg": .init(contentType: "image/svg+xml", body: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="4800" height="6400"/>"#.utf8)),
       "/scan2.svg": .init(contentType: "image/svg+xml", body: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="6922" height="6632"/>"#.utf8)),
-      "/fonts/noto-sans.woff2": .init(contentType: "font/woff2", body: try Data(contentsOf: assets.appendingPathComponent("fonts/noto-sans.woff2"))),
     ]
+    for font in ["noto-sans.woff2", "noto-sans-latin.woff2", "noto-sans-latin-ext.woff2", "noto-sans-other.woff2", "noto-sans-italic.woff2", "noto-serif.woff2", "noto-serif-italic.woff2"] {
+      files["/fonts/" + font] = .init(contentType: "font/woff2", body: try Data(contentsOf: assets.appendingPathComponent("fonts/" + font)))
+    }
     let sheets = assets.appendingPathComponent("style-sheets")
     for name in try FileManager.default.contentsOfDirectory(atPath: sheets.path)
     where name.hasSuffix(".css") || name.hasSuffix(".json") {
@@ -1138,7 +1142,7 @@ struct ArtifactOverlayTests {
         "/manifest": .init(contentType: "application/json", body: Data(#"{"canvases":[{"id":"/scan","w":1000,"h":1000,"imgs":["/scan.svg"]}]}"#.utf8)),
         "/scan.svg": .init(contentType: "image/svg+xml", body: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"/>"#.utf8)),
       ]
-      for font in ["noto-serif.woff2", "noto-serif-italic.woff2", "noto-sans.woff2", "noto-sans-italic.woff2"] {
+      for font in ["noto-serif.woff2", "noto-serif-italic.woff2", "noto-sans.woff2", "noto-sans-latin.woff2", "noto-sans-latin-ext.woff2", "noto-sans-other.woff2", "noto-sans-italic.woff2"] {
         files["/fonts/" + font] = .init(contentType: "font/woff2", body: try Data(contentsOf: assets.appendingPathComponent("fonts/" + font)))
       }
       let server = try await FixtureServer(files: files)
