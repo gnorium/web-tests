@@ -181,9 +181,10 @@ struct ContextBarTests {
           "window | false | block | 6% used · 67.1k of 1M tokens | 6% used | 67.1k / 1M | 3.1k 0.3% | 41k 3.9% | hidden | 981.5k 93.6% | 39 | 0 | 68,263 50,000 1,145 632",
           "window | false | block | 6% used · 67.1k of 1M tokens | 6% used | 67.1k / 1M | 3.1k 0.3% | 41k 3.9% | hidden | 981.5k 93.6% | 39 | 0 | 68,263 50,000 1,145 632",
         ], "\(lines)")
+        let contextUsage = try await page.evaluate(
+          "document.querySelector('.computorium-session-view').dataset.contextUsage", as: String.self)
         #expect(
-          try await page.evaluate(
-            "document.querySelector('.computorium-session-view').dataset.contextUsage", as: String.self)
+          contextUsage
             == "67063 1048576 68263 50000 1145 632 1200 3100 900 2048 12000 500 41000 3000 0 3315")
         try await page.expectNoErrors()
       }

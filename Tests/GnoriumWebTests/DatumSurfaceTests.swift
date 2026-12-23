@@ -13,9 +13,14 @@ struct DatumSurfaceTests {
   func valuesKeepTheReadOnlyFieldBoxAndGround(engine: BrowserEngine, layout: Layout) async throws {
     guard gnorium.engines.contains(engine) else { return }
     try await ScratchFirstPass.withSubmittedForm { pass in
+      let enriched = #"{"title":"\#(pass.title)","languageCode":"eng","class":"noun","grammar":{"gender":["masculine"],"animacy":"inanimate","countability":"countable","inflectionClass":"regular"},"origin":{"etymons":[],"citations":[],"derivation":""}}"#
+      _ = try TestAdmin.query("UPDATE lexicographic_overtures SET title_form_json = '\(enriched)' WHERE id = '\(pass.overtureID)';")
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated("/mission-control/overtures/lexicographic/\(pass.overtureID)")
-        try await expect(page.locator("#record-language > .datum-value")).toBeVisible()
+        try await expect(page.locator(".lexico-grammar-card .datum-view").first).toBeVisible()
+        // User-filled fields stay disabled form controls, never datums (Biblio/Lexico symmetry).
+        try await expect(page.locator("#record-language.datum-view")).toHaveCount(0)
+        try await expect(page.locator(".field-diff-view.diff-wrap-added [id='record-language']")).toHaveCount(1)
         let failures = try await page.evaluate(
           """
           (() => {
@@ -30,8 +35,8 @@ struct DatumSurfaceTests {
             const views = [...document.querySelectorAll('.datum-view')].filter(v => v.getClientRects().length > 0);
             const out = [];
             if (views.length < 4) out.push('only ' + views.length + ' visible datums');
-            const langWrap = document.querySelector('#record-language')?.closest('.field-diff-view.diff-wrap-added');
-            if (!langWrap || !langWrap.querySelector('.diff-view')) out.push('missing Diff line on added datum');
+            const grammarWrap = document.querySelector('.lexico-grammar-card')?.closest('.field-diff-view.diff-wrap-added');
+            if (!grammarWrap || !grammarWrap.querySelector('.diff-view')) out.push('missing Diff line on added grammar datums');
             for (const view of views) {
               const name = view.querySelector(':scope > .datum-label')?.textContent.trim() || view.id || '?';
               const label = view.querySelector(':scope > .datum-label');

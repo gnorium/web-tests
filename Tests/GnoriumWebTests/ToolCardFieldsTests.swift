@@ -325,12 +325,15 @@ struct ToolCardFieldsTests {
         #expect(try await page.evaluate("""
           (() => {
             const sc = document.querySelector('#computorium-session-tool-ws .tool-fields-table-scroll');
-            if (!sc) return false;
+            const val = document.querySelector('#computorium-session-tool-ws .tool-field-table > .datum-value');
+            if (!sc || !val) return false;
             const cs = getComputedStyle(sc);
+            const vcs = getComputedStyle(val);
             return cs.overflowY === 'hidden' && cs.flexShrink === '0' && sc.scrollHeight <= sc.clientHeight + 1
-              && cs.borderTopWidth === '0px' && cs.borderTopLeftRadius === '0px';
+              && cs.borderTopWidth === '0px' && cs.borderTopLeftRadius === '0px'
+              && vcs.paddingInlineStart === '16px' && vcs.borderInlineStartWidth === '1px';
           })()
-          """, as: Bool.self), "Auto-table scroll wrapper is sharp, unboxed, and never gets a spurious vertical scrollbar")
+          """, as: Bool.self), "Auto-table is nested on the 16px rail, sharp, unboxed, and never gets a spurious vertical scrollbar")
         #expect(try await page.evaluate("""
           (() => {
             const groups = [...document.querySelectorAll('#computorium-session-tool-sp .tool-field-group:not(:last-child)')];
@@ -341,12 +344,13 @@ struct ToolCardFieldsTests {
             });
           })()
           """, as: Bool.self), "Nested group vertical rail meets its bottom hairline divider flush with no floating gap")
-        // Nested objects recurse; an array of plain values is its text;
-        // zero is a number and false a boolean; no JSON is printed.
+        // Nested objects recurse; 1+ plain-object arrays render as tables; an
+        // array of plain values is its text; zero is a number and false a
+        // boolean; no JSON is printed.
         let saved = try await page.evaluate(Self.signature("computorium-session-tool-sp"), as: String.self)
         for line in [
           "0|page=1", "0|findings_count=0", "0|note=null", "0|features={}", "1|blank=[\"blank\"]", "1|counts={}", "2|lines=0",
-          "2|hands=2", "0|findings[0]={}", "1|kind=gap", "1|flags=[false, true]",
+          "2|hands=2", "0|findings=table:kind,flags;gap|[false, true]",
         ] {
           #expect(saved.contains(line), "save_page shows \(line): \(saved)")
         }

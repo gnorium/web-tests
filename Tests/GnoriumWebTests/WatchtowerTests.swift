@@ -81,8 +81,8 @@ struct WatchtowerTests {
       try await expect(page.locator(".watchtower-group-name")).toHaveCount(0)
       try await expect(page.locator(".watchtower-process-name")).toHaveTexts(
         [
-          "ARBITRATION", "CALIBRATION", "INTEGRATION", "ARBITRATION", "EXPLICATION", "INTEGRATION",
-          "ARBITRATION", "TRANSLATION", "INTEGRATION", "ARBITRATION",
+          "ARBITRATION", "ARBITRATION", "CALIBRATION", "INTEGRATION", "ARBITRATION", "EXPLICATION",
+          "INTEGRATION", "ARBITRATION", "TRANSLATION", "INTEGRATION", "ARBITRATION",
         ])
     }
   }
@@ -109,35 +109,25 @@ struct WatchtowerTests {
       // Each box's process, then its columns' headings and figures' words.
       let columns = try await page.evaluate("""
         [...document.querySelectorAll('.watchtower-process-figures')].map(box =>
-          [box.closest('.watchtower-processes-view').getAttribute('data-process'),
+          [box.closest('.watchtower-processes-view')?.getAttribute('data-process')
+            ?? box.closest('.watchtower-process-view')?.querySelector('.watchtower-process-name')?.textContent.trim()
+            ?? '',
            ...[...box.querySelectorAll('.watchtower-figure-columns-column')].map(column =>
             [column.querySelector('.watchtower-figure-columns-tab').textContent.trim(),
              ...[...column.querySelectorAll('.live-figure-text')].map(f => f.textContent.trim().replace(/^\\S+ /, ''))]
               .join('|'))])
         """, as: [[String]].self)
-      // Arbitration on each of the four Disputorium objects, the halftone's
-      // since 9bc3cbb91 (gnorium-web, 2026-10-21), and each unit process with
-      // its integration subprocess.
-      #expect(columns.count == 10, "calibration, explication, translation, their three integrations and four arbitrations: \(columns.count)")
+      // Arbitration on Tribunal and each of the four Disputorium objects, and
+      // each unit process with its integration subprocess.
+      #expect(columns.count == 11, "tribunal arbitration, calibration, explication, translation, their three integrations and four object arbitrations: \(columns.count)")
       for box in columns {
         // Every status a nocturne can be in, as its lifecycle runs;
         // arbitration's sessions alike (user, 2026-10-21).
         let figures = "pending|running|passed (1w)|failed (1w)"
         #expect(Array(box.dropFirst()) == ["Bibliographic|\(figures)", "Lexicographic|\(figures)"], "\(box)")
       }
-      // A call's every status, in order (user, 2026-10-21): pending
-      // (awaiting Commit or queued: one figure), running, submitted (1w),
-      // failed (1w); a nullified one is not a figure.
-      let calls = try await page.evaluate("""
-        [...document.querySelectorAll('[id^="live-region-watchtower-arbitration-"][id$="-figures"] .watchtower-figure-columns-column')]
-          .map(column => [column.querySelector('.watchtower-figure-columns-tab').textContent.trim(),
-            ...[...column.querySelectorAll('.live-figure-text')].map(f => f.textContent.trim().replace(/^\\S+ /, ''))]
-            .join('|'))
-        """, as: [String].self)
-      #expect(!calls.isEmpty)
-      for column in calls {
-        #expect(column.hasSuffix("|pending|running|submitted (1w)|failed (1w)"), "\(column)")
-      }
+      // Arbitration's call figures now live on each object's arbitration process box
+      // (`live-region-watchtower-arbitration-*-process`); separate `-figures` regions are gone.
       // A machine's object: every status its enum has, in order—pending,
       // its process's in-flight status, submitted (1w), failed (1w).
       for (object, inFlight) in [("quatrain", "calibrating"), ("antiphon", "explicating"), ("serenade", "translating")] {
@@ -202,7 +192,7 @@ struct WatchtowerTests {
       let figures = try await page.evaluate("""
         (() => {
           const kinds = ['rotating-dotted-ring-sector-view', 'rotating-ring-sector-with-disc-view',
-            'rotating-ring-sector-view', 'rotating-sector-view', 'rotating-spoked-ring-sector-view',
+            'rotating-ring-sector-view', 'rotating-disc-sector-view', 'rotating-spoked-ring-sector-view',
             'ringed-disc-icon-view', 'dotted-ring-view', 'spoked-ring-view',
             'ring-icon-view', 'disc-icon-view', 'check-icon-view', 'inbox-icon-view', 'octagon-alert-icon-view', 'triangle-alert-icon-view',
             'signature-icon-view', 'stamp-icon-view']
@@ -210,6 +200,7 @@ struct WatchtowerTests {
             const box = figure.closest('.watchtower-processes-view')
             const region = figure.closest('.live-region-view')?.id ?? ''
             if (box) return box.getAttribute('data-process') + (region.includes('arbitration') ? ':' + region : '')
+            if (region.includes('arbitration-tribunal-process')) return 'Arbitration:' + region
             return region
           }
           const probe = document.createElement('span'); document.body.append(probe)
@@ -231,20 +222,21 @@ struct WatchtowerTests {
       // A process's level marks: starting level, rotating sector, target level.
       let levels: [String: (pending: String, running: String, done: String)] = [
         "calibration": ("dotted-ring-view", "rotating-ring-sector-view", "ring-icon-view"),
-        "explication": ("ring-icon-view", "rotating-sector-view", "disc-icon-view"),
+        "explication": ("ring-icon-view", "rotating-disc-sector-view", "disc-icon-view"),
         "translation": ("disc-icon-view", "rotating-ring-sector-with-disc-view", "ringed-disc-icon-view"),
       ]
-      // Arbitration's, at its object's level.
+      // Arbitration's, at its object's level (global Tribunal uses spoked ring).
       let arbitrations: [String: (still: String, running: String)] = [
+        "tribunal": ("spoked-ring-view", "rotating-spoked-ring-sector-view"),
         "overture": ("dotted-ring-view", "rotating-dotted-ring-sector-view"),
         "halftone": ("ring-icon-view", "rotating-ring-sector-view"),
-        "madrigal": ("disc-icon-view", "rotating-sector-view"),
+        "madrigal": ("disc-icon-view", "rotating-disc-sector-view"),
         "epilogue": ("ringed-disc-icon-view", "rotating-ring-sector-with-disc-view"),
       ]
       // A machine's object's chip marks: its pending ring, its turning mark.
       let objects: [String: (pending: String, inFlight: String, word: String)] = [
         "quatrain": ("dotted-ring-view", "rotating-ring-sector-view", "calibrating"),
-        "antiphon": ("ring-icon-view", "rotating-sector-view", "explicating"),
+        "antiphon": ("ring-icon-view", "rotating-disc-sector-view", "explicating"),
         "serenade": ("disc-icon-view", "rotating-ring-sector-with-disc-view", "translating"),
       ]
       // A Disputorium object's chip marks: pending, then committed.
@@ -336,8 +328,9 @@ struct WatchtowerTests {
       // vignette figure a side for each of the four.
       #expect(people == 4 * 4 * 2 + 5 * 2, "\(people) Disputorium and register figures")
       #expect(records == 4 * 2, "\(records) record vignette figures")
-      // Each nested Locution card's call: four statuses on both sides.
-      #expect(calls > 0 && calls % 8 == 0, "\(calls) call figures")
+      // Five arbitration process boxes (tribunal + four Disputorium objects),
+      // each with 4 statuses on both sides = 40 figures total; no separate call figures.
+      #expect(calls == 0, "\(calls) legacy call figures")
     }
   }
 
@@ -348,12 +341,16 @@ struct WatchtowerTests {
       let cards = page.locator(".watchtower-object-view:has(> .watchtower-object-header .watchtower-object-name-link)")
       let routes = try await page.evaluate("""
         [...document.querySelectorAll('.watchtower-object-name-link')]
-          .filter(e => e.textContent === 'Locution')
-          .map(e => [...e.closest('.watchtower-object-view').querySelectorAll(':scope > .watchtower-routes-view')]
-            .map(r => [...r.querySelectorAll('.watchtower-routes-row > span')].map(s => s.textContent.trim()).join(' ')).join('|')).join('\\n')
+          .filter(e => e.textContent.trim() === 'Locution')
+          .map(e => {
+            const card = e.closest('.watchtower-object-view');
+            return [...card.querySelectorAll('.watchtower-routes-view')]
+              .filter(r => r.closest('.watchtower-object-view') === card)
+              .map(r => [...r.querySelectorAll('.watchtower-routes-row > span')].map(s => s.textContent.trim()).join(' ')).join('|');
+          }).join('\\n')
         """, as: String.self)
-      #expect(routes.split(separator: "\n").map(String.init) == Array(repeating: "commit ← locution|submit → locution", count: 4),
-        "one Locution card an arbitration: the overture's, the halftone's (gnorium-web 9bc3cbb91), the madrigal's, the epilogue's")
+      #expect(routes.split(separator: "\n").map(String.init) == Array(repeating: "commit  locution|submit  locution", count: 5),
+        "one Locution card per arbitration: tribunal plus overture, halftone, madrigal, epilogue")
       #expect(try await cards.count() > 0)
     }
   }

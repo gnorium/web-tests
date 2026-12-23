@@ -210,13 +210,13 @@ struct DashboardLayoutTests {
         (()=>{const meta=document.querySelector('.record-metadata-change > .metadata-accordion-view > .accordion-view');
           const tree=document.querySelector('[data-tree-change=added] > .sentiment-view > .record-node-view > .accordion-view');
           const treeFrame=tree?.closest('.outliner-item[data-outliner-accordion=true]');
-          const fields=[...document.querySelectorAll('#apparatus-metadata [data-metadata-added=true]')];
-          const probe=document.createElement('span');probe.style.color='var(--color-green)';document.body.append(probe);
-          const greenText=getComputedStyle(probe).color;probe.style.borderColor='var(--border-color-base)';const neutral=getComputedStyle(probe).borderTopColor;probe.remove();
+          const fields=[...document.querySelectorAll('#apparatus-metadata .diff-wrap-added')];
+          const probe=document.createElement('span');probe.style.borderColor='var(--border-color-green)';document.body.append(probe);
+          const greenBorder=getComputedStyle(probe).borderTopColor;probe.style.borderColor='var(--border-color-base)';const neutral=getComputedStyle(probe).borderTopColor;probe.remove();
           return meta && treeFrame && fields.length>=3 && getComputedStyle(meta).borderTopColor===neutral
             && getComputedStyle(treeFrame).borderTopColor===neutral && getComputedStyle(treeFrame).borderTopWidth==='1px'
-            && fields.every(e=>getComputedStyle(e).color===greenText && getComputedStyle(e).borderTopWidth==='0px' && e.textContent.trim()!=='' && e.textContent.trim()!=='—')
-            && (p=>!!p&&!p.querySelector('[data-metadata-added=true]'))(document.querySelector('#apparatus-metadata [data-item-list=pronunciation]'));
+            && fields.every(e=>{const ctl=e.querySelector('.text-input-input, .dropdown-trigger');return !!ctl && getComputedStyle(ctl).borderTopColor===greenBorder;})
+            && (p=>!!p&&!p.querySelector('.diff-wrap-added, [data-metadata-added=true]'))(document.querySelector('#apparatus-metadata [data-item-list=pronunciation]'));
         })()
         """, as: Bool.self), "Aggregate metadata and added sentiment frames stay neutral; populated fields green, empty pronunciation neutral")
       try await page.expectNoHorizontalOverflow()

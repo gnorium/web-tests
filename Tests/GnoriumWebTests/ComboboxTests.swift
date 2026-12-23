@@ -210,9 +210,9 @@ struct ComboboxTests {
       "[data-item-list='work-voice'] [data-item-section='true']\(live) .text-input-input"
     ).first.fill("Web Tests Author \(suffix)")
     try await form.locator("input[name='source-url']").fill(source)
-    // Every level is shown in a new testament: the division, impression and the
-    // issue left empty would be refused, so they are taken out.
-    try await Self.removeLevels(form, ["division", "impression", "issue"])
+    // Optional levels (division, impression, issue) now start out of a new
+    // testament tree (`SubmissionTreeView.testamentChain`); only edition, copy,
+    // and digitization are in by default.
     try await form.locator(".record-actions button[type='submit']").click()
     try await expect(page, timeout: .seconds(15)).toHaveURL("the Mission Control page") {
       $0.path == "/mission-control"
@@ -307,9 +307,9 @@ struct ComboboxTests {
         try await carrier.locator(".dropdown-trigger").click()
         try await carrier.locator(".dropdown-option[data-value='print']").click()
         try await form.locator("#metadata input[name='title']").fill("Web tests voice \(work.suffix)")
-        // No division, impression, issue or copy to say: their nodes removed,
-        // as an empty one is refused.
-        try await Self.removeLevels(form, ["division", "impression", "issue", "copy"])
+        // Optional levels (division, impression, issue) start out of the tree;
+        // remove copy too, as an empty copy is refused.
+        try await Self.removeLevels(form, ["copy"])
         try await form.locator(".combobox-view:has(input[name='provider-dropdown']) .text-input-input").fill("Gallica")
         try await form.locator("input[name='source-url']").fill(source)
         try await form.locator(".record-actions button[type='submit']").click()
