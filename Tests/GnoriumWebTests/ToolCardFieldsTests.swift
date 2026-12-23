@@ -179,12 +179,12 @@ struct ToolCardFieldsTests {
           "!document.querySelector('.computorium-session-tools details').hasAttribute('open')", as: Bool.self),
           "The Tools card is collapsed by default, like a compaction card")
         try await tools.first.locator(".accordion-summary").first.click()
-        try await expect(tools.first.locator(".tool-result-box-view")).toHaveCount(4)
+        try await expect(tools.first.locator(".tool-result-box-view")).toHaveCount(1)
         let toolsLabels = try await page.evaluate(
-          "[...document.querySelector('.computorium-session-tools .tool-result-box-view').querySelectorAll('.datum-label')].map(l => l.textContent.trim()).join(' ')",
+          "[...document.querySelector('.computorium-session-tools .tool-result-box-view > .tool-fields-view > .tool-field-group').querySelectorAll('.datum-label')].map(l => l.textContent.trim()).join(' ')",
           as: String.self)
         #expect(
-          toolsLabels == "name description parameters type properties section type description additionalProperties strict",
+          toolsLabels == "tools[0] type function name description parameters type properties section type description additionalProperties strict",
           "A tool's schema, every key in the JSON's own order: \(toolsLabels)")
         // The transcript's order: Tools, thinking, the calls, the
         // compaction, thinking, the write, the text. The microcompaction
@@ -521,6 +521,220 @@ struct ToolCardFieldsTests {
           """, as: String.self) == "true true true true", "Live cards (9+) white, live argument transparent on white, live result box gray")
         try await expect(page.locator(".computorium-session-output-content")).not.toContainText("input_tokens")
         try await expect(page.locator(".computorium-session-output-content")).not.toContainText("bookkeeping")
+        try await page.expectNoErrors()
+      }
+    } catch {
+      cleanUp()
+      try await admin.remove(after: error)
+    }
+    cleanUp()
+    try await admin.remove()
+  }
+
+  /// Builds 39 realistic tool schemas (~114 KB total) matching the heavy
+  /// antiphon payload that previously froze or trapped WASM: a 52 KB multiline
+  /// `edit_tei` description with XML/HTML characters plus a 12-level deeply
+  /// nested parameter schema (~52 DOM levels).
+  static func largeToolDefinitions() throws -> String {
+    let editTEILine =
+      #"Rule: preserve <pb n="A1v" facs="https://example.org/iiif/1"/> &amp; <hi rend="italic">"literal"</hi> markup cleanly."#
+    var editTEIDescLines: [String] = []
+    var descBytes = 0
+    var lineNum = 1
+    while descBytes < 52_000 {
+      let line = "Line \(lineNum): \(editTEILine)"
+      editTEIDescLines.append(line)
+      descBytes += line.utf8.count + 1
+      lineNum += 1
+    }
+    let editTEIDescription = editTEIDescLines.joined(separator: "\n")
+
+    // Build a 13-level nested JSON object schema (~52 DOM nesting levels):
+    // tool -> parameters -> properties -> level_1 -> properties -> ... -> level_6.
+    var deepSchema: [String: Any] = [
+      "type": "string",
+      "description": "Deepest leaf payload at depth 13.",
+      "enum": ["alpha", "beta", "gamma"],
+    ]
+    for level in stride(from: 6, through: 1, by: -1) {
+      deepSchema = [
+        "type": "object",
+        "description": "Nested schema level \(level).",
+        "properties": [
+          "level_\(level)": deepSchema,
+          "flag_\(level)": ["type": "boolean", "description": "Toggle at level \(level)."],
+        ],
+        "additionalProperties": false,
+      ]
+    }
+
+    var schemas: [[String: Any]] = [
+      [
+        "type": "function",
+        "function": [
+          "name": "edit_tei",
+          "description": editTEIDescription,
+          "parameters": deepSchema,
+          "strict": true,
+        ],
+      ]
+    ]
+    for index in 2...39 {
+      schemas.append([
+        "type": "function",
+        "function": [
+          "name": "tool_\(index)",
+          "description": String(
+            repeating: "Recorded tool \(index) with structured schema parameters and <xml> notes. ",
+            count: 14),
+          "parameters": [
+            "type": "object",
+            "properties": [
+              "target": ["type": "string", "description": "Target identifier for tool \(index)."],
+              "limit": ["type": "integer", "description": "Maximum items to inspect."],
+              "options": [
+                "type": "object",
+                "properties": [
+                  "mode": ["type": "string", "enum": ["fast", "full"]],
+                  "include_raw": ["type": "boolean"],
+                  "filters": [
+                    "type": "object",
+                    "properties": [
+                      "kind": ["type": "string", "description": "Filter kind for tool \(index)."],
+                      "depth": ["type": "integer", "description": "Traversal depth limit."],
+                    ],
+                  ],
+                ],
+              ],
+            ],
+            "required": ["target"],
+            "additionalProperties": false,
+          ],
+          "strict": true,
+        ],
+      ])
+    }
+    let data = try JSONSerialization.data(withJSONObject: schemas, options: [])
+    return String(decoding: data, as: UTF8.self)
+  }
+
+  @Test(arguments: [BrowserEngine.chrome])
+  func largeToolsAccordionOpensWithoutFreezingOrTrapping(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    guard gnorium.engines.contains(engine) else { return }
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let work = try ScratchWork(owner: admin)
+    let antiphonID = UUID().uuidString
+    let nocturneID = UUID().uuidString
+    func cleanUp() {
+      _ = try? TestAdmin.query(
+        SessionTrace.delete(table: "bibliographic_explication_nocturne_instances", where: "id='\(nocturneID)'")
+          + "DELETE FROM bibliographic_explication_nocturnes WHERE id IN (SELECT nocturne_id FROM bibliographic_explication_nocturne_instances WHERE id='\(nocturneID)'); DELETE FROM bibliographic_antiphons WHERE id='\(antiphonID)';")
+      work.remove()
+    }
+    do {
+      let user = try admin.column("id")
+      let largeTools = try Self.largeToolDefinitions()
+      #expect(largeTools.utf8.count > 100_000, "Large tools payload should exceed 100 KB: \(largeTools.utf8.count)")
+      let trace: [[String: String]] = [
+        ["type": "tools", "content": largeTools],
+        ["type": "thinking", "content": "Inspecting the page."],
+        ["type": "text", "content": "Done."],
+      ]
+      _ = try TestAdmin.query(
+        """
+        BEGIN;
+        INSERT INTO bibliographic_antiphons (id, bibliographic_madrigal_id, requested_by_user_id, image_service_ids_json, processing_status)
+          VALUES ('\(antiphonID)', '\(work.madrigalID)', '\(user)', '[]', 'submitted');
+        INSERT INTO bibliographic_explication_nocturnes (id, bibliographic_antiphon_id, submission_id, process, frame, instance_count)
+         VALUES (md5('head:' || ('\(antiphonID)'):: text || ':' || coalesce(('1')::text, ''))::uuid, '\(antiphonID)', (SELECT batch_id FROM bibliographic_overtures WHERE id = '\(work.overtureID)'), 'explication', '1', 1)
+         ON CONFLICT (id) DO UPDATE SET instance_count = bibliographic_explication_nocturnes.instance_count + 1;
+        INSERT INTO bibliographic_explication_nocturne_instances (id, nocturne_id, instance, provider, model, result, nocturne_batch_id, duration_ms, created_at)
+        VALUES ('\(nocturneID)', md5('head:' || ('\(antiphonID)'):: text || ':' || coalesce(('1')::text, ''))::uuid, 1, 'DeepSeek', 'deepseek-flash', 'passed', gen_random_uuid(), 1200, now());
+        \(try SessionTrace.append(trace, table: "bibliographic_explication_nocturne_instances", id: nocturneID))
+        COMMIT;
+        """)
+      let antiphon = "/mission-control/antiphons/bibliographic/\(antiphonID)"
+      try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
+        try await page.openHydrated(antiphon)
+        let tools = page.locator(".computorium-session-tools").first
+        let details = tools.locator("details").first
+        let jsonToggle = tools.locator(".computorium-session-tool-call-json-toggle button").first
+
+        try await expect(tools).toBeAttached()
+        try await expect(tools.locator(".tool-result-box-view")).toHaveCount(0)
+
+        // Clicking `{}` while the Tools card is closed must NOT eagerly
+        // materialize all 39 tool definition boxes or open the accordion.
+        try await jsonToggle.click()
+        try await expect(tools).toHaveAttribute("data-json", "true")
+        try await expect(tools.locator(".tool-result-box-view")).toHaveCount(0)
+        #expect(try await page.evaluate(
+          "!document.querySelector('.computorium-session-tools details').hasAttribute('open')", as: Bool.self),
+          "Clicking JSON toggle leaves a closed Tools accordion closed")
+        #expect(try await page.evaluate(
+          "document.documentElement.getAttribute('data-wasm-callback-error') === null", as: Bool.self),
+          "No WASM trap when toggling JSON on a closed Tools card")
+
+        // Switch JSON back off while still closed, then open the Tools accordion.
+        try await jsonToggle.click()
+        try await expect(tools).toHaveAttribute("data-json", "false")
+        try await expect(tools.locator(".tool-result-box-view")).toHaveCount(0)
+
+        try await tools.locator(".accordion-summary").first.click()
+        try await expect(details).toHaveAttribute("data-open-finished", "true")
+        try await expect(tools.locator(".tool-result-box-view")).toHaveCount(1)
+        #expect(try await page.evaluate(
+          "document.querySelectorAll('.computorium-session-tools .tool-result-box-view > .tool-fields-view > .tool-field-group').length === 39",
+          as: Bool.self), "All 39 tool definitions render inside the single gray box")
+        #expect(try await page.evaluate(
+          "document.querySelector('.computorium-session-tools details').hasAttribute('open')", as: Bool.self),
+          "Tools accordion opens cleanly with details[open]")
+        #expect(try await page.evaluate(
+          "document.documentElement.getAttribute('data-wasm-callback-error') === null", as: Bool.self),
+          "No WASM trap when opening the 39-tool accordion")
+
+        // Verify the 52 KB multiline description (with escaped XML) and the
+        // 13-level deeply nested leaf datum rendered intact, with exact wrapper keys.
+        #expect(try await page.evaluate("""
+          (() => {
+            const box = document.querySelector('.computorium-session-tools .tool-result-box-view');
+            const block = box && box.querySelector('.tool-field-block');
+            const labels = [...box.querySelectorAll('.datum-label')].map(el => el.textContent.trim());
+            return !!block && block.textContent.length >= 52000
+              && block.textContent.includes('<pb n="A1v" facs="https://example.org/iiif/1"/> &amp; <hi rend="italic">"literal"</hi>')
+              && labels[0] === 'tools[0]' && labels.includes('type') && labels.includes('function')
+              && labels.includes('tools[38]') && labels.includes('level_6') && labels.includes('level_1');
+          })()
+          """, as: Bool.self), "52 KB edit_tei description, wrapper keys, and 13-level nested schema render intact")
+
+        // Toggling `{}` JSON on/off while open switches cleanly without trapping.
+        try await jsonToggle.click()
+        try await expect(tools).toHaveAttribute("data-json", "true")
+        #expect(try await page.evaluate("""
+          (() => {
+            const pre = document.querySelector('.computorium-session-tools .computorium-session-tools-json');
+            const box = document.querySelector('.computorium-session-tools .computorium-session-tool-definition');
+            return !!pre && getComputedStyle(pre).display === 'block'
+              && !!box && getComputedStyle(box).display === 'none'
+              && document.documentElement.getAttribute('data-wasm-callback-error') === null;
+          })()
+          """, as: Bool.self), "Toggling JSON on while open displays the raw JSON without trapping")
+
+        try await jsonToggle.click()
+        try await expect(tools).toHaveAttribute("data-json", "false")
+        #expect(try await page.evaluate("""
+          (() => {
+            const pre = document.querySelector('.computorium-session-tools .computorium-session-tools-json');
+            const box = document.querySelector('.computorium-session-tools .computorium-session-tool-definition');
+            return !!pre && getComputedStyle(pre).display === 'none'
+              && !!box && getComputedStyle(box).display !== 'none'
+              && document.querySelectorAll('.computorium-session-tools .tool-result-box-view').length === 1
+              && document.querySelectorAll('.computorium-session-tools .tool-result-box-view > .tool-fields-view > .tool-field-group').length === 39
+              && document.documentElement.getAttribute('data-wasm-callback-error') === null;
+          })()
+          """, as: Bool.self), "Toggling JSON off while open restores the single gray box with all 39 tools cleanly")
+
         try await page.expectNoErrors()
       }
     } catch {

@@ -165,7 +165,7 @@ struct DashboardLayoutTests {
       try await page.expectNoErrors()
       try await page.openHydrated("/\(workerName)")
       try await expect(page.locator("h1")).toContainText("Worker 2")
-      #expect(try await page.evaluate("document.querySelector('.mission-control-worker-view').textContent.includes('Latest 100 assignments.') && !document.querySelector('.mission-control-worker-view').textContent.includes('recorded since')", as: Bool.self))
+      #expect(try await page.evaluate("document.querySelector('.mission-control-worker-history-heading').textContent.trim() === 'Task History' && !document.querySelector('.mission-control-worker-view').textContent.includes('Latest 100') && !document.querySelector('.mission-control-worker-view').textContent.includes('recorded since')", as: Bool.self))
       try await expect(page.locator(".mission-control-worker-data")).toContainText("Working")
       try await expect(page.locator(".mission-control-worker-data")).toContainText("3 waiting")
       try await expect(page.locator(".mission-control-worker-history-table")).toContainText("Process")
