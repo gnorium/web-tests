@@ -107,7 +107,7 @@ struct BaselinesTests {
       let gold = page.locator("#gold")
       try await expect(gold.locator(".baseline-gold-summary")).toBeAttached()
       try await expect(gold.locator(".baseline-gold-heading"))
-        .toHaveTexts(["Baseline runs", "Configurations", "Gold pages", "Revisers"])
+        .toHaveTexts(["Baseline runs", "Configurations", "Gold frames", "Revisers"])
       try await expect(page.locator("#datasets h2")).toHaveText("Datasets")
       try await expect(gold.getByText("Fit now", exact: true)).toHaveCount(0)
       try await expect(gold.locator(".baseline-gold-run-form")).toHaveCount(0)
@@ -140,8 +140,8 @@ struct BaselinesTests {
       let options = runs.locator(".filter-bar-view .filter-bar-row").first
         .locator(".filter-bar-field-picker .dropdown-option")
       try await expect(options).toHaveTexts([
-        "Baseline", "Model", "Prompt", "CER (95% CI)", "WER", "Memorization", "Cost per page", "Total cost",
-        "Created by", "Created on", "Created at",
+        "Baseline", "Model", "Prompt", "CER (95% CI)", "WER", "Memorization", "Rounds per frame", "Rounds",
+        "Cost per frame", "Total cost", "Created by", "Created on", "Created at",
       ])
       try await expect(runs.locator("[data-table-column-id='createdBy']").first).toBeAttached()
       try await runs.locator(".filter-bar-add-btn").first.click()
