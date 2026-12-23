@@ -59,9 +59,9 @@ struct DisputoriumVerboseTests {
             const metadata=work.querySelector('.record-metadata-change > .metadata-accordion-view > .accordion-view');
             const fields=[...work.querySelectorAll('#apparatus-metadata [data-metadata-added=true]')];
             const probe=document.createElement('span');document.body.append(probe);probe.style.borderColor='var(--border-color-subtle)';const neutral=getComputedStyle(probe).borderTopColor;
-            probe.style.borderColor='var(--border-color-green)';const green=getComputedStyle(probe).borderTopColor;probe.remove();
+            probe.style.color='var(--color-green)';const greenText=getComputedStyle(probe).color;probe.remove();
             return rule.classList.contains('apparatus-rule-view') && metadata && getComputedStyle(metadata).borderTopColor===neutral
-              && fields.length>0 && fields.every(e=>getComputedStyle(e).borderTopColor===green)
+              && fields.length>0 && fields.every(e=>getComputedStyle(e).color===greenText && getComputedStyle(e).borderTopWidth==='0px')
               && !work.querySelector('.prompt-previews-view');})()
           """, as: Bool.self))
         let form = page.locator(".sentiment-view .derived-forms-card")
@@ -70,9 +70,10 @@ struct DisputoriumVerboseTests {
           """
           card => {
             const input = card.querySelector('.text-input-input')
-            const reference = document.querySelector('#apparatus-metadata [data-metadata-added=true]')
+            const probe = document.createElement('span'); document.body.append(probe)
+            probe.style.borderColor = 'var(--border-color-green)'; const borderGreen = getComputedStyle(probe).borderTopColor; probe.remove()
             const field = getComputedStyle(input), box = getComputedStyle(card)
-            return field.borderTopColor === getComputedStyle(reference).borderTopColor
+            return field.borderTopColor === borderGreen
               && field.outlineStyle === 'solid' && box.outlineStyle === 'none'
               && box.borderTopColor !== field.borderTopColor
               && !card.hasAttribute('data-metadata-added')

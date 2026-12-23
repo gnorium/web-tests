@@ -249,7 +249,7 @@ struct CodeSyntaxHighlightTests {
 
         // The task prompt's Raw: Markdown, under the session's one Raw (its
         // switch in the controls row, 2026-10-16 and 2026-10-17).
-        try await page.locator(".computorium-session-controls .computorium-session-markdown-toggle button").first.click()
+        try await page.locator(".computorium-session-controls .computorium-session-raw-toggle button").first.click()
         let prompt = page.locator(".computorium-session-task-fieldset .computorium-session-prompt-body")
         try await expect(prompt).toBeVisible()
         try await expect(prompt).toHaveAttribute("data-code-syntax", "markdown")

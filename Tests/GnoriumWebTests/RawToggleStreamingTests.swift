@@ -130,7 +130,7 @@ struct RawToggleStreamingTests {
     window.__pressRawToggle = async (raw) => {
       const session = window.__session();
       const streaming = !window.__done;
-      const toggles = session.querySelectorAll('.computorium-session-markdown-toggle');
+      const toggles = session.querySelectorAll('.computorium-session-raw-toggle');
       const single = toggles.length === 1 && toggles[0].querySelectorAll('button').length === 1;
       const button = toggles[0].querySelector('button');
       const shows = () => {
@@ -310,7 +310,7 @@ struct RawToggleStreamingTests {
         // come, and the reply is a few rounds in.
         #expect(try await page.evaluate("""
           (async () => {
-            for (let i = 0; i < 300 && !(window.__emitted > window.__total * 0.35 && document.querySelector('.computorium-session-markdown-toggle button')); i++)
+            for (let i = 0; i < 300 && !(window.__emitted > window.__total * 0.35 && document.querySelector('.computorium-session-raw-toggle button')); i++)
               await new Promise(r => setTimeout(r, 50));
             return !window.__done && window.__emitted > window.__total * 0.35
           })()

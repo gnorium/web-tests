@@ -201,7 +201,7 @@ struct ReplyRawToggleTests {
         let press = try await page.evaluate("""
           (async () => {
             const session = document.querySelector('\(reply) .computorium-session-view')
-            const button = document.querySelector('\(reply) .computorium-session-markdown-toggle button')
+            const button = document.querySelector('\(reply) .computorium-session-raw-toggle button')
             const streaming = window.__emitted < window.__total
             const shown = () => {
               const raw = session.querySelector('.chat-template-raw-view')

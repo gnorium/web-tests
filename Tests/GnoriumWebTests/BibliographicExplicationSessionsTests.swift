@@ -499,7 +499,7 @@ struct BibliographicExplicationSessionsTests {
             const r = (s) => document.querySelector(s)?.getBoundingClientRect();
             const card = r('.computorium-session-view'), pager = r('.computorium-session-title-block .computorium-session-page-nav');
             const label = r('.computorium-session-header .computorium-session-title-image');
-            const raw = r('.computorium-session-controls-start .computorium-session-markdown-toggle');
+            const raw = r('.computorium-session-controls-start .computorium-session-raw-toggle');
             const info = r('.computorium-session-controls-start .computorium-session-byline');
             const bar = r('.computorium-session-controls-start .session-context-bar-view');
             const instances = r('.computorium-session-controls-start .computorium-session-instance-nav');
@@ -525,7 +525,7 @@ struct BibliographicExplicationSessionsTests {
             if (instances.right > card.right - 16) out.push('instance pager at the end edge');
             // Raw, then the info icon, its context bar, then the instances' pager.
             const start = document.querySelector('.computorium-session-controls-start');
-            const kinds = [...start.children].map(e => e.classList.contains('computorium-session-markdown-toggle') ? 'raw'
+            const kinds = [...start.children].map(e => e.classList.contains('computorium-session-raw-toggle') ? 'raw'
               : e.classList.contains('computorium-session-byline') ? 'info'
               : e.classList.contains('session-context-bar-view') ? 'bar'
               : e.classList.contains('computorium-session-instance-nav') ? 'instances' : 'other').join(' ');
@@ -710,7 +710,7 @@ struct BibliographicExplicationSessionsTests {
         #expect(served.isEmpty, "server: \(served)")
         // The session's one Raw, in its controls row.
         let session = page.locator(".computorium-session-view")
-        let toggle = page.locator(".computorium-session-controls .computorium-session-markdown-toggle button").first
+        let toggle = page.locator(".computorium-session-controls .computorium-session-raw-toggle button").first
         try await toggle.click()
         try await expect(session).toHaveAttribute("data-raw-view", "true")
         try await expect(page.locator(".computorium-session-continuation-prompt pre.computorium-session-prompt-body")).toBeVisible()

@@ -423,7 +423,7 @@ struct ArbitrationTests {
             const parts = [row.querySelector('.reaction-picker-view'),
               ...row.querySelector('.reactions-raw-info').children]
             const kinds = parts.map(e => e.classList.contains('reaction-picker-view') ? 'picker'
-              : e.classList.contains('computorium-session-markdown-toggle') ? 'raw'
+              : e.classList.contains('computorium-session-raw-toggle') ? 'raw'
               : e.classList.contains('replay-btn') ? 'replay'
               : e.classList.contains('reactions-when') ? 'info' : 'other').join(' ')
             // One flex row: every control's middle on one line.
@@ -541,7 +541,7 @@ struct ArbitrationTests {
         // block where it stood, in place of the rendered prompt and image;
         // off again, the image as received.
         let taskFieldset = session.locator(".computorium-session-task-fieldset")
-        let raw = reply.locator(".computorium-session-markdown-toggle button")
+        let raw = reply.locator(".computorium-session-raw-toggle button")
         try await raw.click()
         try await expect(session).toHaveAttribute("data-raw-view", "true")
         try await expect(taskFieldset.locator(".computorium-session-prompt-body")).toBeVisible()
@@ -619,7 +619,7 @@ struct ArbitrationTests {
         try await page.openHydrated(reading.path)
         try await failed.locator(".locution-collapse").click()
         let failedSession = failed.locator(".computorium-session-view")
-        let failedRaw = failed.locator(".reactions-raw-info .computorium-session-markdown-toggle button")
+        let failedRaw = failed.locator(".reactions-raw-info .computorium-session-raw-toggle button")
         _ = try await page.evaluate("""
           (() => { window.__long = []; new PerformanceObserver(l => { for (const e of l.getEntries()) window.__long.push(e.duration) })
             .observe({ type: 'longtask' }); return true })()

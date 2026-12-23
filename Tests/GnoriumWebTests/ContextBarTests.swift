@@ -46,7 +46,7 @@ struct ContextBarTests {
         .map(e => Math.round(e.getBoundingClientRect().right));
       const row = b.closest('.computorium-session-controls-start');
       const order = [...row.children].map(e => e.classList.contains('session-context-bar-view') ? 'bar'
-        : e.querySelector('.computorium-session-markdown-toggle') || e.classList.contains('computorium-session-markdown-toggle') ? 'raw'
+        : e.querySelector('.computorium-session-raw-toggle') || e.classList.contains('computorium-session-raw-toggle') ? 'raw'
         : e.querySelector('.computorium-session-byline-words') ? 'info' : 'other');
       const meter = b.querySelector('.session-context-bar-meter').getBoundingClientRect();
       const box = d.parentElement.getBoundingClientRect();
