@@ -289,7 +289,7 @@ struct ArbitrationTests {
         try await expect(slot).toHaveCount(1)
         try await expect(call.locator(".computorium-session-view")).toHaveCount(0)
         try await expect(slot.locator(".locution-header")).toContainText(
-          "gnorium submitted locution \(replyID) replying to locution \(callID)")
+          "gnorium submitted locution \(replyID) responding to locution \(callID)")
         #expect(try await page.evaluate("""
           (() => { const top = s => document.querySelector(s).getBoundingClientRect().top
             return top('#locution-\(callID)') < top('#commit-\(callID)')
@@ -391,7 +391,7 @@ struct ArbitrationTests {
         try await expect(call.locator(".locution-commit")).toHaveCount(0)
         try await expect(call.locator(".locution-call-page")).toHaveText("Frame 3")
         try await expect(reply.locator(".locution-call-page")).toHaveCount(0)
-        try await expect(reply.locator(".locution-header")).toContainText("gnorium submitted locution \(replyID) replying to locution \(callID)")
+        try await expect(reply.locator(".locution-header")).toContainText("gnorium submitted locution \(replyID) responding to locution \(callID)")
         try await expect(reply.locator(".locution-header a[href='#locution-\(callID)']")).toHaveCount(1)
         // Our two boxes legended, by name: the system prompt's, the task's.
         try await expect(session.locator(".computorium-session-prompt-fieldset legend")).toHaveCount(2)

@@ -85,7 +85,7 @@ struct ReactionStabilityTests {
         "[...document.querySelector('.reactions-row').children].map(e => e.className).join(' | ')", as: String.self)
       #expect(order == "reactions-chips | reaction-picker-view", Comment(rawValue: order))
       try await expect(page.locator(".reactions-row .reactions-chips .reactions-reaction")).toHaveCount(1)
-      try await expect(page.getByRole(.link, name: "Reply")).toHaveCount(1)
+      try await expect(page.getByRole(.link, name: "Respond")).toHaveCount(1)
       try await expect(page.getByRole(.button, name: "Raw")).toHaveCount(1)
       try await page.expectNoErrors()
     }
