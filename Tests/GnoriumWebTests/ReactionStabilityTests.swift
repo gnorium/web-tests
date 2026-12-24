@@ -16,24 +16,28 @@ struct ReactionStabilityTests {
     let html = """
       <!doctype html><html><head><meta charset="utf-8"><link rel="icon" href="data:,"><link rel="stylesheet" href="/reaction-picker.css"><style>
       :root{--spacing-4:4px;--border-width-base:1px;--border-color-subtle:rgb(185,185,185);--border-radius-base:12px;--background-color-base:white;--font-family-emoji:serif;--transition-duration-medium:250ms;--transition-timing-function-user:ease-out;--transition-property-fade:opacity}
-      body { margin: 0; } .reactions-view { display:flex; flex-direction:column; gap:4px; }
-      .reaction-picker-view { display:contents; } .reactions-row { display:flex; align-items:center; gap:8px; } .reactions-chips { display:contents; }
-      button { height:40px; } .reactions-chips button { height:32px; }
+      body { margin: 0; } .reactions-view { display:flex; flex-direction:column; gap:8px; }
+      .reactions-chips { display:flex; flex-wrap:wrap; align-items:center; gap:8px; } .reactions-chips:empty { display:none; }
+      .reaction-picker-view { display:contents; } .reactions-row { display:flex; align-items:center; gap:8px; }
+      button { height:40px; } .reactions-chips button { height:40px; }
       </style></head><body><div style="height:900px">Locution above</div>
       <div class="reactions-view" data-reaction-id="fixture">
-      <div class="reactions-controls"><button>Raw</button></div>
-      <div class="reactions-row"><div class="reactions-chips"></div><div class="reaction-picker-view">
+      <div class="reactions-chips"></div>
+      <div class="reactions-row"><div class="reaction-picker-view">
       <button class="reaction-picker-trigger" aria-controls="react-fixture-choices" aria-label="Add reaction">Add reaction</button>
-      </div></div>
+      </div><div class="reactions-controls"><button>Raw</button></div></div>
       <div class="reaction-picker-view"><div class="reaction-picker-choices" id="react-fixture-choices" hidden>
-      <div class="reaction-picker-choices-content"><form action="/react/thumb" method="post"><button type="submit">👍</button></form></div>
-      </div></div><div class="reactions-actions"><a href="#reply">Reply</a></div></div>
+      <div class="reaction-picker-choices-content"><form action="/react/thumb" method="post"><button type="submit" aria-pressed="false">👍</button></form></div>
+      </div></div><div class="reactions-actions"><a href="#reply">Respond</a></div></div>
       <div style="height:1000px">Locution below</div><script src="/loader.js"></script></body></html>
       """
     let fragment = """
-      <div class="reactions-view"><div class="reactions-row"><div class="reactions-chips"><span class="reactions-reaction">
-      <form action="/react/thumb" method="post"><button class="reactions-emoji-button" aria-pressed="true">👍 1</button></form>
-      </span></div></div></div>
+      <div class="reactions-view"><div class="reactions-chips"><span class="reactions-reaction" data-reacted="true" data-count="1">
+      <button type="button" class="reactions-count-button"><span class="reactions-emoji">👍</span><span class="reactions-count">1</span></button>
+      </span></div><div class="reactions-row"></div>
+      <div class="reaction-picker-view"><div class="reaction-picker-choices"><div class="reaction-picker-choices-content">
+      <form action="/react/thumb" method="post"><button type="submit" aria-pressed="true">👍</button></form>
+      </div></div></div></div>
       """
     let server = try await FixtureServer(files: [
       "/": .init(contentType: "text/html", body: Data(html.utf8)),
@@ -75,16 +79,34 @@ struct ReactionStabilityTests {
         })()
         """, as: Double.self)
       try await page.locator(".reaction-picker-choices button").click()
-      try await expect(page.locator(".reactions-emoji-button")).toHaveText("👍 1")
-      try await expect(page.locator(".reaction-picker-choices")).toBeHidden()
+      try await expect(page.locator(".reactions-chips .reactions-reaction")).toHaveCount(1)
+      try await expect(page.locator(".reactions-chips .reactions-emoji")).toHaveText("👍")
+      try await expect(page.locator(".reactions-chips .reactions-count")).toHaveText("1")
+      // Picker stays open after clicking an emoji, updating selection in place.
+      try await expect(page.locator(".reaction-picker-choices")).toBeVisible()
+      try await expect(page.locator(".reaction-picker-choices button")).toHaveAttribute("aria-pressed", "true")
       try await expect(page).toHaveURL(server.baseURL + "/")
       let after = try await page.evaluate("document.querySelector('.reactions-row').getBoundingClientRect().top", as: Double.self)
       #expect(abs(before - after) <= 1, "the reactions row does not jump when reacting")
-      // The pill lands in the row, before the picker that ends it.
-      let order = try await page.evaluate(
+      // Pills live in their dedicated row above `.reactions-row`; `.reactions-row`
+      // keeps picker trigger followed by `.reactions-controls`.
+      let viewOrder = try await page.evaluate(
+        "[...document.querySelector('.reactions-view').children].slice(0, 2).map(e => e.className).join(' | ')", as: String.self)
+      #expect(viewOrder == "reactions-chips | reactions-row", Comment(rawValue: viewOrder))
+      let rowOrder = try await page.evaluate(
         "[...document.querySelector('.reactions-row').children].map(e => e.className).join(' | ')", as: String.self)
-      #expect(order == "reactions-chips | reaction-picker-view", Comment(rawValue: order))
-      try await expect(page.locator(".reactions-row .reactions-chips .reactions-reaction")).toHaveCount(1)
+      #expect(rowOrder == "reaction-picker-view | reactions-controls", Comment(rawValue: rowOrder))
+      // Escape closes the open picker; clicking outside and re-clicking trigger also close it.
+      try await page.keyboard.press("Escape")
+      try await expect(page.locator(".reaction-picker-choices")).toBeHidden()
+      try await page.getByRole(.button, name: "Add reaction").click()
+      try await expect(page.locator(".reaction-picker-choices")).toBeVisible()
+      try await page.getByText("Locution below").click()
+      try await expect(page.locator(".reaction-picker-choices")).toBeHidden()
+      try await page.getByRole(.button, name: "Add reaction").click()
+      try await expect(page.locator(".reaction-picker-choices")).toBeVisible()
+      try await page.getByRole(.button, name: "Add reaction").click()
+      try await expect(page.locator(".reaction-picker-choices")).toBeHidden()
       try await expect(page.getByRole(.link, name: "Respond")).toHaveCount(1)
       try await expect(page.getByRole(.button, name: "Raw")).toHaveCount(1)
       try await page.expectNoErrors()

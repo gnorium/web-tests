@@ -373,8 +373,10 @@ struct RevisePagesTests {
           .toHaveURL("the madrigal at its locution", where: Self.atLocution(commit.madrigalPath))
         try await expect(page.locator("#revision-\(id)-verdict-1")).toContainText("as accepted")
 
-        // The madrigal's Revisions list reads it, linking its own page.
-        try await page.openHydrated("\(commit.madrigalPath)/revisions")
+        // The unified Revisions list filtered to this madrigal reads it,
+        // keeping Object ID in the filter bar and linking its own page.
+        try await page.openHydrated("/mission-control/revisions/bibliographic?objectID=\(commit.madrigalID)")
+        try await expect(page.locator("input[name='objectID']")).toHaveValue(commit.madrigalID)
         try await expect(page.locator("a[href$='/revisions/\(id)']")).toHaveCount(1)
         try await expect(page.locator("form[action$='/accept'], form[action$='/reject']")).toHaveCount(0)
       }
@@ -759,7 +761,7 @@ struct RevisePagesTests {
         // under it, a link to that act (user, 2026-10-11).
         try await expect(page.locator("#revision-\(id)-verdict-1 .thread-event-outcome[data-tone='green']")).toHaveText("accepted")
         let note = page.locator("#revision-\(id)-verdict-1 .thread-event-note")
-        try await expect(note).toContainText("Evaluated as reverted by")
+        try await expect(note).toContainText("↓ Reverted")
         try await expect(note).toHaveAttribute("href", "#revision-\(id)-verdict-2")
         // The revert undid the verdict: the revision is pending again, its
         // Accept and Reject on the suggestion, nothing on either act.
@@ -829,16 +831,19 @@ struct RevisePagesTests {
         // The epilogue's page reads it, its confidence "—".
         try await page.openHydrated(epiloguePath)
         try await expect(page.getByText("Un sens feuille, corrigé.").first).toBeAttached()
-        // "See associated revisions" opens the epilogue's own revisions
-        // page: revisions are read per object (user, 2026-10-09).
+        // "See associated revisions" opens the unified Revisions list filtered
+        // to this epilogue's Object ID.
+        try await expect(
+          page.locator("a[href='/mission-control/revisions/lexicographic?objectID=\(epilogue)']")
+        ).toHaveCount(1)
         try await expect(
           page.locator("a[href^='/mission-control/epilogues/lexicographic/'][href$='/revisions']")
-        ).toHaveCount(1)
-        try await expect(page.locator("a[href*='/mission-control/revisions/']")).toHaveCount(0)
+        ).toHaveCount(0)
 
-        // Its revisions page reads it, each row linking its own page.
-        try await page.openHydrated("\(epiloguePath)/revisions")
-        try await expect(page.locator(".mission-control-core-subtitle")).toContainText("Revisions for epilogue \(epilogue).")
+        // The unified Revisions list filtered to this epilogue reads it,
+        // keeping Object ID explicit in the filter bar.
+        try await page.openHydrated("/mission-control/revisions/lexicographic?objectID=\(epilogue)")
+        try await expect(page.locator("input[name='objectID']")).toHaveValue(epilogue)
         try await expect(page.locator("a[href$='/revisions/\(epilogueRevision)']").first).toBeAttached()
         try await expect(page.locator("form[action$='/accept'], form[action$='/reject']")).toHaveCount(0)
       }
@@ -987,7 +992,8 @@ struct RevisePagesTests {
         let status = try TestAdmin.query("SELECT status FROM revisions WHERE id = '\(c)'")
         #expect(status.trimmingCharacters(in: .whitespacesAndNewlines) == "pending")
 
-        try await page.openHydrated("\(path)/revisions")
+        try await page.openHydrated("/mission-control/revisions/bibliographic?objectID=\(palinode.id)")
+        try await expect(page.locator("input[name='objectID']")).toHaveValue(palinode.id)
         // One ticked: compared with the palinode as opened.
         let compare = page.locator(".revisions-compare button")
         try await expect(compare).toBeDisabled()
@@ -1003,7 +1009,7 @@ struct RevisePagesTests {
         try await expect(page.locator(".pedigree-view")).not.toContainText("As fashioned")
         try await expect(page.locator("button[form='revision-revert'], button[form='revision-accept']")).toHaveCount(0)
         // Two ticked: compared with each other, the older first.
-        try await page.openHydrated("\(path)/revisions")
+        try await page.openHydrated("/mission-control/revisions/bibliographic?objectID=\(palinode.id)")
         try await page.locator("input[name='row-selection'][value='\(a)']").check()
         try await page.locator("input[name='row-selection'][value='\(b)']").check()
         try await page.locator(".revisions-compare button").click()

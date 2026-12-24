@@ -121,8 +121,11 @@ struct LocutionInstancesTests {
 
         // A reaction, on the current instance, records it.
         try await picker.click()
-        try await locution.locator(".reaction-picker-choices form[action$='/👍'] button").click()
-        try await expect(locution.locator(".reactions-reaction")).toHaveCount(1)
+        let thumbsEncoded = "👍".addingPercentEncoding(
+          withAllowedCharacters: CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
+        ) ?? "👍"
+        try await locution.locator(".reaction-picker-choices form[action$='/\(thumbsEncoded)'] button").click()
+        try await expect(locution.locator(".reactions-reaction .reactions-who")).toHaveCount(1)
         #expect(try TestAdmin.query("SELECT instance FROM reactions WHERE reactable_id = '\(locutionID)'") == "3")
 
         // A reply, to the current instance, records it and quotes its words.

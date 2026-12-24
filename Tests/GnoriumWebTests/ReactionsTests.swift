@@ -70,33 +70,35 @@ struct ReactionsTests {
         try await expect(party.locator(".reactions-count")).toHaveText("2")
         try await expect(thumbs.locator(".reactions-emoji")).toHaveText("👍")
         try await expect(thumbs).toHaveAttribute("data-reacted", "false")
-        // One row (user, 2026-10-15): the pills, the picker that ends them,
-        // then the controls at the row's end, all on one line.
+        // Dedicated pills row above the controls row; inside `.reactions-row`,
+        // the picker trigger sits before `.reactions-controls` on one line.
         let layout = try await locution.evaluate(
           """
           (el) => {
+            const chips = el.querySelector('.reactions-chips');
             const row = el.querySelector('.reactions-row');
-            const pills = [...row.querySelectorAll('.reactions-reaction')].map(p => p.getBoundingClientRect());
+            const pills = [...chips.querySelectorAll('.reactions-reaction')].map(p => p.getBoundingClientRect());
             const picker = row.querySelector('.reaction-picker-trigger').getBoundingClientRect();
             const controls = row.querySelector('.reactions-controls').getBoundingClientRect();
-            const last = pills[pills.length - 1], middle = picker.top + picker.height / 2;
+            const middle = picker.top + picker.height / 2;
             return [
+              chips.nextElementSibling === row,
+              chips.getBoundingClientRect().bottom <= row.getBoundingClientRect().top,
+              pills.length === 2,
               picker.right <= controls.left,
               !el.querySelector('.reactions-controls .reaction-picker-trigger'),
-              picker.left >= last.right,
-              middle > last.top && middle < last.bottom,
               middle > controls.top && middle < controls.bottom,
             ].join(' ');
           }
           """)
-        #expect(layout == .string("true true true true true"), "Pills, the picker, then the controls, one row: \(layout)")
+        #expect(layout == .string("true true true true true true"), "Pills row above picker + controls row: \(layout)")
         // One chip: emoji and count in one button, the picker's height, and
         // no form: a pill never toggles.
         let chip = try await party.evaluate(
           """
           (el) => {
             const buttons = el.querySelectorAll('button');
-            const trigger = el.closest('.reactions-row').querySelector('.reaction-picker-trigger');
+            const trigger = el.closest('.reactions-view').querySelector('.reaction-picker-trigger');
             return [buttons.length, !el.querySelector('form'), !!buttons[0].querySelector('.reactions-emoji'),
               !!buttons[0].querySelector('.reactions-count'),
               Math.abs(buttons[0].getBoundingClientRect().height - trigger.getBoundingClientRect().height) < 0.5].join(' ');
@@ -140,17 +142,25 @@ struct ReactionsTests {
         try await expect(thumbs.locator(".reactions-count")).toHaveText("1")
 
         // Reacting is the picker's, the reader's own selected in it. A
-        // choice redraws the pills in place from the server, sorted and
-        // named anew, the picker still at the row's end; the old pills'
-        // bubbles go with them.
+        // choice updates in place immediately and keeps the picker open for
+        // multi-reacting; reconciling with the server preserves sort order
+        // and updates reactor names.
         let trigger = locution.locator(".reaction-picker-trigger")
-        let choice = { (emoji: String) in locution.locator(".reaction-picker-choices form[action$='/\(emoji)'] button") }
+        let choice = { (emoji: String) in
+          let encoded = emoji.addingPercentEncoding(
+            withAllowedCharacters: CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
+          ) ?? emoji
+          return locution.locator(".reaction-picker-choices form[action$='/\(encoded)'] button")
+        }
         try await trigger.click()
         try await expect(choice("🎉")).toHaveAttribute("aria-pressed", "true")
         try await expect(choice("👍")).toHaveAttribute("aria-pressed", "false")
         try await choice("👍").click()
         try await expect(thumbs).toHaveAttribute("data-reacted", "true")
         try await expect(thumbs.locator(".reactions-count")).toHaveText("2")
+        // Picker stays open after clicking an emoji, with updated selection.
+        try await expect(locution.locator(".reaction-picker-choices")).toBeVisible()
+        try await expect(choice("👍")).toHaveAttribute("aria-pressed", "true")
         // A tie at two: 🎉, reacted with first, stays first.
         try await expect(party.locator(".reactions-emoji")).toHaveText("🎉")
         try await expect(locution.locator(".reactions-row > .reaction-picker-view .reaction-picker-trigger"))
@@ -159,11 +169,15 @@ struct ReactionsTests {
         try await expect(bubble).toHaveCount(0)
         try await thumbs.locator(".reactions-count-button").hover()
         try await expect(bubble).toHaveText("\(reader.username) and \(other.username)")
-        try await trigger.click()
-        try await expect(choice("👍")).toHaveAttribute("aria-pressed", "true")
+        // Picker is still open: clicking 👍 again directly takes it back.
         try await choice("👍").click()
         try await expect(thumbs).toHaveAttribute("data-reacted", "false")
         try await expect(thumbs.locator(".reactions-count")).toHaveText("1")
+        try await expect(choice("👍")).toHaveAttribute("aria-pressed", "false")
+        try await expect(locution.locator(".reaction-picker-choices")).toBeVisible()
+        // Escape closes the open picker.
+        try await page.keyboard.press("Escape")
+        try await expect(locution.locator(".reaction-picker-choices")).toBeHidden()
         try await page.mouse.move(x: 0, y: 0)
         let icons = "[...document.querySelectorAll('.reactions-when')].every(w => w.querySelector('svg'))"
         #expect(try await page.evaluate(icons, as: Bool.self), "Every ⓘ holds its icon")
@@ -185,7 +199,10 @@ struct ReactionsTests {
         #expect(try await page.evaluate(icons, as: Bool.self), "A second pass leaves every ⓘ its icon")
         let stamps = try await page.evaluate(
           """
-          [...document.querySelectorAll('[data-local-time-iso]')].every(w => w.dataset.localTimeWritten === w.dataset.localTimeIso)
+          [...document.querySelectorAll('[data-local-time-iso]')].every(w => {
+            const sig = [w.dataset.localTimeIso || '', w.dataset.localTimeFormat || '', w.dataset.localTimePrefix || '', w.dataset.localTimeSuffix || ''].join('|');
+            return w.dataset.localTimeWritten === sig;
+          })
           """, as: Bool.self)
         #expect(stamps, "Each stamp written once, in the reader's clock")
 

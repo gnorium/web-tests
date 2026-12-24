@@ -299,12 +299,12 @@ struct TestamentLevelsTests {
         """
         BEGIN;
         INSERT INTO submissions (id, user_id) VALUES ('\(submission)', '\(user)');
-        INSERT INTO bibliographic_figurants (id, batch_id, source_url, language, processing_status, title, class, year)
-          VALUES ('\(figurant)', '\(submission)', 'https://example.org/web-tests/levels', 'eng', 'pending',
+        INSERT INTO bibliographic_figurants (id, batch_id, source_url, source_type, language, processing_status, title, class, year)
+          VALUES ('\(figurant)', '\(submission)', 'https://example.org/web-tests/levels', 'iiif-manifest', 'eng', 'pending',
             'Web tests levels \(overture.prefix(8))', 'manuscript', 1623);
-        INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, language, processing_status, title, class,
+        INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, source_type, language, processing_status, title, class,
           year_qualifier, era, year, provider, holding_institution, copy_label, call_number_json, activity_statements_json, carrier)
-          VALUES ('\(overture)', '\(submission)', '\(figurant)', 'https://example.org/web-tests/levels', 'eng', 'pending',
+          VALUES ('\(overture)', '\(submission)', '\(figurant)', 'https://example.org/web-tests/levels', 'iiif-manifest', 'eng', 'pending',
             'Web tests levels \(overture.prefix(8))', 'manuscript', 'exact', 'anno_domini', 1623, 'folger_shakespeare_library',
             'folger_shakespeare_library', 'Web tests copy 9', '{"scheme":"stc","identifier":"22273"}', '\(statements)', 'manuscript');
         COMMIT;

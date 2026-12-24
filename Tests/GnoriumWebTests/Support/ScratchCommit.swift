@@ -51,13 +51,13 @@ struct ScratchCommit {
       """
       BEGIN;
       INSERT INTO submissions (id, user_id) VALUES ('\(submissionID)', '\(user)');
-      INSERT INTO bibliographic_figurants (id, batch_id, source_url, language, processing_status, title, class, created_at)
-        VALUES ('\(figurantID)', '\(submissionID)', '\(sourceURL)', 'eng', 'pending', 'Web tests commit \(figurantID.prefix(8))', 'report', now()),
-               ('\(pendingFigurantID)', '\(submissionID)', '\(sourceURL)', 'eng', 'pending', 'Web tests commit \(pendingFigurantID.prefix(8))', 'report', now());
-      INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, language, processing_status, created_at)
-        VALUES ('\(pendingOvertureID)', '\(submissionID)', '\(pendingFigurantID)', '\(sourceURL)', 'eng', 'pending', now());
-      INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, language, processing_status, committed_by_user_id, committed_at, created_at)
-        VALUES ('\(committedOvertureID)', '\(submissionID)', '\(figurantID)', '\(sourceURL)', 'eng', 'pending', '\(user)', now(), now() - interval '1 minute');
+      INSERT INTO bibliographic_figurants (id, batch_id, source_url, source_type, language, processing_status, title, class, created_at)
+        VALUES ('\(figurantID)', '\(submissionID)', '\(sourceURL)', 'iiif-manifest', 'eng', 'pending', 'Web tests commit \(figurantID.prefix(8))', 'report', now()),
+               ('\(pendingFigurantID)', '\(submissionID)', '\(sourceURL)', 'iiif-manifest', 'eng', 'pending', 'Web tests commit \(pendingFigurantID.prefix(8))', 'report', now());
+      INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, source_type, language, processing_status, created_at)
+        VALUES ('\(pendingOvertureID)', '\(submissionID)', '\(pendingFigurantID)', '\(sourceURL)', 'iiif-manifest', 'eng', 'pending', now());
+      INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, source_type, language, processing_status, committed_by_user_id, committed_at, created_at)
+        VALUES ('\(committedOvertureID)', '\(submissionID)', '\(figurantID)', '\(sourceURL)', 'iiif-manifest', 'eng', 'pending', '\(user)', now(), now() - interval '1 minute');
       \(chain.insert(overture: committedOvertureID, user: user, metadata: metadata))
       INSERT INTO bibliographic_madrigals (id, thread_id, bibliographic_antiphon_id, proposed_content_json, metadata_json, processing_status, created_at, updated_at)
         VALUES ('\(madrigalID)', '\(madrigalID)', '\(chain.antiphonID)', '{"teiXml":"<TEI><text><body><pb n=\\"1\\" facs=\\"\(sourceURL.replacingOccurrences(of: "/manifest.json", with: ""))/page-1/full/max/0/default.jpg\\"/></body></text></TEI>"}', '\(metadata)', 'pending', now(), now());

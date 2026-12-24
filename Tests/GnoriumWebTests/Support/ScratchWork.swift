@@ -97,8 +97,8 @@ struct ScratchWork {
       """
       BEGIN;
       INSERT INTO submissions (id, user_id) VALUES ('\(ids["submission"]!)', '\(user)');
-      INSERT INTO bibliographic_figurants (id, batch_id, source_url, language, processing_status, title, class, edition, year, node_uuids_json, created_at)
-        VALUES ('\(ids["figurant"]!)', '\(ids["submission"]!)', '\(source)', 'eng', 'pending', '\(title)', 'report', 'First edition', 1958,
+      INSERT INTO bibliographic_figurants (id, batch_id, source_url, source_type, language, processing_status, title, class, edition, year, node_uuids_json, created_at)
+        VALUES ('\(ids["figurant"]!)', '\(ids["submission"]!)', '\(source)', 'iiif-manifest', 'eng', 'pending', '\(title)', 'report', 'First edition', 1958,
           (SELECT jsonb_object_agg(key, value->>'uuid')::text FROM jsonb_each('\(shape)'::jsonb)), now());
       INSERT INTO bibliographic_overtures (id, batch_id, bibliographic_figurant_id, source_url, source_type, language, processing_status, committed_by_user_id, committed_at, created_at)
         VALUES ('\(ids["overture"]!)', '\(ids["submission"]!)', '\(ids["figurant"]!)', '\(source)', 'iiif-manifest', 'eng', 'pending', '\(user)', now(), now());

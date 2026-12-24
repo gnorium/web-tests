@@ -155,18 +155,18 @@ struct ArbitrationTests {
             return ['.roster-marker', '.roster-status', '.roster-label'].every(s => x(rows[0], s) === x(rows[1], s)) })()
           """, as: Bool.self), "Explicated and blank rows align")
         let call = page.locator("#locution-\(callID)")
-        // No status chip; its Commit under its words, above its reactions,
-        // where an act's verdicts stand (user, 2026-10-11).
+        // No status chip; its Commit stands inline in `.reactions-row` right
+        // after `.reactions-controls`, under its words.
         try await expect(call.locator(".locution-call-status")).toHaveCount(0)
         try await expect(call.locator(".locution-header .locution-commit")).toHaveCount(0)
         #expect(try await call.evaluate("""
           el => {
             const commit = el.querySelector('.locution-call-actions'), said = el.querySelector('.locution-said'),
-              reactions = el.querySelector('.reactions-view');
-            return !!commit && said.getBoundingClientRect().bottom <= commit.getBoundingClientRect().top
-              && commit.getBoundingClientRect().bottom <= reactions.getBoundingClientRect().top;
+              controls = el.querySelector('.reactions-row > .reactions-controls');
+            return !!commit && !!controls && controls.nextElementSibling === commit
+              && said.getBoundingClientRect().bottom <= commit.getBoundingClientRect().top;
           }
-          """).bool == true, "Commit sits between the call's words and its reactions")
+          """).bool == true, "Commit sits in the controls row right after .reactions-controls, under the call's words")
         // Its byline names the page its writer was on, and nothing else,
         // linked to the page turned to it (user, 2026-10-17): "… submitted
         // locution ‹id› on Frame 3", not the page it ticked.
@@ -589,16 +589,16 @@ struct ArbitrationTests {
         try await expect(failed.locator(".computorium-session-failed-alert"))
           .toContainText("Stopped: no answer in round 6 after 3 tries.")
         try await expect(failed).not.toContainText("SESSION_")
-        // Continue: large, blue solid, semibold, a row of its own, as a
-        // call's Commit; posted to gnorium's failed reply.
+        // Continue: medium, blue solid, semibold, inline after `.reactions-controls`,
+        // as a call's Commit; posted to gnorium's failed reply.
         let continueButton = failed.locator(".locution-call-actions .locution-continue")
         try await expect(continueButton).toHaveCount(1)
         try await expect(continueButton).toHaveText("Continue")
         try await expect(failed.locator("form.locution-continue-form[action$='/locutions/\(replyID)/continue']"))
           .toHaveCount(1)
         #expect(try await continueButton.evaluate("""
-          el => ['button-color-blue', 'button-weight-solid', 'button-size-large'].every(c => el.classList.contains(c))
-          """).bool == true, "Continue is large and blue solid")
+          el => ['button-color-blue', 'button-weight-solid', 'button-size-medium'].every(c => el.classList.contains(c))
+          """).bool == true, "Continue is medium and blue solid")
         #expect(try await continueButton.evaluate("""
           el => getComputedStyle([...el.querySelectorAll('*')].find(n => !n.children.length && n.textContent.trim() === 'Continue') ?? el).fontWeight
           """).string == "600", "Continue is semibold")
@@ -1402,7 +1402,7 @@ struct ArbitrationTests {
         try await rows.nth(0).locator("input").click()
         try await page.locator(".thread-submit").click()
         // Pending: no status chip; an admin's Commit stands under the call's words.
-        try await expect(page.locator(".locution-said + .locution-call-actions .locution-commit"), timeout: .seconds(15))
+        try await expect(page.locator(".reactions-row > .reactions-controls + .locution-call-actions .locution-commit"), timeout: .seconds(15))
           .toHaveText("Commit")
         try await expect(page.locator(".locution-call-status")).toHaveCount(0)
         let stored = try TestAdmin.query(
@@ -1493,7 +1493,7 @@ struct ArbitrationTests {
         try await page2.click()
         try await expect(page2).toBeChecked()
         try await page.locator(".thread-submit").click()
-        try await expect(page.locator(".locution-said + .locution-call-actions .locution-commit"), timeout: .seconds(15))
+        try await expect(page.locator(".reactions-row > .reactions-controls + .locution-call-actions .locution-commit"), timeout: .seconds(15))
           .toHaveText("Commit")
         let stored = try TestAdmin.query("""
           SELECT coalesce(evidence_id, '—') || '|' || coalesce(metadata_ids, '') || '|' || coalesce(locution_ids, '')
@@ -1586,7 +1586,7 @@ struct ArbitrationTests {
         try await expect(roster).toHaveAttribute("data-mode", "attach")
         try await page.locator(".thread-submit").click()
         // Pending: no status chip; an admin's Commit stands under the call's words.
-        try await expect(page.locator(".locution-said + .locution-call-actions .locution-commit"), timeout: .seconds(15))
+        try await expect(page.locator(".reactions-row > .reactions-controls + .locution-call-actions .locution-commit"), timeout: .seconds(15))
           .toHaveText("Commit")
         try await expect(page.locator(".locution-call-status")).toHaveCount(0)
         let stored = try TestAdmin.query(

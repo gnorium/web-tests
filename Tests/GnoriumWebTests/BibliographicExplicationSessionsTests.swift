@@ -77,14 +77,19 @@ struct BibliographicExplicationSessionsTests {
         let search = roster.locator(".roster-search-input .search-input")
         let large = try await search.evaluate(
           """
-          (el) => { const row = el.closest('.roster-view').querySelector('.roster-row');
-            return !!row && el.closest('.search-input-view').dataset.size === 'large'
+          (el) => { const root = el.closest('.roster-view');
+            const row = root.querySelector('.roster-row');
+            const slot = root.querySelector('.roster-filter-slot');
+            const style = getComputedStyle(el);
+            return !!row && !!slot && slot.hidden
+              && el.closest('.search-input-view').dataset.size === 'large'
               && el.placeholder === 'Search evidence' && el.getAttribute('aria-label') === 'Search evidence'
-              && getComputedStyle(el).fontSize === '16px'
-              && getComputedStyle(el).paddingTop === '12px' && getComputedStyle(el).paddingBottom === '12px'
-              && getComputedStyle(el).lineHeight === '22px'; }
+              && style.fontSize === '16px'
+              && style.paddingTop === '12px' && style.paddingBottom === '12px'
+              && style.paddingRight === '12px'
+              && style.lineHeight === '22px'; }
           """).bool == true
-        #expect(large, "The roster's search is a large search input, its text 16px")
+        #expect(large, "The roster's search is a large search input with hidden filter slot and 12px end padding")
         // It filters the items, the list drawing those it leaves (user,
         // 2026-10-11: a windowed roster).
         if layout == .desktop {
@@ -739,6 +744,76 @@ struct BibliographicExplicationSessionsTests {
       try await admin.remove(after: error)
     }
     remove(nocturneID: nocturneID, antiphonID: antiphonID, work: work)
+    try await admin.remove()
+  }
+
+  /// When a Computorium roster mixes highlighted (failed/stale) sessions with
+  /// normal (blue/magenta) sessions, its embedded Filter toggle appears and
+  /// narrows the roster to non-blue/non-magenta rows alongside search.
+  @Test(arguments: [BrowserEngine.chrome])
+  func rosterFilterShowsOnlyFailedSessionsWhenMixed(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    guard gnorium.engines.contains(engine) else { return }
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let work = try ScratchWork(owner: admin)
+    let antiphonID = UUID().uuidString
+    let passedNocturneID = UUID().uuidString
+    let failedNocturneID = UUID().uuidString
+    do {
+      let user = try admin.column("id")
+      _ = try TestAdmin.query("""
+        BEGIN;
+        INSERT INTO bibliographic_antiphons (id, bibliographic_madrigal_id, requested_by_user_id, image_service_ids_json, processing_status, processing_error)
+          VALUES ('\(antiphonID)', '\(work.madrigalID)', '\(user)', '[]', 'failed', 'Web tests');
+        INSERT INTO bibliographic_explication_nocturnes (id, bibliographic_antiphon_id, submission_id, process, frame, instance_count)
+          VALUES (md5('head:' || ('\(antiphonID)'):: text || ':' || coalesce(('1')::text, ''))::uuid, '\(antiphonID)', (SELECT batch_id FROM bibliographic_overtures WHERE id = '\(work.overtureID)'), 'explication', '1', 1)
+          ON CONFLICT (id) DO UPDATE SET instance_count = bibliographic_explication_nocturnes.instance_count + 1;
+        INSERT INTO bibliographic_explication_nocturne_instances (id, nocturne_id, instance, provider, model, result, nocturne_batch_id, duration_ms, created_at)
+          VALUES ('\(passedNocturneID)', md5('head:' || ('\(antiphonID)'):: text || ':' || coalesce(('1')::text, ''))::uuid, 1, 'DeepSeek', 'deepseek-flash', 'passed', gen_random_uuid(), 100, now());
+        \(try SessionTrace.append([["type": "text", "content": "Passed session."]], table: Self.nocturnes, id: passedNocturneID))
+        INSERT INTO bibliographic_explication_nocturnes (id, bibliographic_antiphon_id, submission_id, process, frame, instance_count)
+          VALUES (md5('head:' || ('\(antiphonID)'):: text || ':' || coalesce(('2')::text, ''))::uuid, '\(antiphonID)', (SELECT batch_id FROM bibliographic_overtures WHERE id = '\(work.overtureID)'), 'explication', '2', 1)
+          ON CONFLICT (id) DO UPDATE SET instance_count = bibliographic_explication_nocturnes.instance_count + 1;
+        INSERT INTO bibliographic_explication_nocturne_instances (id, nocturne_id, instance, provider, model, result, error_message, nocturne_batch_id, duration_ms, created_at)
+          VALUES ('\(failedNocturneID)', md5('head:' || ('\(antiphonID)'):: text || ':' || coalesce(('2')::text, ''))::uuid, 1, 'DeepSeek', 'deepseek-flash', 'failed', 'Model error', gen_random_uuid(), 100, now());
+        \(try SessionTrace.append([["type": "thinking", "content": "Failed session."]], table: Self.nocturnes, id: failedNocturneID))
+        COMMIT;
+        """)
+      try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine), cookies: [admin.cookie]) { page in
+        try await page.openHydrated("/mission-control/antiphons/bibliographic/\(antiphonID)")
+        let roster = page.locator(".computorium-core-sessions-slot").first
+        let rows = roster.locator(".roster-row")
+        let slot = roster.locator(".roster-filter-slot")
+        let toggle = slot.locator(".roster-filter-toggle")
+        let search = roster.locator(".roster-search-input .search-input")
+
+        try await expect(rows).toHaveCount(2)
+        try await expect(slot).toBeVisible()
+        try await expect(toggle).toHaveAttribute("data-pressed", "false")
+
+        // Filtering narrows to only the failed session ("2").
+        try await toggle.click()
+        try await expect(toggle).toHaveAttribute("data-pressed", "true")
+        try await expect(rows).toHaveCount(1)
+        try await expect(rows.first).toHaveAttribute("data-computorium-session-label", "2")
+
+        // Search composes with the active filter.
+        try await search.fill("1")
+        try await expect(rows).toHaveCount(0)
+        try await search.fill("")
+        try await expect(rows).toHaveCount(1)
+
+        // Turning the filter off restores both sessions.
+        try await toggle.click()
+        try await expect(toggle).toHaveAttribute("data-pressed", "false")
+        try await expect(rows).toHaveCount(2)
+        try await page.expectNoErrors()
+      }
+    } catch {
+      remove(nocturneID: passedNocturneID, antiphonID: antiphonID, work: work)
+      try await admin.remove(after: error)
+    }
+    remove(nocturneID: passedNocturneID, antiphonID: antiphonID, work: work)
     try await admin.remove()
   }
 
