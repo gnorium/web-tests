@@ -41,7 +41,7 @@ struct SystemAccountProfileTests {
           try await expect(labels.nth(index)).toContainText("\(object.prefix(1).uppercased())\(object.dropFirst())s")
           let href =
             noun == "locution"
-            ? "/mission-control/locutions/\(kind)?object=\(kind)_\(object)&createdBy=gnorium"
+            ? "/mission-control/locutions/\(kind)?object=\(kind)_\(object)&fashionedBy=gnorium"
             : "/mission-control/nocturnes/\(kind)?object=\(object)"
           let link = panel.locator("a[href='\(href)']")
           try await expect(link).toHaveCount(1)

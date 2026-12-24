@@ -59,7 +59,7 @@ struct QuatrainTests {
         let heads = try await page.evaluate(
           "[...document.querySelectorAll('.bibliographic-quatrains-table thead th')].map(th => th.textContent.trim()).join('|')",
           as: String.self)
-        #expect(heads.hasPrefix("ID|Title|Overture|Pages|Status|Created by"), "columns: \(heads)")
+        #expect(heads.hasPrefix("ID|Title|Overture|Pages|Status|Fashioned by"), "columns: \(heads)")
         let row = page.locator(".bibliographic-quatrains-table tbody tr").filter(hasText: scratch.quatrainID).first
         try await expect(row).toContainText(scratch.title)
         try await expect(row).toContainText("Calibrating")

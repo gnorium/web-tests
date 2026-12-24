@@ -135,15 +135,15 @@ struct BaselinesTests {
       // The baselines tables filter by the Mission Control rule (user,
       // 2026-10-09): every filterable column in column order—Baseline,
       // Model (a combobox), Prompt, the scores and costs (ranges)—then
-      // Created by (the machine's), Created on and Created at.
+      // Fashioned by (the machine's), Fashioned on and Fashioned at.
       let runs = page.locator("#baselines")
       let options = runs.locator(".filter-bar-view .filter-bar-row").first
         .locator(".filter-bar-field-picker .dropdown-option")
       try await expect(options).toHaveTexts([
         "Baseline", "Model", "Prompt", "CER (95% CI)", "WER", "Memorization", "Rounds per frame", "Rounds",
-        "Cost per frame", "Total cost", "Created by", "Created on", "Created at",
+        "Cost per frame", "Total cost", "Fashioned by", "Fashioned on", "Fashioned at",
       ])
-      try await expect(runs.locator("[data-table-column-id='createdBy']").first).toBeAttached()
+      try await expect(runs.locator("[data-table-column-id='fashionedBy']").first).toBeAttached()
       try await runs.locator(".filter-bar-add-btn").first.click()
       let row = runs.locator(".filter-bar-row").last
       try await row.locator(".filter-bar-field-picker .dropdown-trigger").click()

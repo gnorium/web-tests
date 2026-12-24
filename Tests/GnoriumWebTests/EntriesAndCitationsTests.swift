@@ -301,9 +301,9 @@ struct EntriesAndCitationsTests {
         try await expect(opened.locator(":scope > .accordion-details")).toHaveAttribute("data-open-finished", "true")
         try await expect(page.locator("[data-early-reader-item='true']")).toHaveAttribute("data-outliner-collapsed", "false")
         let viewer = page.locator(".artifact-view").first
-        let bar = viewer.locator(".testament-find-view")
+        let bar = viewer.locator(".artifact-find-view")
         try await expect(bar).toBeHidden()
-        try await viewer.locator(".testament-find-button").click()
+        try await viewer.locator(".artifact-find-button").click()
         try await expect(bar).toBeVisible()
         // The header is 56 and a 1px border, its controls medium, 40, 8
         // above and under them (user, 2026-10-10); the find bar's box
@@ -321,11 +321,15 @@ struct EntriesAndCitationsTests {
         let px = { (length: String) in Int(Double(length.replacingOccurrences(of: "px", with: "")) ?? -1) }
         let off = try await viewer.evaluate(
           """
-          (viewer) => { const bar = viewer.querySelector('.testament-find-view');
+          (viewer) => { const bar = viewer.querySelector('.artifact-find-view');
+            const field = bar.querySelector('.artifact-find-field');
             const el = bar.querySelector('.search-input'), css = getComputedStyle(el);
+            const busy = bar.querySelector('.artifact-find-busy');
+            const count = bar.querySelector('.artifact-find-count');
+            const status = bar.querySelector('.artifact-find-status');
             const row = viewer.querySelector('.artifact-header-row');
             const pager = viewer.querySelector('.artifact-page-nav');
-            const buttons = [...bar.querySelectorAll('.testament-find-steps button')];
+            const buttons = [...bar.querySelectorAll('.artifact-find-steps button')];
             const h = (e) => Math.round(e.getBoundingClientRect().height);
             const out = [];
             if (h(row) !== \(px(row))) out.push('header row ' + h(row));
@@ -333,8 +337,24 @@ struct EntriesAndCitationsTests {
             if (h(pager.querySelector('.pagination-prev')) !== \(px(chevron))) out.push('pager button ' + h(pager.querySelector('.pagination-prev')));
             if (getComputedStyle(pager.querySelector('.page-box')).fontSize !== '\(type)') out.push('page box ' + getComputedStyle(pager.querySelector('.page-box')).fontSize);
             if (el.closest('.search-input-view').dataset.size !== 'medium') out.push('field size ' + el.closest('.search-input-view').dataset.size);
-            if (h(el) !== \(px(control))) out.push('field ' + h(el));
+            if (!field || h(field) !== \(px(control))) out.push('field ' + (field ? h(field) : 'missing'));
+            if (!field?.contains(busy) || !field?.contains(count)) out.push('status outside field');
             if (css.fontSize !== '\(type)') out.push('field text ' + css.fontSize);
+            if (field && el && status) {
+              const wIdle = Math.round(field.getBoundingClientRect().width);
+              const prevBusy = bar.getAttribute('data-busy');
+              const prevCount = count.textContent;
+              bar.setAttribute('data-busy', 'true');
+              count.textContent = '123 of 456';
+              const fieldRect = field.getBoundingClientRect();
+              const inputRect = el.getBoundingClientRect();
+              const statusRect = status.getBoundingClientRect();
+              if (Math.round(fieldRect.width) !== wIdle) out.push('field width jumped ' + wIdle + '->' + Math.round(fieldRect.width));
+              if (inputRect.right > statusRect.left + 0.5) out.push('input overlaps status');
+              if (statusRect.right > fieldRect.right + 0.5) out.push('status overflows field');
+              if (prevBusy === null) bar.removeAttribute('data-busy'); else bar.setAttribute('data-busy', prevBusy);
+              count.textContent = prevCount;
+            }
             if (buttons.length !== 2) out.push('buttons ' + buttons.length);
             for (const b of buttons) {
               if (h(b) !== \(px(control))) out.push('button ' + h(b));
@@ -344,7 +364,7 @@ struct EntriesAndCitationsTests {
           """).string ?? "not evaluated"
         #expect(off.isEmpty, "The header and its find bar are rows of medium controls, their text 16px, their icons 22px: \(off)")
         try await bar.locator("input").fill("scratchfind")
-        let count = bar.locator(".testament-find-count")
+        let count = bar.locator(".artifact-find-count")
         // The word broken over two lines is found whole.
         try await expect(count).toHaveText("1 of 3")
         // Every match's characters and no more, the current one apart;
@@ -373,7 +393,7 @@ struct EntriesAndCitationsTests {
         // Shift+Enter and the previous button go back.
         try await bar.locator("input").press("Shift+Enter")
         try await expect(count).toHaveText("2 of 3")
-        try await bar.locator(".testament-find-previous").click()
+        try await bar.locator(".artifact-find-previous").click()
         try await expect(count).toHaveText("1 of 3")
         // A line break reads as a space: a phrase across two lines.
         try await bar.locator("input").fill("HERE.  nothing")

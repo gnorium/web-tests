@@ -43,7 +43,7 @@ struct DashboardLayoutTests {
 
   /// The Prompts table lists Arbitration first, then Explication and
   /// Translation (user, 2026-10-10); New locutions (1w) links to the
-  /// Locutions list under its own Created on filter and is its length.
+  /// Locutions list under its own Fashioned on filter and is its length.
   @Test(arguments: [BrowserEngine.chrome])
   func promptsListArbitrationFirstAndNewLocutionsIsItsListsLength(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
@@ -68,7 +68,7 @@ struct DashboardLayoutTests {
         var link = ""
         func figure() async throws -> String {
           try await page.openHydrated("/mission-control/lexicographic")
-          let figure = page.locator("a[href^='/mission-control/locutions/lexicographic?'][href*='createdOn=-7d..']").first
+          let figure = page.locator("a[href^='/mission-control/locutions/lexicographic?'][href*='fashionedOn=-7d..']").first
           try await expect(figure).toBeAttached()
           link = try await figure.getAttribute("href") ?? ""
           let shown = try await figure.innerText()

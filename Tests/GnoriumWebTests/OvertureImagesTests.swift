@@ -49,7 +49,7 @@ struct OvertureImagesTests {
         // No markup yet: the page images alone, always shown, with no
         // switch to put them away and no Raw or Find (user, 2026-10-09).
         try await expect(viewer.locator(".artifact-object")).toBeVisible()
-        try await expect(viewer.locator(".artifact-canvas-toggle, .artifact-xml-toggle, .testament-find-button"))
+        try await expect(viewer.locator(".artifact-canvas-toggle, .artifact-xml-toggle, .artifact-find-button"))
           .toHaveCount(0)
         let roster = page.locator(".overture-evidence-items").first
         let rows = roster.locator(".roster-row")

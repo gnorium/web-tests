@@ -8,7 +8,7 @@ import WebTestsTesting
 /// solid Nullify. Cancelled, nothing changes; confirmed, its words and every
 /// earlier instance's are erased, its rows and numbers stay, it reads
 /// "[nullified]", and the thread says so—"‹user› nullified locution ‹id›"—
-/// beside its Edit's act, "submitted locution ‹id› instance 1, creating
+/// beside its Correction's act, "corrected locution ‹id› instance 1 to
 /// instance 2".
 @Suite("Locution nullification", .serialized)
 struct LocutionNullifyTests {
@@ -84,10 +84,13 @@ struct LocutionNullifyTests {
         try await expect(page.locator("#locution-\(id) .locution-nullify")).toHaveCount(0)
         try await expect(page.locator("#locution-\(id) .locution-pages-nav")).toHaveCount(0)
 
-        // The acts stay: its Edit's, a new instance, and its nullification.
+        // The acts stay: its Correction's, a new instance, and its nullification.
         let acts = page.locator(".thread-event-line")
-        try await expect(acts.filter(hasText: "submitted locution \(id) instance 2"))
+        try await expect(acts.filter(hasText: "corrected locution \(id) instance 1 to instance 2"))
           .toHaveCount(1)
+        try await expect(page.locator("#locution-\(id) .locution-header .locution-instance"))
+          .toHaveAttribute("data-locution-instances", "2")
+        try await expect(page.locator("#locution-\(id) .locution-header .locution-instance a")).toHaveCount(0)
         let nullification = acts.filter(hasText: "nullified locution \(id)")
         try await expect(nullification).toHaveCount(1)
         try await expect(nullification).toContainText("\(reader.username) nullified locution \(id)")

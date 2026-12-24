@@ -5,7 +5,7 @@ import WebTestsTesting
 
 /// The date picker's month and year shortcuts: the caption opens the year's
 /// months, again the decade's years; a year picked goes back to its months,
-/// a month to its days; Esc steps back a level. On an object list's Created
+/// a month to its days; Esc steps back a level. On an object list's Fashioned
 /// on filter, which needs no sign-in. Chrome only (headless).
 @Suite("Date picker shortcuts", .serialized)
 struct DatePickerShortcutsTests {
@@ -20,7 +20,7 @@ struct DatePickerShortcutsTests {
       try await page.openHydrated(Self.list)
       let row = page.locator(".filter-bar-row").first
       try await row.locator(".filter-bar-field-picker .dropdown-trigger").click()
-      try await row.locator(".filter-bar-field-picker .dropdown-option").filter(hasText: "Created on", exact: true).click()
+      try await row.locator(".filter-bar-field-picker .dropdown-option").filter(hasText: "Fashioned on", exact: true).click()
       let picker = row.locator(".date-picker-view")
       let field = picker.locator(".date-picker-field input")
       let popover = picker.locator(".date-picker-popover")

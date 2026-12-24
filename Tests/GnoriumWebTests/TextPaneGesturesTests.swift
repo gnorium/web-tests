@@ -102,8 +102,8 @@ struct TextPaneGesturesTests {
         try await expect(page.locator(".gloss-sheet[data-state='open']")).toHaveCount(0)
 
         // Switching Reflow on and off while Find is active keeps CSS highlights painted.
-        try await page.locator(".testament-find-button button, button.testament-find-button").first.click()
-        let findInput = page.locator(".testament-find-input input").first
+        try await page.locator(".artifact-find-button button, button.artifact-find-button").first.click()
+        let findInput = page.locator(".artifact-find-input input").first
         try await findInput.fill("word2")
         try await Task.sleep(for: .milliseconds(350))
         let highlightCount = """
@@ -120,7 +120,7 @@ struct TextPaneGesturesTests {
         try await Task.sleep(for: .milliseconds(350))
         let afterReflow = try await page.evaluate(highlightCount, as: Highlights.self)
         #expect(afterReflow.all > 0 && afterReflow.current == 1, "find highlights lost when leaving reflow: \(afterReflow)")
-        try await page.locator(".testament-find-button button, button.testament-find-button").first.click()
+        try await page.locator(".artifact-find-button button, button.artifact-find-button").first.click()
 
         // A click on a word still opens its gloss.
         _ = try await page.evaluate("(() => { window.getSelection().removeAllRanges(); return 1 })()")

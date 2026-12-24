@@ -65,7 +65,7 @@ struct ReaderHeaderTests {
           raw: !!raw?.offsetParent && !row.querySelector('.artifact-xml-toggle'),
           rawAtFooterStart: atStart(raw?.closest('.artifact-footer-start'), footer),
           labelAtHeaderStart: atStart(label, row) && !footer.querySelector('.artifact-canvas-label'),
-          find: !!row.querySelector('.testament-find-button button')?.offsetParent,
+          find: !!row.querySelector('.artifact-find-button button')?.offsetParent,
           image: !!row.querySelector('.artifact-canvas-toggle button')?.offsetParent,
           height: view.querySelector(':scope > header').getBoundingClientRect().height,
           control: Math.max(0, ...controls.map((b) => b.getBoundingClientRect().height)),

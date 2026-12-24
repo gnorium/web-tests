@@ -3,12 +3,12 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// The time input on an object list's Created at filter (user, 2026-10-08):
+/// The time input on an object list's Fashioned at filter (user, 2026-10-08):
 /// a span of the day on a 12-hour clock, as the tables read ("5:40 PM"),
 /// Time start and Time end each an hour (1–12), minutes and AM/PM column, in
 /// the date picker's popover—by keyboard, and by touch or pointer. The
 /// reader picks and reads local times; the URL carries those wall-clock
-/// times and the reader's IANA zone (`?createdAt=09:00..17:30[Asia/Kolkata]`),
+/// times and the reader's IANA zone (`?fashionedAt=09:00..17:30[Asia/Kolkata]`),
 /// since a time of day is not an instant. A span set in another zone reads
 /// converted to the reader's clock. Run in India
 /// (+05:30), New York (−04:00/−05:00) and Kathmandu (+05:45), by CDP time
@@ -16,8 +16,8 @@ import WebTestsTesting
 @Suite("Time input", .serialized)
 struct TimeInputTests {
   static let list = "/mission-control/madrigals/bibliographic"
-  /// ID, Title, Status, Created by, Created on, Created at.
-  static let createdAtColumn = 6
+  /// ID, Title, Status, Fashioned by, Fashioned on, Fashioned at.
+  static let fashionedAtColumn = 6
 
   /// Per zone, a span picked there.
   static let spans: [(zone: String, start: (hour: Int, pm: Bool), end: (hour: Int, pm: Bool))] = [
@@ -30,7 +30,7 @@ struct TimeInputTests {
   static let cases: [(Layout, Int)] = Layout.allCases.flatMap { layout in spans.indices.map { (layout, $0) } }
 
   @Test(arguments: cases)
-  func createdAtSpan(layout: Layout, span index: Int) async throws {
+  func fashionedAtSpan(layout: Layout, span index: Int) async throws {
     let engine = BrowserEngine.chrome
     guard gnorium.engines.contains(engine) else { return }
     let span = Self.spans[index]
@@ -40,7 +40,7 @@ struct TimeInputTests {
       try await page.openHydrated(Self.list)
       let row = page.locator(".filter-bar-row").first
       try await row.locator(".filter-bar-field-picker .dropdown-trigger").click()
-      try await row.locator(".filter-bar-field-picker .dropdown-option").filter(hasText: "Created at", exact: true).click()
+      try await row.locator(".filter-bar-field-picker .dropdown-option").filter(hasText: "Fashioned at", exact: true).click()
 
       let input = row.locator(".time-input-view")
       let field = input.locator(".time-input-field input")
@@ -50,7 +50,7 @@ struct TimeInputTests {
       try await expect(input).toHaveAttribute("data-range", "true")
       try await expect(field).toHaveAttribute("readonly")
       try await expect(field).toHaveAttribute("inputmode", "none")
-      try await expect(field).toHaveAttribute("placeholder", "Created at")
+      try await expect(field).toHaveAttribute("placeholder", "Fashioned at")
 
       // Keyboard: Enter opens it on Time start's hour; ↓ sets an hour (the
       // minutes start at :00, the half of the day at AM), Tab goes on to the
@@ -126,17 +126,17 @@ struct TimeInputTests {
       try await expect(popover).toBeHidden()
 
       // Applied: one key, the wall-clock span and the reader's zone; the
-      // field reads the reader's clock, no zone named; every row's Created
+      // field reads the reader's clock, no zone named; every row's Fashioned
       // at, shown in the reader's clock, falls in the span.
       try await page.locator(".filter-bar-apply").click()
-      try await expect(page, timeout: .seconds(15)).toHaveURL("createdAt=\(carried)") { url in
+      try await expect(page, timeout: .seconds(15)).toHaveURL("fashionedAt=\(carried)") { url in
         URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
-          .contains { $0.name == "createdAt" && $0.value == carried } ?? false
+          .contains { $0.name == "fashionedAt" && $0.value == carried } ?? false
       }
       try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
       try await expect(page.locator(".filter-bar-value-input .time-input-field input")).toHaveValue(words)
       try await DateRangePickerTests.expectLocalCells(page)
-      for minutes in try await Self.createdAtMinutes(page) {
+      for minutes in try await Self.fashionedAtMinutes(page) {
         let inside = start24 <= end24
           ? minutes >= start24 * 60 && minutes <= end24 * 60 + 59
           : minutes >= start24 * 60 || minutes <= end24 * 60 + 59
@@ -145,7 +145,7 @@ struct TimeInputTests {
 
       // A span set in another zone reads converted to the reader's clock,
       // today's moment of each end; the URL keeps its zone.
-      try await page.openHydrated("\(Self.list)?createdAt=09:00..17:30%5BAsia/Kolkata%5D")
+      try await page.openHydrated("\(Self.list)?fashionedAt=09:00..17:30%5BAsia/Kolkata%5D")
       let expected = try await page.evaluate(
         """
         (() => {
@@ -164,12 +164,12 @@ struct TimeInputTests {
     }
   }
 
-  /// Every listed row's Created at ("4:31 PM", the reader's clock) as
+  /// Every listed row's Fashioned at ("4:31 PM", the reader's clock) as
   /// minutes since midnight.
-  static func createdAtMinutes(_ page: Page) async throws -> [Int] {
+  static func fashionedAtMinutes(_ page: Page) async throws -> [Int] {
     try await page.evaluate(
       """
-      [...document.querySelectorAll('.bibliographic-madrigals-table tbody tr td:nth-child(\(createdAtColumn))')]
+      [...document.querySelectorAll('.bibliographic-madrigals-table tbody tr td:nth-child(\(fashionedAtColumn))')]
         .map(td => td.textContent.replace(/\\s+/g, ' ').trim().match(/^(\\d+):(\\d+) (AM|PM)$/))
         .filter(m => m)
         .map(m => (Number(m[1]) % 12 + (m[3] === 'PM' ? 12 : 0)) * 60 + Number(m[2]))

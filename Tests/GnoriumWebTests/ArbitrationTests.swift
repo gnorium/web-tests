@@ -170,7 +170,7 @@ struct ArbitrationTests {
         // Its byline names the page its writer was on, and nothing else,
         // linked to the page turned to it (user, 2026-10-17): "… submitted
         // locution ‹id› on Frame 3", not the page it ticked.
-        try await expect(call.locator(".locution-header")).toContainText("submitted locution \(callID) on Frame 3")
+        try await expect(call.locator(".locution-header")).toContainText("submitted locution \(callID) on Frame 3", useInnerText: true)
         try await expect(call.locator("a:has(.locution-call-page)")).toHaveAttribute("href", "/mission-control/madrigals/bibliographic/\(objectID)?frame=3")
         // Its body stays as typed; what it ticked is one sentence in a box
         // after it, as a revision's Modified line is: "Attached Image
@@ -251,7 +251,7 @@ struct ArbitrationTests {
         // which holds no arbitration; arbitration's opens the Locutions list,
         // gnorium's replies of the hour, this session's among them.
         let figures = page.locator("#live-region-live-telemetry .mission-control-dashboard-live-telemetry-figures")
-        let hour = "/mission-control/locutions/bibliographic?createdBy=gnorium&createdOn=-1h.."
+        let hour = "/mission-control/locutions/bibliographic?fashionedBy=gnorium&fashionedOn=-1h.."
         for label in ["Calls / min", "Tokens / min"] {
           let links = figures.locator(".datum-view").filter(hasText: label).locator("a")
           try await expect(links).toHaveCount(2)
@@ -289,7 +289,7 @@ struct ArbitrationTests {
         try await expect(slot).toHaveCount(1)
         try await expect(call.locator(".computorium-session-view")).toHaveCount(0)
         try await expect(slot.locator(".locution-header")).toContainText(
-          "gnorium submitted locution \(replyID) responding to locution \(callID)")
+          "gnorium submitted locution \(replyID) responding to locution \(callID)", useInnerText: true)
         #expect(try await page.evaluate("""
           (() => { const top = s => document.querySelector(s).getBoundingClientRect().top
             return top('#locution-\(callID)') < top('#commit-\(callID)')
@@ -391,7 +391,7 @@ struct ArbitrationTests {
         try await expect(call.locator(".locution-commit")).toHaveCount(0)
         try await expect(call.locator(".locution-call-page")).toHaveText("Frame 3")
         try await expect(reply.locator(".locution-call-page")).toHaveCount(0)
-        try await expect(reply.locator(".locution-header")).toContainText("gnorium submitted locution \(replyID) responding to locution \(callID)")
+        try await expect(reply.locator(".locution-header")).toContainText("gnorium submitted locution \(replyID) responding to locution \(callID)", useInnerText: true)
         try await expect(reply.locator(".locution-header a[href='#locution-\(callID)']")).toHaveCount(1)
         // Our two boxes legended, by name: the system prompt's, the task's.
         try await expect(session.locator(".computorium-session-prompt-fieldset legend")).toHaveCount(2)

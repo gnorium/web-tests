@@ -191,9 +191,9 @@ struct TranslationScopeTests {
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
         try await page.openHydrated("/mission-control/epilogues/bibliographic/\(epilogue)")
         let viewer = page.locator(".epilogue-object .artifact-view")
-        try await viewer.locator(".testament-find-button button").click()
-        let find = viewer.locator(".testament-find-input input")
-        let count = viewer.locator(".testament-find-count")
+        try await viewer.locator(".artifact-find-button button").click()
+        let find = viewer.locator(".artifact-find-input input")
+        let count = viewer.locator(".artifact-find-count")
         // The original: "sum" is no word of it.
         try await find.fill("sum")
         try await expect(count, timeout: .seconds(10)).toHaveText("0 of 0")

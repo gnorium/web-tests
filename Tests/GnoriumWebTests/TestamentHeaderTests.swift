@@ -255,7 +255,7 @@ struct TestamentHeaderTests {
         #expect(state.pageHeaders == 0, "a header drawn in a page's code")
 
         // The header row's Image and Search switches drawn as the footer's.
-        for name in [".testament-find-button", ".artifact-xml-toggle", ".artifact-header-toggle"] {
+        for name in [".artifact-find-button", ".artifact-xml-toggle", ".artifact-header-toggle"] {
           try await expect(view.locator("\(name) .button-view").first).toHaveAttribute("data-weight", "subtle")
           try await expect(view.locator("\(name) .button-view").first).toHaveAttribute("data-color", "gray")
         }
@@ -302,12 +302,12 @@ struct TestamentHeaderTests {
         #expect(!state.shown && state.boxShown && state.raw == "false", "header off: \(state)")
 
         // Find switches layers live when toggling XML or Header while the bar
-        // stays open (toggle-button-update bubbles to TestamentFindHydration).
-        try await view.locator(".testament-find-button button").click()
-        try await view.locator(".testament-find-input input").fill("first")
-        try await expect(view.locator(".testament-find-count"), timeout: .seconds(10)).toHaveText("1 of 1")
+        // stays open (toggle-button-update bubbles to ArtifactFindHydration).
+        try await view.locator(".artifact-find-button button").click()
+        try await view.locator(".artifact-find-input input").fill("first")
+        try await expect(view.locator(".artifact-find-count"), timeout: .seconds(10)).toHaveText("1 of 1")
         try await Self.setXML(page, true)
-        try await expect(view.locator(".testament-find-count"), timeout: .seconds(10)).toHaveText("1 of 1")
+        try await expect(view.locator(".artifact-find-count"), timeout: .seconds(10)).toHaveText("1 of 1")
         let inMarkup = try await page.evaluate(
           """
           (() => {
@@ -321,8 +321,8 @@ struct TestamentHeaderTests {
         // Header on while Find is open searches the document header pane.
         try await toggle.click()
         try await expect(view).toHaveAttribute("data-header", "true")
-        try await view.locator(".testament-find-input input").fill("Web tests header")
-        try await expect(view.locator(".testament-find-count"), timeout: .seconds(10)).toHaveText("1 of 1")
+        try await view.locator(".artifact-find-input input").fill("Web tests header")
+        try await expect(view.locator(".artifact-find-count"), timeout: .seconds(10)).toHaveText("1 of 1")
         let inHeader = try await page.evaluate(
           """
           (() => {
@@ -334,7 +334,7 @@ struct TestamentHeaderTests {
           """, as: Bool.self)
         #expect(inHeader, "Header XML mode must search inside .artifact-document-header")
         try await toggle.click()
-        try await view.locator(".testament-find-button button").click()
+        try await view.locator(".artifact-find-button button").click()
         try await page.expectNoErrors()
 
         // Revise: the editor never holds the header and is numbered from 1;
@@ -360,10 +360,10 @@ struct TestamentHeaderTests {
         state = try await Self.state(page)
         #expect(!state.shown && state.boxShown, "revise, XML on again: \(state)")
         // Editable XML (CodeEditorView) must not double-count matches in its hidden textarea.
-        try await reviseView.locator(".testament-find-button button").click()
-        try await reviseView.locator(".testament-find-input input").fill("first")
-        try await expect(reviseView.locator(".testament-find-count"), timeout: .seconds(10)).toHaveText("1 of 1")
-        try await reviseView.locator(".testament-find-button button").click()
+        try await reviseView.locator(".artifact-find-button button").click()
+        try await reviseView.locator(".artifact-find-input input").fill("first")
+        try await expect(reviseView.locator(".artifact-find-count"), timeout: .seconds(10)).toHaveText("1 of 1")
+        try await reviseView.locator(".artifact-find-button button").click()
       }
 
       // A document that declares no header: no switch.

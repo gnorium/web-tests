@@ -32,7 +32,7 @@ struct ReviewNavigationTests {
     }
     do {
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
-        let path = "/mission-control/prompts/bibliographic/explication/vignettes?createdBy=\(admin.username)&sort=createdOn&order=asc"
+        let path = "/mission-control/prompts/bibliographic/explication/vignettes?fashionedBy=\(admin.username)&sort=fashionedOn&order=asc"
         try await page.openHydrated(path)
         let rows = page.locator(".prompt-vignettes-table input[name='row-selection']")
         try await expect(rows).toHaveCount(100)
@@ -120,7 +120,7 @@ struct ReviewNavigationTests {
           return true;
         }
         """)
-      let sort = page.locator("#web-tests-time-sort .table-sort-button[data-column-id='createdAt']")
+      let sort = page.locator("#web-tests-time-sort .table-sort-button[data-column-id='fashionedAt']")
       try await sort.click()
       let ordered = "[...document.querySelectorAll('#web-tests-time-sort tbody tr')].map(row => Number(row.dataset.webTestsMinute))"
       #expect(try await page.evaluate(ordered, as: [Int].self) == [1, 540, 571, 720, 780, 1439])

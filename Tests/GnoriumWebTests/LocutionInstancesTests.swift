@@ -9,9 +9,10 @@ import WebTestsTesting
 /// size down on a phone; paged back, the earlier words read as they were,
 /// and the reaction picker, Reply and Edit are disabled, not hidden: a
 /// reaction and a reply are made to the current instance only, which they
-/// record. Each Edit is a new instance, an act of the thread, "submitted
-/// locution ‹id› instance 2" (user, 2026-10-18), its
-/// instances linked to the locution shown at them.
+/// record. Each Correction is a new instance, an act of the thread, "corrected
+/// locution ‹id› instance 1 to instance 2", and the submission header reveals
+/// "instance 1" once more than one instance exists, each instance linked to the
+/// locution shown at it.
 @Suite("Locution instances", .serialized)
 struct LocutionInstancesTests {
   static let words = ["The long s is consistent.", "The long s is consistent through the page.",
@@ -90,12 +91,22 @@ struct LocutionInstancesTests {
         try await expect(shown).toHaveText(Self.words[0])
         try await expect(pager.locator(".pagination-prev")).toBeDisabled()
 
-        // The thread's acts: each Edit, its instances linked; followed, the
-        // locution is paged to it.
-        let acts = page.locator(".thread-event-line").filter(hasText: "submitted locution \(id) instance")
+        // The submission header reveals "instance 1" once >1 instances exist,
+        // linked to instance 1.
+        let headerInstance = locution.locator(".locution-header .locution-instance")
+        try await expect(headerInstance).toHaveAttribute("data-locution-instances", "3")
+        try await expect(headerInstance).toBeVisible()
+        try await expect(headerInstance).toContainText("instance 1")
+        try await headerInstance.locator("a[href='#locution-\(id)-instance-1']").click()
+        try await expect(shown).toHaveText(Self.words[0])
+        try await expect(pager.locator(".page-box")).toHaveValue("1")
+
+        // The thread's acts: each Correction names both source and target
+        // instances, each linked; followed, the locution is paged to it.
+        let acts = page.locator(".thread-event-line").filter(hasText: "corrected locution \(id) instance ")
         try await expect(acts).toHaveCount(2)
-        try await expect(acts.first).toContainText("submitted locution \(id) instance 2")
-        try await expect(acts.nth(1)).toContainText("submitted locution \(id) instance 2, creating instance 3")
+        try await expect(acts.first).toContainText("corrected locution \(id) instance 1 to instance 2")
+        try await expect(acts.nth(1)).toContainText("corrected locution \(id) instance 2 to instance 3")
         try await acts.nth(1).locator("a[href='#locution-\(id)-instance-3']").click()
         try await expect(shown).toHaveText(Self.words[2])
         try await expect(pager.locator(".page-box")).toHaveValue("3")
@@ -103,7 +114,8 @@ struct LocutionInstancesTests {
         #expect(try await replyLink.evaluate("el => el.hasAttribute('aria-disabled')").bool == false)
         try await acts.first.locator("a[href='#locution-\(id)-instance-1']").click()
         try await expect(shown).toHaveText(Self.words[0])
-        try await pager.locator(".pagination-next").click()
+        try await acts.first.locator("a[href='#locution-\(id)-instance-2']").click()
+        try await expect(shown).toHaveText(Self.words[1])
         try await pager.locator(".pagination-next").click()
         try await expect(shown).toHaveText(Self.words[2])
 

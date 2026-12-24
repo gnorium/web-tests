@@ -6,7 +6,7 @@ import WebTestsTesting
 /// A call to gnorium submits figurants and palinodes (user, 2026-11-02):
 /// each submission is a line in the call's thread, in the thread's own
 /// event words, bylined by gnorium: "gnorium submitted figurant {id}
-/// creating overture {id}", each id linked to its page (a lexico-record's
+/// and fashioned overture {id}", each id linked to its page (a lexico-record's
 /// amendment's overture to its own). The submissions are seeded as their
 /// rows (`arbitration_submissions`); no model or provider is called.
 @Suite("Arbitration submissions")
@@ -42,7 +42,7 @@ struct ArbitrationSubmissionsTests {
       try await withPage(engine, gnorium, cookies: [admin.cookie]) { page in
         try await page.openHydrated(reading.path)
         let submitted = page.locator(".thread-event-line")
-          .filter(hasText: "submitted figurant \(figurant.uuidString) creating overture \(overture.uuidString)")
+          .filter(hasText: "submitted figurant \(figurant.uuidString) and fashioned overture \(overture.uuidString)")
         try await expect(submitted, timeout: .seconds(15)).toHaveCount(1)
         try await expect(submitted).toContainText("gnorium")
         try await expect(submitted.locator("a[href='/mission-control/figurants/bibliographic/\(figurant.uuidString)']"))
@@ -50,7 +50,7 @@ struct ArbitrationSubmissionsTests {
         try await expect(submitted.locator("a[href='/mission-control/overtures/bibliographic/\(overture.uuidString)']"))
           .toHaveCount(1)
         let amended = page.locator(".thread-event-line")
-          .filter(hasText: "submitted palinode \(palinode.uuidString) creating overture \(amendment.uuidString)")
+          .filter(hasText: "submitted palinode \(palinode.uuidString) and fashioned overture \(amendment.uuidString)")
         try await expect(amended).toHaveCount(1)
         try await expect(amended.locator("a[href='/mission-control/palinodes/lexicographic/\(palinode.uuidString)']"))
           .toHaveCount(1)

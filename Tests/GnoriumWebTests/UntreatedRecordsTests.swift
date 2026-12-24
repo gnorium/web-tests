@@ -6,7 +6,7 @@ import WebTestsTesting
 /// A record with no status (user, 2026-09-29): a citation naming a work
 /// Gnorium had no record of made one—its identity, its Citations, no
 /// version. Its page says "—" for what it has undergone and what made it
-/// ("Created by gnorium from the citation … in [work], page N"), lists the
+/// ("Fashioned by gnorium from the citation … in [work], page N"), lists the
 /// work citing it, and is not indexed; a treated record's page is. Phone
 /// and desktop, Chrome headless.
 @Suite("Untreated records", .serialized)
@@ -59,7 +59,7 @@ struct UntreatedRecordsTests {
         try await expect(sidebar.locator(".record-level-view")).toHaveText("—")
         let provenance = sidebar.locator(".record-provenance-view")
         try await expect(provenance).toHaveText(
-          "Created by gnorium from the citation “Web tests Journ.” in \(citing.title), page 2.")
+          "Fashioned by gnorium from the citation “Web tests Journ.” in \(citing.title), page 2.")
         try await expect(provenance.locator("a[href='\(citing.path)']")).toHaveCount(1)
         try await expect(provenance.locator("a").filter(hasText: "page 2")).toHaveCount(1)
         // Its Mentioned by: the work that made it.

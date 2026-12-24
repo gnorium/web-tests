@@ -130,7 +130,7 @@ struct ImageTests {
         // A toggle, as the image switch is: its button holds the name,
         // the viewer's short one (gnorium-web 23bd89d5c, 2026-10-13: the
         // viewer's tooltips shortened, as Overlay and XML).
-        let find = viewer.locator(".testament-find-button button")
+        let find = viewer.locator(".artifact-find-button button")
         try await expect(find).toHaveAccessibleName("Search")
         try await expect(find).toHaveText("")
         // Find and the image switch are the pager's medium chevrons'

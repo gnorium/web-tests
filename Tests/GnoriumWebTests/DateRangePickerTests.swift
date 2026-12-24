@@ -3,11 +3,11 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// The date range picker on an object list's Created on filter (user,
+/// The date range picker on an object list's Fashioned on filter (user,
 /// 2026-10-08): presets beside the calendar, as Google Analytics, Stripe,
 /// Grafana and Datadog lay theirs out—above it on a phone. The UI shows the
 /// reader's local days; the URL carries UTC. A preset stays relative
-/// (`?createdOn=-7d..`) and counts the reader's days, in the zone the
+/// (`?fashionedOn=-7d..`) and counts the reader's days, in the zone the
 /// client sends with it (`&tz=`, nothing stored: no cookie); two days picked
 /// make a fixed range, the UTC
 /// instants that bound those local days. Run in India (+05:30) and New York
@@ -15,9 +15,9 @@ import WebTestsTesting
 @Suite("Date range picker", .serialized)
 struct DateRangePickerTests {
   static let list = "/mission-control/madrigals/bibliographic"
-  /// The column the filter asks of: ID, Title, Status, Testament ID, Created
-  /// by, Created on (the node column since 2026-10-31).
-  static let createdOnColumn = 6
+  /// The column the filter asks of: ID, Title, Status, Testament ID, Fashioned
+  /// by, Fashioned on (the node column since 2026-10-31).
+  static let fashionedOnColumn = 6
   /// Each layout in each zone; Chrome only, which emulates a zone.
   static let cases: [(Layout, String)] = Layout.allCases.flatMap { layout in
     ["Asia/Kolkata", "America/New_York", "Asia/Kathmandu"].map { (layout, $0) }
@@ -35,26 +35,26 @@ struct DateRangePickerTests {
       let plain = try await page.url()
       #expect(!plain.contains("tz="), "a plain view carries the zone: \(plain)")
 
-      // Every Created on cell is the reader's day of its moment.
+      // Every Fashioned on cell is the reader's day of its moment.
       try await Self.expectLocalCells(page)
 
-      // The bar's fields in the table's column order, the creation three
+      // The bar's fields in the table's column order, the fashioning three
       // last, and no "since".
       let row = page.locator(".filter-bar-row").first
       let fields = try await row.locator(".filter-bar-field-picker .dropdown-option").allTextContents()
         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
       #expect(
-        fields == ["ID", "Title", "Status", "Testament ID", "Created by", "Created on", "Created at"],
+        fields == ["ID", "Title", "Status", "Testament ID", "Fashioned by", "Fashioned on", "Fashioned at"],
         "fields: \(fields)")
 
       try await row.locator(".filter-bar-field-picker .dropdown-trigger").click()
-      try await row.locator(".filter-bar-field-picker .dropdown-option").filter(hasText: "Created on", exact: true).click()
+      try await row.locator(".filter-bar-field-picker .dropdown-option").filter(hasText: "Fashioned on", exact: true).click()
       let picker = row.locator(".date-picker-view")
       let field = picker.locator(".date-picker-field input")
       let popover = picker.locator(".date-picker-popover")
       let value = picker.locator("input.date-picker-value")
       try await expect(picker).toHaveAttribute("data-hydrated", "true")
-      try await expect(field).toHaveAttribute("placeholder", "Created on")
+      try await expect(field).toHaveAttribute("placeholder", "Fashioned on")
 
       if viewport.touch { try await field.tap() } else { try await field.click() }
       try await expect(popover).toBeVisible()
@@ -113,13 +113,13 @@ struct DateRangePickerTests {
         .toHaveValue(try #require(DatePickerTests.words(try await DatePickerTests.localDay(page, -6))))
 
       // Applied, the URL keeps it relative and carries the reader's zone
-      // with it, the field reads it, and every row was created in the
+      // with it, the field reads it, and every row was fashioned in the
       // reader's last seven days.
       try await popover.getByRole(.button, name: "Done").click()
       try await page.locator(".filter-bar-apply").click()
-      try await expect(page, timeout: .seconds(15)).toHaveURL("createdOn=-7d..&tz=\(resolved)") { url in
+      try await expect(page, timeout: .seconds(15)).toHaveURL("fashionedOn=-7d..&tz=\(resolved)") { url in
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        return items.contains { $0.name == "createdOn" && $0.value == "-7d.." }
+        return items.contains { $0.name == "fashionedOn" && $0.value == "-7d.." }
           && items.contains { $0.name == "tz" && $0.value == resolved }
       }
       try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
@@ -128,7 +128,7 @@ struct DateRangePickerTests {
       for offset in 0..<7 {
         if let words = DatePickerTests.words(try await DatePickerTests.localDay(page, -offset)) { week.append(words) }
       }
-      for day in try await Self.createdOnCells(page) {
+      for day in try await Self.fashionedOnCells(page) {
         #expect(week.contains(day), "\(day) is not in the reader's last seven days")
       }
 
@@ -153,21 +153,21 @@ struct DateRangePickerTests {
       try await expect(applied.locator(".date-picker-preset[aria-pressed='true']")).toHaveCount(0)
       try await page.keyboard.press("Escape")
       try await page.locator(".filter-bar-apply").click()
-      try await expect(page, timeout: .seconds(15)).toHaveURL("createdOn=\(fixed)") { url in
+      try await expect(page, timeout: .seconds(15)).toHaveURL("fashionedOn=\(fixed)") { url in
         URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
-          .contains { $0.name == "createdOn" && $0.value == fixed } ?? false
+          .contains { $0.name == "fashionedOn" && $0.value == fixed } ?? false
       }
       try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
       let twoDays = [yesterday, today].compactMap(DatePickerTests.words)
       let shownRange = try await page.locator(".filter-bar-value-input .date-picker-field input").inputValue()
       #expect(shownRange.contains("–"), "the field reads the local days: \(shownRange)")
-      for day in try await Self.createdOnCells(page) {
+      for day in try await Self.fashionedOnCells(page) {
         #expect(twoDays.contains(day), "\(day) is not the reader's yesterday or today")
       }
 
       // A range no row falls in lists none, and reads the reader's days.
       try await page.openHydrated(
-        "\(Self.list)?createdOn=\(try await DatePickerTests.instant(page, startOf: "2000-01-01"))..\(try await DatePickerTests.instant(page, startOf: "2000-01-03"))")
+        "\(Self.list)?fashionedOn=\(try await DatePickerTests.instant(page, startOf: "2000-01-01"))..\(try await DatePickerTests.instant(page, startOf: "2000-01-03"))")
       try await expect(page.locator(".mission-control-objects-table-empty")).toBeVisible()
       try await expect(page.locator(".filter-bar-value-input .date-picker-field input")).toHaveValue("Jan 1–2, 2000")
 
@@ -176,11 +176,11 @@ struct DateRangePickerTests {
     }
   }
 
-  /// Every listed row's Created on, as shown.
-  static func createdOnCells(_ page: Page) async throws -> [String] {
+  /// Every listed row's Fashioned on, as shown.
+  static func fashionedOnCells(_ page: Page) async throws -> [String] {
     try await page.evaluate(
       """
-      [...document.querySelectorAll('.bibliographic-madrigals-table tbody tr td:nth-child(\(createdOnColumn))')]
+      [...document.querySelectorAll('.bibliographic-madrigals-table tbody tr td:nth-child(\(fashionedOnColumn))')]
         .map(td => td.textContent.trim())
       """, as: [String].self)
   }

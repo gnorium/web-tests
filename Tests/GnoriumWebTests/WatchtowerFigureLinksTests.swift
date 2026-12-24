@@ -175,7 +175,7 @@ struct WatchtowerFigureLinksTests {
       let nocturneLinks = figures.filter { $0.href.hasPrefix("/mission-control/nocturnes/") }.count
       try #require(nocturneLinks == 42, "the processes' nocturne links: \(nocturneLinks)")
       // Arbitration's open the Locutions list (an arbitration session is no
-      // nocturne): its calls by Status, gnorium's replies by Created by.
+      // nocturne): its calls by Status, gnorium's replies by Fashioned by.
       // Each nested Locution card: its process box four a kind (pending,
       // running, passed, failed) and its call's figures four a kind
       // (pending, running, submitted, failed; neither nullified nor
@@ -205,7 +205,7 @@ struct WatchtowerFigureLinksTests {
   }
 
   /// The page stands on `href`. A link whose query counts the reader's days
-  /// (`createdOn=-7d..`) is followed with the reader's zone (`&tz=`, added
+  /// (`fashionedOn=-7d..`) is followed with the reader's zone (`&tz=`, added
   /// by the client when it is followed: nothing is stored), so the address
   /// is `href` plus that zone; one that counts none is `href` as it was.
   static func expectOpened(_ page: Page, _ href: String) async throws {
@@ -242,7 +242,7 @@ struct WatchtowerFigureLinksTests {
   /// nocturnes as the figure.
   @Test(arguments: enginesAndLayouts)
   func aProcessFigureOpensItsNocturnes(engine: BrowserEngine, layout: Layout) async throws {
-    let href = "/mission-control/nocturnes/bibliographic?process=explication&status=failed&createdOn=-7d.."
+    let href = "/mission-control/nocturnes/bibliographic?process=explication&status=failed&fashionedOn=-7d.."
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated("/")
       let link = page.locator(".watchtower-process-figures a[href='\(href)']").first
