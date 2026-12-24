@@ -156,17 +156,18 @@ struct ArbitrationTests {
           """, as: Bool.self), "Explicated and blank rows align")
         let call = page.locator("#locution-\(callID)")
         // No status chip; its Commit stands inline in `.reactions-row` right
-        // after `.reactions-controls`, under its words.
+        // after `.reactions-lead`, under its words.
         try await expect(call.locator(".locution-call-status")).toHaveCount(0)
         try await expect(call.locator(".locution-header .locution-commit")).toHaveCount(0)
         #expect(try await call.evaluate("""
           el => {
             const commit = el.querySelector('.locution-call-actions'), said = el.querySelector('.locution-said'),
-              controls = el.querySelector('.reactions-row > .reactions-controls');
-            return !!commit && !!controls && controls.nextElementSibling === commit
+              lead = el.querySelector('.reactions-row > .reactions-lead'),
+              controls = lead?.querySelector(':scope > .reactions-controls');
+            return !!commit && !!lead && !!controls && lead.nextElementSibling === commit
               && said.getBoundingClientRect().bottom <= commit.getBoundingClientRect().top;
           }
-          """).bool == true, "Commit sits in the controls row right after .reactions-controls, under the call's words")
+          """).bool == true, "Commit sits in the controls row right after .reactions-lead, under the call's words")
         // Its byline names the page its writer was on, and nothing else,
         // linked to the page turned to it (user, 2026-10-17): "… submitted
         // locution ‹id› on Frame 3", not the page it ticked.
@@ -1402,7 +1403,7 @@ struct ArbitrationTests {
         try await rows.nth(0).locator("input").click()
         try await page.locator(".thread-submit").click()
         // Pending: no status chip; an admin's Commit stands under the call's words.
-        try await expect(page.locator(".reactions-row > .reactions-controls + .locution-call-actions .locution-commit"), timeout: .seconds(15))
+        try await expect(page.locator(".reactions-row > .reactions-lead + .locution-call-actions .locution-commit"), timeout: .seconds(15))
           .toHaveText("Commit")
         try await expect(page.locator(".locution-call-status")).toHaveCount(0)
         let stored = try TestAdmin.query(
@@ -1493,7 +1494,7 @@ struct ArbitrationTests {
         try await page2.click()
         try await expect(page2).toBeChecked()
         try await page.locator(".thread-submit").click()
-        try await expect(page.locator(".reactions-row > .reactions-controls + .locution-call-actions .locution-commit"), timeout: .seconds(15))
+        try await expect(page.locator(".reactions-row > .reactions-lead + .locution-call-actions .locution-commit"), timeout: .seconds(15))
           .toHaveText("Commit")
         let stored = try TestAdmin.query("""
           SELECT coalesce(evidence_id, '—') || '|' || coalesce(metadata_ids, '') || '|' || coalesce(locution_ids, '')
@@ -1586,7 +1587,7 @@ struct ArbitrationTests {
         try await expect(roster).toHaveAttribute("data-mode", "attach")
         try await page.locator(".thread-submit").click()
         // Pending: no status chip; an admin's Commit stands under the call's words.
-        try await expect(page.locator(".reactions-row > .reactions-controls + .locution-call-actions .locution-commit"), timeout: .seconds(15))
+        try await expect(page.locator(".reactions-row > .reactions-lead + .locution-call-actions .locution-commit"), timeout: .seconds(15))
           .toHaveText("Commit")
         try await expect(page.locator(".locution-call-status")).toHaveCount(0)
         let stored = try TestAdmin.query(
@@ -1608,7 +1609,7 @@ struct ArbitrationTests {
               : e.classList.contains('reactions-when') ? 'when' : 'other').slice(0, 3).join(' ')
           """, as: String.self)
         #expect(order == "raw when", Comment(rawValue: order))
-        try await expect(page.locator(".locution-view .reactions-row > .reaction-picker-view + .reactions-controls").first)
+        try await expect(page.locator(".locution-view .reactions-lead > .reaction-picker-view + .reactions-controls").first)
           .toBeAttached()
         try await page.expectNoErrors()
       }

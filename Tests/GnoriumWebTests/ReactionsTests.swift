@@ -163,7 +163,7 @@ struct ReactionsTests {
         try await expect(choice("👍")).toHaveAttribute("aria-pressed", "true")
         // A tie at two: 🎉, reacted with first, stays first.
         try await expect(party.locator(".reactions-emoji")).toHaveText("🎉")
-        try await expect(locution.locator(".reactions-row > .reaction-picker-view .reaction-picker-trigger"))
+        try await expect(locution.locator(".reactions-row > .reactions-lead > .reaction-picker-view .reaction-picker-trigger"))
           .toHaveCount(1)
         try await page.mouse.move(x: 0, y: 0)
         try await expect(bubble).toHaveCount(0)

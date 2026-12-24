@@ -18,17 +18,19 @@ struct ReactionStabilityTests {
       :root{--spacing-4:4px;--border-width-base:1px;--border-color-subtle:rgb(185,185,185);--border-radius-base:12px;--background-color-base:white;--font-family-emoji:serif;--transition-duration-medium:250ms;--transition-timing-function-user:ease-out;--transition-property-fade:opacity}
       body { margin: 0; } .reactions-view { display:flex; flex-direction:column; gap:8px; }
       .reactions-chips { display:flex; flex-wrap:wrap; align-items:center; gap:8px; } .reactions-chips:empty { display:none; }
-      .reaction-picker-view { display:contents; } .reactions-row { display:flex; align-items:center; gap:8px; }
+      .reaction-picker-view { display:contents; } .reactions-row { display:flex; flex-wrap:wrap; align-items:center; column-gap:16px; row-gap:8px; width:100%; }
+      .reactions-lead { display:inline-flex; flex-wrap:wrap; align-items:center; gap:8px; }
+      .reactions-actions { display:inline-flex; flex-wrap:wrap; align-items:center; }
       button { height:40px; } .reactions-chips button { height:40px; }
       </style></head><body><div style="height:900px">Locution above</div>
       <div class="reactions-view" data-reaction-id="fixture">
       <div class="reactions-chips"></div>
-      <div class="reactions-row"><div class="reaction-picker-view">
+      <div class="reactions-row"><div class="reactions-lead"><div class="reaction-picker-view">
       <button class="reaction-picker-trigger" aria-controls="react-fixture-choices" aria-label="Add reaction">Add reaction</button>
-      </div><div class="reactions-controls"><button>Raw</button></div></div>
+      </div><div class="reactions-controls"><button>Raw</button></div></div><div class="reactions-actions"><a href="#reply">Respond</a></div></div>
       <div class="reaction-picker-view"><div class="reaction-picker-choices" id="react-fixture-choices" hidden>
       <div class="reaction-picker-choices-content"><form action="/react/thumb" method="post"><button type="submit" aria-pressed="false">👍</button></form></div>
-      </div></div><div class="reactions-actions"><a href="#reply">Respond</a></div></div>
+      </div></div></div>
       <div style="height:1000px">Locution below</div><script src="/loader.js"></script></body></html>
       """
     let fragment = """
@@ -89,13 +91,16 @@ struct ReactionStabilityTests {
       let after = try await page.evaluate("document.querySelector('.reactions-row').getBoundingClientRect().top", as: Double.self)
       #expect(abs(before - after) <= 1, "the reactions row does not jump when reacting")
       // Pills live in their dedicated row above `.reactions-row`; `.reactions-row`
-      // keeps picker trigger followed by `.reactions-controls`.
+      // keeps `.reactions-lead` (picker trigger + `.reactions-controls`) followed by `.reactions-actions`.
       let viewOrder = try await page.evaluate(
         "[...document.querySelector('.reactions-view').children].slice(0, 2).map(e => e.className).join(' | ')", as: String.self)
       #expect(viewOrder == "reactions-chips | reactions-row", Comment(rawValue: viewOrder))
       let rowOrder = try await page.evaluate(
         "[...document.querySelector('.reactions-row').children].map(e => e.className).join(' | ')", as: String.self)
-      #expect(rowOrder == "reaction-picker-view | reactions-controls", Comment(rawValue: rowOrder))
+      #expect(rowOrder == "reactions-lead | reactions-actions", Comment(rawValue: rowOrder))
+      let leadOrder = try await page.evaluate(
+        "[...document.querySelector('.reactions-lead').children].map(e => e.className).join(' | ')", as: String.self)
+      #expect(leadOrder == "reaction-picker-view | reactions-controls", Comment(rawValue: leadOrder))
       // Escape closes the open picker; clicking outside and re-clicking trigger also close it.
       try await page.keyboard.press("Escape")
       try await expect(page.locator(".reaction-picker-choices")).toBeHidden()
