@@ -245,10 +245,13 @@ struct QuoteTests {
         let bubble = page.locator(".quote-source-tooltip-content").first
         try await expect(bubble.locator(".chicago-citation-view")).toContainText(work.title)
         try await expect(bubble.locator(".chicago-citation-view a")).toHaveCount(0)
-        let identifier = bubble.locator(".quote-source-tooltip-identifier")
-        if try await identifier.count() > 0, let href = try await identifier.getAttribute("href") {
-          #expect(href.hasPrefix("\(work.path)?frame=3#record-row-"), "the UUID links to its testament's row: \(href)")
-        }
+        let identifier = bubble.locator("a.quote-source-tooltip-identifier")
+        try await expect(identifier).toHaveCount(1)
+        let identifierText = try await identifier.innerText().trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(UUID(uuidString: identifierText) != nil, "the tooltip identifier must be a testament UUID: \(identifierText)")
+        let identifierHref = try await identifier.getAttribute("href")
+        let href = try #require(identifierHref, "the testament UUID link must carry an href")
+        #expect(href.hasPrefix("\(work.path)?frame=3#record-row-"), "the UUID links to its testament's row: \(href)")
         // Only the two pages that carry this sentence should be drawn
         // before the first page turn. They share one compact page menu.
         try await expect(quote.locator(".artifact-markup .tei-page")).toHaveCount(2)

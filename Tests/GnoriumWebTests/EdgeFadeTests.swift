@@ -460,25 +460,53 @@ struct EdgeFadeTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aFadedPlainCellDisclosesViaKeyboardAndCleansUpWhenNotOverflowing(engine: BrowserEngine) async throws {
     try gnorium.requireEngine(engine)
+    var seededRecord: ScratchRecord?
+    if TestAdmin.unavailableReason() == nil {
+      let suffix = String(UUID().uuidString.lowercased().prefix(8))
+      let longTitle = "000 Web tests edge fade link cell \(suffix): "
+        + String(repeating: "bibliographic-record-title-overflow-fixture-", count: 6)
+      seededRecord = try ScratchRecord(title: (title: longTitle, slug: "web-tests-edge-fade-link-\(suffix)"))
+    }
+    defer { seededRecord?.remove() }
     try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine)) { page in
       try await page.openHydrated("/biblio-records")
       try await page.expectNoErrors()
       _ = try await Self.settledReport(page, ".table-view")
 
-      // Verify link-bearing overflowing cell keeps tabindex="-1" and no button role.
-      let linkCellOK = try await page.evaluate(
+      // Require at least one visible overflowing link-bearing cell before
+      // checking that every such cell keeps tabindex="-1" and no button role.
+      struct LinkCellsCheck: Decodable {
+        let totalLinkCells: Int
+        let overflowingCount: Int
+        let allValid: Bool
+        let failures: [String]
+      }
+      let linkCells = try await page.evaluate(
         """
         (() => {
-          const box = [...document.querySelectorAll('.table-view td [data-edge-fade-view="expand"]')]
-            .find((e) => e.getClientRects().length > 0 && e.getAttribute('data-overflowing') === 'true' && (e.querySelector('a') || e.closest('a')))
-          if (!box) return true
-          return box.getAttribute('tabindex') === '-1'
-            && !box.hasAttribute('role')
-            && !box.hasAttribute('aria-expanded')
-            && !box.hasAttribute('data-edge-fade-kbd')
+          const allLinkCells = [...document.querySelectorAll('.table-view td [data-edge-fade-view="expand"]')]
+            .filter((e) => e.getClientRects().length > 0 && (e.querySelector('a') || e.closest('a')))
+          const overflowing = allLinkCells.filter((e) => e.getAttribute('data-overflowing') === 'true')
+          const failures = overflowing
+            .filter((box) => box.getAttribute('tabindex') !== '-1'
+              || box.hasAttribute('role')
+              || box.hasAttribute('aria-expanded')
+              || box.hasAttribute('data-edge-fade-kbd'))
+            .map((box) => `tabindex=${box.getAttribute('tabindex')} role=${box.getAttribute('role')} aria-expanded=${box.getAttribute('aria-expanded')} kbd=${box.getAttribute('data-edge-fade-kbd')}`)
+          return {
+            totalLinkCells: allLinkCells.length,
+            overflowingCount: overflowing.length,
+            allValid: overflowing.length > 0 && failures.length === 0,
+            failures,
+          }
         })()
-        """, as: Bool.self)
-      #expect(linkCellOK, "Link-bearing overflowing cells must stay tabindex='-1' with no button role")
+        """, as: LinkCellsCheck.self)
+      try #require(
+        linkCells.overflowingCount > 0,
+        "Expected at least one visible overflowing link-bearing cell on /biblio-records (total link cells: \(linkCells.totalLinkCells))")
+      #expect(
+        linkCells.allValid,
+        "Link-bearing overflowing cells must stay tabindex='-1' with no button role: \(linkCells.failures.joined(separator: "; "))")
 
       // Prepare an overflowing plain-text cell and verify keyboard disclosure.
       let long = String(repeating: "plain-cell-keyboard-disclosure-", count: 8)
@@ -635,10 +663,13 @@ struct EdgeFadeTests {
       """
       (() => {
         const trail = document.querySelector('\(trail)')
+        if (!trail) return { fits: false }
         const footer = trail.closest('footer') || trail.parentElement
+        const descendants = [...trail.querySelectorAll('*')]
         return {
-          fits: trail.getBoundingClientRect().right <= footer.getBoundingClientRect().right + 0.5
-            && [...trail.querySelectorAll('*')].every((e) => e.getBoundingClientRect().right <= footer.getBoundingClientRect().right + 0.5 || e.closest('[data-overflowing]'))
+          fits: descendants.length > 0
+            && trail.getBoundingClientRect().right <= footer.getBoundingClientRect().right + 0.5
+            && descendants.every((e) => e.getBoundingClientRect().right <= footer.getBoundingClientRect().right + 0.5 || e.closest('[data-overflowing]'))
             && document.documentElement.scrollWidth <= innerWidth,
         }
       })()

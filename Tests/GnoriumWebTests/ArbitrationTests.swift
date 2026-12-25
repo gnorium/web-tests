@@ -494,8 +494,9 @@ struct ArbitrationTests {
         try await expect(reply.locator(".locution-anchor")).toHaveCount(0)
         // Outer Disputorium object chip stays on the madrigal's own status ("Pending")
         // throughout a reply's replay (commit 987a59d7).
-        #expect(try await page.evaluate("window.__chipTexts.every(t => t === 'Pending')", as: Bool.self),
-          "The outer chip stayed Pending during the reply's replay")
+        let chipStayedPending = try await page.evaluate(
+          "window.__chipTexts.length > 0 && window.__chipTexts.every(t => t === 'Pending')", as: Bool.self)
+        #expect(chipStayedPending, "The outer chip stayed Pending during the reply's replay")
         try await expect(chip.locator(".info-chip-text"), timeout: .seconds(15)).toHaveText("Pending")
         try await expect(chip.locator(".rotating-ring-sector-view")).toHaveCount(0)
         // Replay's speed (user, 2026-10-21): the recorded waits divided by
@@ -934,6 +935,7 @@ struct ArbitrationTests {
               frame(0, { type: 'reset', text: '', reset: '1' })
               frame(0, { type: 'chat_template_input', text: '', continues: 'false', reset: '1' })
               frame(0, { type: 'text', text: 'Seek one.' })
+              frame(0, { type: 'thinking', text: 'Weighing the evidence.' })
               frame(60000, { type: 'chat_template_input', text: '', continues: 'true' })
               frame(60000, { type: 'text', text: 'Seek two.' })
               frame(120000, { type: 'text', text: ' Seek three.', append: '1' })
@@ -1027,6 +1029,18 @@ struct ArbitrationTests {
     try await expect(session).not.toContainText("Seek two.")
     try await expect(session).toContainText("Seek one.")
     try await expect(time).toContainText("0:0")
+    let runningMarks = try await session.evaluate("""
+      el => {
+        const selector = '.rotating-disc-sector-shape, .rotating-sector-shape, .rotating-ring-sector-shape, .rotating-ring-sector-with-disc-ring, .rotating-dotted-ring-sector-shape, .rotating-spoked-ring-sector-shape';
+        const shapes = [...el.querySelectorAll(selector)].filter(shape => shape.getClientRects().length > 0);
+        return {
+          count: shapes.length,
+          allRunning: shapes.length > 0 && shapes.every(shape => getComputedStyle(shape).animationPlayState === 'running'),
+        };
+      }
+      """)
+    #expect((runningMarks["count"].int ?? 0) > 0, "Expected at least one visible rotating mark before pausing replay")
+    #expect(runningMarks["allRunning"].bool == true, "Before pausing, the replayed session's rotating marks are running")
     // Pause holds it where it stands.
     try await toggle.click()
     try await expect(toggle).toHaveAttribute("aria-label", "Play")
@@ -1034,13 +1048,22 @@ struct ArbitrationTests {
     try await expect(toggle.locator("svg.pause-icon-view")).toHaveCount(0)
     let held = try await slider.getAttribute("aria-valuenow") ?? ""
     try await Task.sleep(for: .milliseconds(800))
-    #expect(try await slider.getAttribute("aria-valuenow") == held, "Paused, the position holds")
+    let stillHeld = try await slider.getAttribute("aria-valuenow")
+    #expect(stillHeld == held, "Paused, the position holds")
     // Its rotating marks stand still with it (user, 2026-10-21).
     try await expect(session).toHaveAttribute("data-replay-paused", "true")
-    #expect(try await session.evaluate("""
-      el => [...el.querySelectorAll('.rotating-sector-shape, .rotating-ring-sector-shape, .rotating-ring-sector-with-disc-ring, .rotating-dotted-ring-sector-shape, .rotating-spoked-ring-sector-shape')]
-        .every(shape => getComputedStyle(shape).animationPlayState === 'paused')
-      """).bool == true, "Paused, the replayed session's marks are held")
+    let pausedMarks = try await session.evaluate("""
+      el => {
+        const selector = '.rotating-disc-sector-shape, .rotating-sector-shape, .rotating-ring-sector-shape, .rotating-ring-sector-with-disc-ring, .rotating-dotted-ring-sector-shape, .rotating-spoked-ring-sector-shape';
+        const shapes = [...el.querySelectorAll(selector)].filter(shape => shape.getClientRects().length > 0);
+        return {
+          count: shapes.length,
+          allPaused: shapes.length > 0 && shapes.every(shape => getComputedStyle(shape).animationPlayState === 'paused'),
+        };
+      }
+      """)
+    #expect((pausedMarks["count"].int ?? 0) > 0, "Expected at least one visible rotating mark in the paused replayed session")
+    #expect(pausedMarks["allPaused"].bool == true, "Paused, the replayed session's marks are held")
     // A click on the track's 3/4: 90s, still paused.
     let point = try await slider.evaluate("""
       el => { el.scrollIntoView({ block: 'center' }); const track = el.querySelector('.slider-track').getBoundingClientRect()
@@ -1061,12 +1084,23 @@ struct ArbitrationTests {
     // A seek brings the session's own end (its process container's foot,
     // above any Drumrolls thread below) to just above the sticky bar, never
     // the page's end (user, 2026-10-22).
-    #expect(try await page.evaluate("""
-      (() => { const box = document.querySelector('\(reply) .process-container, [data-computorium-core-process]')
-        const bar = document.querySelector('.playback-bar-view:not([hidden])')
-        if (!box || !bar) return true
-        return box.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top + 2 })()
-      """, as: Bool.self) == true, "A seek leaves the session's end above the bar")
+    let seekGeometry = try await page.evaluate("""
+      (() => {
+        const box = document.querySelector('\(reply) .process-container') || document.querySelector('[data-computorium-core-process]');
+        const bar = document.querySelector('\(reply) .playback-bar-view:not([hidden])');
+        if (!box || !bar) return { hasBox: !!box, hasBar: !!bar, aboveBar: false };
+        const boxRect = box.getBoundingClientRect();
+        const barRect = bar.getBoundingClientRect();
+        return {
+          hasBox: boxRect.height > 0,
+          hasBar: barRect.height > 0,
+          aboveBar: boxRect.bottom <= barRect.top + 2,
+        };
+      })()
+      """)
+    #expect(seekGeometry["hasBox"].bool == true, "Expected the session's process container to be present and visible")
+    #expect(seekGeometry["hasBar"].bool == true, "Expected the replay playback bar to be present and visible")
+    #expect(seekGeometry["aboveBar"].bool == true, "A seek leaves the session's end above the bar")
     _ = try await page.evaluate("""
       (() => { const content = document.querySelector('\(reply) .computorium-session-view')
         window.__soughtFrom = performance.now(); window.__soughtShown = 0

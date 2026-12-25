@@ -194,9 +194,19 @@ public func withPage(
 /// Closes `context` in a detached, uncanceled task with a hard `timeout`
 /// boundary so cancelling a test task never leaves Chrome tabs or browser
 /// contexts stranded, and a wedged browser cannot hang teardown indefinitely.
-private func closeUncanceled(
-  _ context: BrowserContext, browser: Browser, engine: BrowserEngine, timeout: Duration = .seconds(10)
-) async {
+///
+/// Claims one-shot completion BEFORE cancelling the watchdog, and returns
+/// immediately when the watchdog catches `CancellationError`, so a successful
+/// `context.close()` can never race the watchdog and evict a healthy browser.
+@discardableResult
+internal func closeUncanceled(
+  _ context: BrowserContext,
+  browser: Browser,
+  engine: BrowserEngine,
+  pool: BrowserPool = .shared,
+  timeout: Duration = .seconds(10),
+  onWatchdogStart: (@Sendable () -> Void)? = nil
+) async -> Bool {
   final class OneShot: @unchecked Sendable {
     private let lock = NSLock()
     private var resumed = false
@@ -211,18 +221,27 @@ private func closeUncanceled(
   let finishedInTime = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
     let once = OneShot()
     let watchdog = Task.detached {
-      try? await Task.sleep(for: timeout)
+      onWatchdogStart?()
+      do {
+        try await Task.sleep(for: timeout)
+      } catch {
+        return
+      }
+      guard !Task.isCancelled else { return }
       if once.claim() { continuation.resume(returning: false) }
     }
     Task.detached {
       await context.close()
+      let won = once.claim()
       watchdog.cancel()
-      if once.claim() { continuation.resume(returning: true) }
+      if won { continuation.resume(returning: true) }
     }
   }
   if !finishedInTime || !browser.driver.isHealthy {
-    await BrowserPool.shared.evict(engine, browser: browser)
+    await pool.evict(engine, browser: browser)
+    return false
   }
+  return true
 }
 
 /// Saves a screenshot, the page's text and URL, and its diagnostics.
@@ -236,7 +255,13 @@ private func saveArtifacts(page: Page, error: any Error, configuration: BrowserT
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let url = (try? await page.url()) ?? "unknown"
     let text = (try? await page.text()) ?? ""
-    let diagnostics = ((try? await page.diagnostics()) ?? []).map { "\($0)" }.joined(separator: "\n")
+    let diagnostics: String
+    do {
+      let collected = try await page.diagnostics()
+      diagnostics = collected.isEmpty ? "none" : collected.map { "\($0)" }.joined(separator: "\n")
+    } catch {
+      diagnostics = "unavailable (collection failed: \(error))"
+    }
     let report = """
       Test: \(Test.current?.name ?? "unknown")
       Engine: \(page.engine)
@@ -247,7 +272,7 @@ private func saveArtifacts(page: Page, error: any Error, configuration: BrowserT
       \(error)
 
       Diagnostics:
-      \(diagnostics.isEmpty ? "none" : diagnostics)
+      \(diagnostics)
       """
     try Data(report.utf8).write(to: directory.appendingPathComponent("failure.txt"))
     try Data(text.utf8).write(to: directory.appendingPathComponent("page.txt"))

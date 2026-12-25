@@ -1,8 +1,19 @@
 import Foundation
 
+/// Abstraction over `ChromeBrowser`'s CDP transport so `ChromePage` can be
+/// unit-tested with synthetic CDP events without spawning Chrome.
+protocol ChromeSession: AnyObject, Sendable {
+  var isHealthy: Bool { get }
+  var userAgent: String { get }
+  func send(_ method: String, _ params: JSONValue, sessionID: String?, timeout: Duration) async throws -> JSONValue
+  func sendUncanceled(_ method: String, _ params: JSONValue, sessionID: String?, timeout: Duration) async throws -> JSONValue
+  func addListener(sessionID: String?, _ listener: @escaping CDPConnection.Listener)
+  func removeListeners(sessionID: String?)
+}
+
 /// Google Chrome, launched from its installed app with a throwaway profile
 /// and driven over the Chrome DevTools Protocol.
-public final class ChromeBrowser: BrowserDriver, @unchecked Sendable {
+public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Sendable {
   public let engine = BrowserEngine.chrome
   public let capabilities = DriverCapabilities(
     touchEmulation: true, earlyErrorCapture: true, responseStatuses: true, parallelContexts: true)
@@ -217,6 +228,22 @@ public final class ChromeBrowser: BrowserDriver, @unchecked Sendable {
   /// The Chrome `targetId` backing `page`, when driven by Chrome.
   public func targetID(of page: Page) -> String? {
     (page.driver as? ChromePage)?.targetID
+  }
+
+  func send(_ method: String, _ params: JSONValue, sessionID: String?, timeout: Duration) async throws -> JSONValue {
+    try await connection.send(method, params, sessionID: sessionID, timeout: timeout)
+  }
+
+  func sendUncanceled(_ method: String, _ params: JSONValue, sessionID: String?, timeout: Duration) async throws -> JSONValue {
+    try await connection.sendUncanceled(method, params, sessionID: sessionID, timeout: timeout)
+  }
+
+  func addListener(sessionID: String?, _ listener: @escaping CDPConnection.Listener) {
+    _ = connection.addListener(sessionID: sessionID, listener)
+  }
+
+  func removeListeners(sessionID: String?) {
+    connection.removeListeners(sessionID: sessionID)
   }
 
   public func close() async {

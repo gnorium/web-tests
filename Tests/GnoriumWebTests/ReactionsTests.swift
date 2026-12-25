@@ -92,16 +92,19 @@ struct ReactionsTests {
           }
           """)
         #expect(layout == .string("true true true true true true"), "Pills row above picker + controls row: \(layout)")
-        // One chip: emoji and count in one button, the picker's height, and
+        // One chip: emoji and count in one small button (32px desktop, 24px
+        // phone-stepped mini; one tier below the medium picker trigger), and
         // no form: a pill never toggles.
         let chip = try await party.evaluate(
           """
           (el) => {
             const buttons = el.querySelectorAll('button');
             const trigger = el.closest('.reactions-view').querySelector('.reaction-picker-trigger');
+            const pillH = buttons[0].getBoundingClientRect().height;
+            const triggerH = trigger.getBoundingClientRect().height;
             return [buttons.length, !el.querySelector('form'), !!buttons[0].querySelector('.reactions-emoji'),
               !!buttons[0].querySelector('.reactions-count'),
-              Math.abs(buttons[0].getBoundingClientRect().height - trigger.getBoundingClientRect().height) < 0.5].join(' ');
+              Math.abs(pillH - 32) < 0.5 && Math.abs(triggerH - 40) < 0.5].join(' ');
           }
           """)
         #expect(chip == .string("1 true true true true"), "One chip: \(chip)")
@@ -223,16 +226,16 @@ struct ReactionsTests {
         // The picker's framed box is a medium button's height on desktop (40px,
         // 8×1 row) and switches to a 4×2 grid of 32px phone-stepped targets at
         // 320px so every choice fits cleanly with zero clipping or overflow.
+        // Reaction count pills use the small tier (32px desktop, 24px on <480px).
         let picker = locution.locator(".reaction-picker-choices")
         let frame = """
           (() => { const el = document.querySelector('#locution-\(locutionID)');
             return [el.querySelector('.reaction-picker-choices').getBoundingClientRect().height,
-              el.querySelector('.reactions-reaction button').getBoundingClientRect().height
-                - el.querySelector('.reaction-picker-trigger').getBoundingClientRect().height]; })()
+              el.querySelector('.reactions-reaction button').getBoundingClientRect().height]; })()
           """
         try await locution.locator(".reaction-picker-trigger").click()
         try await expect(locution.locator(".reaction-picker-choices.reaction-picker-settled")).toBeVisible()
-        #expect(try await page.evaluate(frame, as: [Double].self) == [40, 0])
+        #expect(try await page.evaluate(frame, as: [Double].self) == [40, 32])
         try await page.setViewport(width: 320, height: 812)
         _ = try await page.evaluate(
           "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(1))))",
@@ -267,12 +270,12 @@ struct ReactionsTests {
               noClip: content.scrollWidth <= frame.clientWidth,
               withinView: frameRect.right <= viewRect.right + 0.5,
               minButtonSizeOk: minButtonW >= 31.5 && minButtonH >= 31.5,
-              pillMatchesTrigger: Math.abs(pillH - triggerH) < 0.5,
+              pillMiniStepOk: Math.abs(pillH - 24) < 0.5 && Math.abs(triggerH - 32) < 0.5,
             });
           }
           """).string ?? ""
         #expect(
-          narrowPicker == #"{"rowCounts":"4,4","aligned":true,"noClip":true,"withinView":true,"minButtonSizeOk":true,"pillMatchesTrigger":true}"#,
+          narrowPicker == #"{"rowCounts":"4,4","aligned":true,"noClip":true,"withinView":true,"minButtonSizeOk":true,"pillMiniStepOk":true}"#,
           "320px picker 4×2 grid without overflow: \(narrowPicker)")
         try await page.expectNoHorizontalOverflow()
         try await page.keyboard.press("Escape")
@@ -537,10 +540,13 @@ struct ReactionsTests {
             const oneLine = boxes.length === 5
               && middles.every(m => Math.abs(m - middles[0]) <= 2)
               && boxes.every((b, i) => i === 0 || boxes[i - 1].right <= b.left + 1);
-            const infoIsBareLast = controls[4]?.classList.contains('reactions-when')
+            const bareTooltipsAtEnd = controls[3]?.classList.contains('reactions-links')
+              && !controls[3]?.querySelector('button')
+              && controls[3]?.dataset.appearance === 'tooltip'
+              && controls[4]?.classList.contains('reactions-when')
               && !controls[4]?.querySelector('button')
-              && controls[3]?.classList.contains('reactions-actions');
-            return JSON.stringify({ order, oneLine, infoIsBareLast });
+              && controls[2]?.classList.contains('reactions-actions');
+            return JSON.stringify({ order, oneLine, bareTooltipsAtEnd });
           }
           """
 
@@ -551,7 +557,7 @@ struct ReactionsTests {
             as: Int.self)
           let summary = try await parent.evaluate(checkFiveControls).string ?? ""
           #expect(
-            summary == #"{"order":"picker>raw>links>actions>info","oneLine":true,"infoIsBareLast":true}"#,
+            summary == #"{"order":"picker>raw>actions>links>info","oneLine":true,"bareTooltipsAtEnd":true}"#,
             "5-control human footer at \(width)px: \(summary)")
           try await page.expectNoHorizontalOverflow()
         }

@@ -1,5 +1,15 @@
 import Foundation
 
+/// When diagnostic capture begins for a document on a page.
+public enum DiagnosticCoverage: String, Sendable, Hashable {
+  /// Instrumentation attaches before the document's scripts and requests
+  /// execute (for example, Chrome via CDP `Runtime` and `Network` events).
+  case preDocument
+  /// Instrumentation is injected only after navigation finishes (for example,
+  /// Safari over classic WebDriver), leaving initial-load errors unobserved.
+  case postNavigation
+}
+
 /// A tab: where a test navigates, finds elements and reads what went wrong.
 ///
 /// ```swift
@@ -18,18 +28,26 @@ public final class Page: @unchecked Sendable {
     var navigationTimeout: Duration = .seconds(30)
     var viewport: Viewport?
     var diagnostics: [Diagnostic] = []
+    var diagnosticCoverage: DiagnosticCoverage
   }
-  private let state = Locked(State())
+  private let state: Locked<State>
 
   init(driver: any PageDriver, context: BrowserContext) {
     self.driver = driver
     self.context = context
     self.keyboard = Keyboard(driver: driver)
     self.mouse = Mouse(driver: driver)
+    let coverage: DiagnosticCoverage = context.capabilities.earlyErrorCapture ? .preDocument : .postNavigation
+    self.state = Locked(State(diagnosticCoverage: coverage))
   }
 
   public var engine: BrowserEngine { context.engine }
   public var capabilities: DriverCapabilities { context.capabilities }
+
+  /// When diagnostic capture attaches for documents on this page.
+  public var diagnosticCoverage: DiagnosticCoverage {
+    state.withLock { $0.diagnosticCoverage }
+  }
 
   /// How long actions and assertions wait before failing. 5 seconds.
   public var defaultTimeout: Duration {
@@ -68,6 +86,7 @@ public final class Page: @unchecked Sendable {
 
   /// Shows `html` as the page, from a data URL.
   public func setContent(_ html: String, waitUntil: LoadState = .load) async throws {
+    try await collectDiagnostics()
     let url = URL(string: "data:text/html;charset=utf-8;base64," + Data(html.utf8).base64EncodedString())!
     _ = try await driver.navigate(to: url, waitUntil: waitUntil, timeout: navigationTimeout)
   }
@@ -194,34 +213,60 @@ public final class Page: @unchecked Sendable {
 
   // MARK: - Diagnostics
 
-  private func collectDiagnostics() async throws {
-    let drained = (try? await driver.drainDiagnostics()) ?? []
+  private func collectDiagnostics(
+    fileID: String = #fileID, filePath: String = #filePath, line: Int = #line, column: Int = #column
+  ) async throws {
+    let drained: [Diagnostic]
+    do {
+      drained = try await driver.drainDiagnostics()
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch let error as WebTestError {
+      if error.location != nil { throw error }
+      throw WebTestError(
+        error.message,
+        location: CodeLocation(fileID: fileID, filePath: filePath, line: line, column: column))
+    } catch {
+      throw WebTestError(
+        "Failed to collect diagnostics on \(engine): \(error)",
+        location: CodeLocation(fileID: fileID, filePath: filePath, line: line, column: column))
+    }
     state.withLock { $0.diagnostics.append(contentsOf: drained) }
   }
 
   /// Every console error, uncaught exception and failed request since the
-  /// page opened.
+  /// page opened. Throws `WebTestError` if diagnostic collection fails.
   public func diagnostics() async throws -> [Diagnostic] {
     try await collectDiagnostics()
     return state.withLock { $0.diagnostics }
   }
 
-  /// Forgets the diagnostics collected so far.
+  /// Forgets the diagnostics collected so far. Throws `WebTestError` if
+  /// draining pending diagnostics fails.
   public func clearDiagnostics() async throws {
     try await collectDiagnostics()
     state.withLock { $0.diagnostics.removeAll() }
   }
 
   /// Fails if the page logged an error, threw, or had a same-origin request
-  /// fail or answer 400 or more. Requests to other origins count only when
-  /// `sameOriginOnly` is false. A diagnostic whose text contains any of
-  /// `ignoring` is let through.
+  /// fail or answer 400 or more, or if diagnostic collection itself failed.
+  /// Requests to other origins count only when `sameOriginOnly` is false. A
+  /// diagnostic whose text contains any of `ignoring` is let through. When
+  /// `requirePreDocumentCoverage` is true on an engine that only hooks after
+  /// navigation completes, throws `EngineLimitation`.
   public func expectNoErrors(
     sameOriginOnly: Bool = true,
     ignoring: [String] = [],
+    requirePreDocumentCoverage: Bool = false,
     fileID: String = #fileID, filePath: String = #filePath, line: Int = #line, column: Int = #column
   ) async throws {
-    let problems = try await diagnostics().filter { diagnostic in
+    if requirePreDocumentCoverage && diagnosticCoverage != .preDocument {
+      throw EngineLimitation(
+        engine: engine,
+        reason: "diagnostic coverage on \(engine) is \(diagnosticCoverage.rawValue); pre-document error capture is unavailable.")
+    }
+    try await collectDiagnostics(fileID: fileID, filePath: filePath, line: line, column: column)
+    let problems = state.withLock { $0.diagnostics }.filter { diagnostic in
       if sameOriginOnly && !diagnostic.isSameOrigin { return false }
       return !ignoring.contains { diagnostic.message.contains($0) || (diagnostic.url?.contains($0) ?? false) }
     }

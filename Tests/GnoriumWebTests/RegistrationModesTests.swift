@@ -52,16 +52,30 @@ struct RegistrationModesTests {
         try await form.locator("button[type=submit]").click()
         try await expect(form.locator(".register-alerts")).toContainText("Fixture intercepted safely.")
         let requests = try await page.evaluate("window.__registrationRequests", as: [String].self)
-        #expect(requests.count == 1)
-        let payload = requests[0]
+        try #require(requests.count == 1)
+        let entries = try await page.evaluate(
+          "Array.from(new URLSearchParams(window.__registrationRequests[0]).entries())",
+          as: [[String]].self)
+        var params: [String: String] = [:]
+        for entry in entries {
+          try #require(entry.count == 2)
+          let key = entry[0]
+          #expect(params[key] == nil, "Duplicate form key in registration payload: \(key)")
+          params[key] = entry[1]
+        }
         if complete {
-          #expect(payload.contains("username=reader_test"))
-          #expect(try await page.evaluate("new URLSearchParams(window.__registrationRequests[0]).get('password') === 'Sandbox9!NotReal'", as: Bool.self))
-          #expect(payload.contains("terms-and-policy="))
-          #expect(!payload.contains("email="), "Email ownership comes from the server challenge, not client-editable data")
+          #expect(params["full-name"] == "Fixture Reader")
+          #expect(params["username"] == "reader_test")
+          #expect(params["password"] == "Sandbox9!NotReal")
+          #expect(params["confirmPassword"] == "Sandbox9!NotReal")
+          #expect(params["terms-and-policy"] != nil && !(params["terms-and-policy"] ?? "").isEmpty)
+          #expect(params["email"] == nil, "Email ownership comes from the server challenge, not client-editable data")
         } else {
-          #expect(payload.contains("email=reader%40example.test"))
-          #expect(!payload.contains("username=") && !payload.contains("password=") && !payload.contains("terms-and-policy="))
+          #expect(params["email"] == "reader@example.test")
+          #expect(
+            params["full-name"] == nil && params["username"] == nil
+              && params["password"] == nil && params["confirmPassword"] == nil
+              && params["terms-and-policy"] == nil)
         }
         try await page.expectNoHorizontalOverflow()
         try await page.expectNoErrors()

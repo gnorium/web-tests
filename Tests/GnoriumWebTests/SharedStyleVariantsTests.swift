@@ -60,7 +60,7 @@ struct SharedStyleVariantsTests {
     try await admin.remove()
   }
 
-  /// HomeView's search bar opens the search dialog, so its field is a
+  /// HomeView's search bar opens the search dialog, so its trigger is a
   /// pointer; a sidebar's bar is a text field.
   @Test(arguments: [BrowserEngine.chrome])
   func onlyTheTriggerSearchBarIsAPointer(engine: BrowserEngine) async throws {
@@ -68,9 +68,14 @@ struct SharedStyleVariantsTests {
     try await withPage(engine, gnorium, viewport: .desktop) { page in
       let cursor = "(selector => getComputedStyle(document.querySelector(selector)).cursor)"
       try await page.openHydrated("/")
-      #expect(try await page.evaluate("\(cursor)('.search-bar-input[data-search-trigger=\"true\"]')", as: String.self) == "pointer")
+      let trigger = "button.search-bar-trigger[data-search-trigger=\"true\"]"
+      try await expect(page.locator(trigger)).toHaveCount(1)
+      #expect(try await page.evaluate("\(cursor)('\(trigger)')", as: String.self) == "pointer")
       try await page.openHydrated("/biblio-records")
-      #expect(try await page.evaluate("\(cursor)('.sidebar-view .search-bar-input[data-search-trigger=\"false\"]')", as: String.self) != "pointer")
+      // Scoped to the page's sidebar, excluding the mobile slide-menu clone.
+      let inlineInput = ".layout-middle-wrapper > .sidebar-view .search-bar-input[data-search-trigger=\"false\"]"
+      try await expect(page.locator(inlineInput)).toHaveCount(1)
+      #expect(try await page.evaluate("\(cursor)('\(inlineInput)')", as: String.self) != "pointer")
       try await page.expectNoErrors()
     }
   }

@@ -146,9 +146,21 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
   }
 }
 
+/// Abstraction over a Safari WebDriver session's command transport so
+/// `SafariPage` can be unit-tested without launching `safaridriver` or Safari.
+protocol SafariSessionTransport: AnyObject, Sendable {
+  func command(_ method: String, _ path: String, _ body: JSONValue?, timeout: TimeInterval) async throws -> JSONValue
+}
+
+extension SafariSessionTransport {
+  func command(_ method: String, _ path: String, _ body: JSONValue? = nil, timeout: TimeInterval = 120) async throws -> JSONValue {
+    try await command(method, path, body, timeout: timeout)
+  }
+}
+
 /// A Safari context is a whole WebDriver session with its one window: a
 /// fresh session is Safari's only isolated profile.
-final class SafariContext: ContextDriver, @unchecked Sendable {
+final class SafariContext: ContextDriver, SafariSessionTransport, @unchecked Sendable {
   let browser: SafariBrowser
   let sessionID: String
   private let page = Locked<SafariPage?>(nil)
@@ -196,7 +208,9 @@ final class SafariContext: ContextDriver, @unchecked Sendable {
           ]
         ])
     }
-    _ = try? await page.withLock { $0 }?.drainDiagnostics()
+    if let existing = page.withLock({ $0 }) {
+      _ = try await existing.drainDiagnostics()
+    }
   }
 
   func close() async {

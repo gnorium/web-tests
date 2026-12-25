@@ -58,6 +58,13 @@ public actor BrowserPool {
         slots[engine] = .launching(generation: generation, task: launch)
         do {
           let browser = try await launch.value
+          if !browser.driver.isHealthy {
+            if case .launching(let currentGeneration, _) = slots[engine], currentGeneration == generation {
+              slots[engine] = nil
+            }
+            Task.detached { await browser.close() }
+            throw WebTestError("\(engine) launched in an unhealthy state.")
+          }
           if case .launching(let currentGeneration, _) = slots[engine], currentGeneration == generation {
             slots[engine] = .ready(generation: generation, browser: browser)
           }
@@ -80,6 +87,12 @@ public actor BrowserPool {
     if let browser, existing.driver !== browser.driver { return }
     slots[engine] = nil
     await existing.close()
+  }
+
+  /// Whether `browser` is currently cached as the ready pooled instance for `engine`.
+  internal func hasCachedBrowser(_ engine: BrowserEngine, matching browser: Browser) -> Bool {
+    guard case .ready(_, let existing) = slots[engine] else { return false }
+    return existing.driver === browser.driver
   }
 }
 

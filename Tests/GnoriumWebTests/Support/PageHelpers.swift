@@ -179,10 +179,12 @@ extension Page {
   func openHydrated(_ path: String, file: String = #fileID, filePath: String = #filePath, line: Int = #line) async throws {
     let result = try await goto(path, waitUntil: .load)
     if let status = result.status, status >= 400 {
+      let actual = (try? await url()) ?? path
       throw WebTestError(
-        "\(path) answered HTTP \(status).",
+        "\(path) (resolved: \(actual)) answered HTTP \(status).",
         location: CodeLocation(fileID: file, filePath: filePath, line: line, column: 1))
     }
+    try await waitForLoadState(.load)
     try await expect(locator("html"), timeout: .seconds(20), fileID: file, filePath: filePath, line: line)
       .toHaveAttribute("data-wasm-status", "started")
   }

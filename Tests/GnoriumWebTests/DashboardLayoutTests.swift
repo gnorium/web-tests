@@ -41,6 +41,49 @@ struct DashboardLayoutTests {
     }
   }
 
+  /// Parses a localized non-negative integer such as `"0"`, `"42"`, or `"1,234"`,
+  /// stripping thousands grouping separators rather than stopping at the first comma.
+  static func parseLocalizedCount(_ raw: String) -> Int? {
+    let separators: Set<Character> = [",", "\u{00A0}", "\u{202F}", "_"]
+    let chars = Array(raw)
+    var index = 0
+    while index < chars.count {
+      guard chars[index].isASCII && chars[index].isNumber else {
+        index += 1
+        continue
+      }
+      var digits = ""
+      var cursor = index
+      while cursor < chars.count {
+        let ch = chars[cursor]
+        if ch.isASCII && ch.isNumber {
+          digits.append(ch)
+          cursor += 1
+        } else if separators.contains(ch), cursor + 1 < chars.count,
+          chars[cursor + 1].isASCII && chars[cursor + 1].isNumber
+        {
+          cursor += 1
+        } else {
+          break
+        }
+      }
+      if let value = Int(digits) {
+        return value
+      }
+      index = cursor
+    }
+    return nil
+  }
+
+  /// Parses the authoritative total from `PaginationFooterView.showingResultsInfo`
+  /// (e.g. `"Showing results 1–25 of 1,234"` -> `1234`, `"Showing results 0–0 of 0"` -> `0`).
+  static func parsePaginationTotal(_ info: String) -> Int? {
+    guard let ofRange = info.range(of: " of ", options: [.caseInsensitive, .backwards]) else {
+      return nil
+    }
+    return parseLocalizedCount(String(info[ofRange.upperBound...]))
+  }
+
   /// The Prompts table lists Arbitration first, then Explication and
   /// Translation (user, 2026-10-10); New locutions (1w) links to the
   /// Locutions list under its own Fashioned on filter and is its length.
@@ -63,16 +106,47 @@ struct DashboardLayoutTests {
             """, as: String.self)
           #expect(processes == "Arbitration Calibration Explication Translation", "\(tab): \(processes)")
         }
+        struct LocutionsPageSummary: Decodable {
+          let paginationInfo: String?
+          let totalPages: Int?
+          let nextHref: String?
+          let rowIDs: [String]
+        }
         // The figure's link is the list it counts, whatever the Statuses
         // shown (`LocutionsResponse.url`): read from the figure, never typed.
         var link = ""
-        func figure() async throws -> String {
+        func figure() async throws -> Int {
           try await page.openHydrated("/mission-control/lexicographic")
           let figure = page.locator("a[href^='/mission-control/locutions/lexicographic?'][href*='fashionedOn=-7d..']").first
           try await expect(figure).toBeAttached()
-          link = try await figure.getAttribute("href") ?? ""
-          let shown = try await figure.innerText()
-          return shown.components(separatedBy: CharacterSet.decimalDigits.inverted).first { !$0.isEmpty } ?? ""
+          let href = try await figure.getAttribute("href")
+          link = try #require(href, "New locutions (1w) figure link is missing href")
+          let value = figure.locator(".mission-control-dashboard-figure-card-value").first
+          try await expect(value).toBeAttached()
+          let shown = try await value.innerText()
+          return try #require(
+            Self.parseLocalizedCount(shown),
+            "Could not parse localized dashboard figure count from '\(shown)'")
+        }
+        func readLocutionsPage() async throws -> LocutionsPageSummary {
+          try await page.evaluate(
+            """
+            (() => {
+              const info = document.querySelector('.locutions-body .pagination-info')?.textContent?.trim() ?? null;
+              const pager = document.querySelector('.locutions-body .table-pagination-top .pagination-view');
+              const totalPages = pager ? Number.parseInt(pager.getAttribute('data-count') || '', 10) : NaN;
+              const nextHref = document.querySelector('.locutions-body .table-pagination-top .pagination-next-container a[href]')?.getAttribute('href') ?? null;
+              const rowIDs = [...document.querySelectorAll('.locutions-body .table-tbody tr:not(.table-empty-row)')]
+                .map((row, idx) => row.getAttribute('data-row-id') || `row-${idx}`);
+              return {
+                paginationInfo: info,
+                totalPages: Number.isFinite(totalPages) ? totalPages : null,
+                nextHref,
+                rowIDs,
+              };
+            })()
+            """,
+            as: LocutionsPageSummary.self)
         }
         // Other suites post locutions meanwhile: the list is compared with
         // the figure read just before and just after it, when the two agree.
@@ -81,17 +155,53 @@ struct DashboardLayoutTests {
           let before = try await figure()
           try await page.openHydrated(link)
           try await expect(page.locator(".locutions-view").first).toBeAttached()
-          // One page of rows on dev; a paged list is counted by the server test.
-          let listed = try await page.evaluate(
-            """
-            (() => {
-              const rows = document.querySelectorAll('.locutions-body .table-tbody tr:not(.table-empty-row)').length;
-              return rows >= 25 ? 'paged' : String(rows);
-            })()
-            """,
-            as: String.self)
-          guard try await figure() == before else { continue }
-          if listed != "paged" { #expect(before == listed, "figure \(before) vs list \(listed)") }
+          let firstPage = try await readLocutionsPage()
+          let infoText = try #require(
+            firstPage.paginationInfo,
+            "Locutions list is missing .pagination-info; cannot compare against figure \(before)")
+          let reportedTotal = try #require(
+            Self.parsePaginationTotal(infoText),
+            "Could not parse authoritative total from locutions pagination info '\(infoText)'")
+          let totalPages = max(1, firstPage.totalPages ?? 1)
+
+          var verifiedRowCount: Int?
+          if totalPages == 1 {
+            verifiedRowCount = firstPage.rowIDs.count
+          } else if totalPages <= 20 {
+            var seenIDs = Set(firstPage.rowIDs)
+            var nextURL = firstPage.nextHref
+            var visitedPages = 1
+            while visitedPages < totalPages {
+              let href = try #require(
+                nextURL,
+                "Paginated locutions list reported \(totalPages) pages but page \(visitedPages) had no next-page link")
+              try await page.openHydrated(href)
+              try await expect(page.locator(".locutions-view").first).toBeAttached()
+              let nextPage = try await readLocutionsPage()
+              seenIDs.formUnion(nextPage.rowIDs)
+              nextURL = nextPage.nextHref
+              visitedPages += 1
+            }
+            verifiedRowCount = seenIDs.count
+          }
+
+          let after = try await figure()
+          guard after == before else { continue }
+          #expect(
+            before == reportedTotal,
+            "Dashboard New locutions (1w) figure (\(before)) disagrees with Locutions list total (\(reportedTotal))")
+          if let verifiedRowCount {
+            #expect(
+              verifiedRowCount == reportedTotal,
+              "Collected locution row IDs (\(verifiedRowCount)) disagree with pagination total (\(reportedTotal))")
+            #expect(
+              before == verifiedRowCount,
+              "Dashboard New locutions (1w) figure (\(before)) disagrees with collected locution rows (\(verifiedRowCount))")
+          } else {
+            #expect(
+              !firstPage.rowIDs.isEmpty,
+              "Paginated locutions list (\(reportedTotal) total across \(totalPages) pages) rendered zero rows on page 1")
+          }
           compared = true
         }
         #expect(compared, "The locutions settled long enough to compare")
@@ -173,10 +283,12 @@ struct DashboardLayoutTests {
       try await expect(page.locator(".mission-control-worker-history-table")).toContainText("Explication")
       try await expect(page.locator(".mission-control-worker-history-table a[href=\"/mission-control/antiphons/bibliographic/recorded\"]")).toHaveAttribute("href", "/mission-control/antiphons/bibliographic/recorded")
       try await expect(page.locator(".mission-control-worker-data a")).toHaveAttribute("href", "/mission-control/workers")
-      #expect(try await page.evaluate("""
-        (()=>{const p=document.querySelector('.mission-control-worker-data');const r=p.getBoundingClientRect();
-          return [...p.querySelectorAll('.datum-view')].every(e=>{const b=e.getBoundingClientRect();return b.width>0 && Math.abs(b.width-r.width)<2;});})()
-        """, as: Bool.self), "Worker fields fill the available width")
+      let workerFieldsFillWidth = try await page.evaluate("""
+        (()=>{const p=document.querySelector('.mission-control-worker-data');if(!p) return false;const r=p.getBoundingClientRect();
+          const datums=[...p.querySelectorAll('.datum-view')];
+          return datums.length>0 && datums.every(e=>{const b=e.getBoundingClientRect();return b.width>0 && Math.abs(b.width-r.width)<2;});})()
+        """, as: Bool.self)
+      #expect(workerFieldsFillWidth, "Worker fields fill the available width")
       try await page.expectNoHorizontalOverflow()
       try await page.expectNoErrors()
       try await page.locator(".mission-control-worker-data a").click()

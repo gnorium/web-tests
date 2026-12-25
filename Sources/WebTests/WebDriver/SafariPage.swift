@@ -2,31 +2,59 @@ import Foundation
 
 /// The window of a Safari session.
 final class SafariPage: PageDriver, @unchecked Sendable {
-  private let context: SafariContext
-  private let pending = Locked<[Diagnostic]>([])
-  private let viewportSize = Locked<Viewport?>(nil)
+  private struct State {
+    var pending: [Diagnostic] = []
+    var viewportSize: Viewport?
+    var hasNavigated = false
+    var captureInstalled = false
+  }
 
-  init(context: SafariContext) {
-    self.context = context
+  private let session: any SafariSessionTransport
+  private let state = Locked(State())
+
+  convenience init(context: SafariContext) {
+    self.init(session: context)
+  }
+
+  init(session: any SafariSessionTransport) {
+    self.session = session
+  }
+
+  /// Whether the post-navigation diagnostic capture script has been installed
+  /// on the current document.
+  var hasInstalledCapture: Bool {
+    state.withLock { $0.captureInstalled }
   }
 
   // MARK: - Navigation
 
   func navigate(to url: URL, waitUntil: LoadState, timeout: Duration) async throws -> NavigationResult {
-    try? await collect()
+    if state.withLock({ $0.hasNavigated }) {
+      try await collect()
+    }
     // A page loaded in a window that is not in front gets no animation
     // frames, and whatever it defers to one (hydration, say) never runs.
     try? await ensureFrontmost()
     // Navigate To returns once the document has loaded (page load strategy
     // "normal").
-    _ = try await context.command("POST", "url", ["url": .string(url.absoluteString)], timeout: timeout.milliseconds / 1000 + 5)
+    _ = try await session.command("POST", "url", ["url": .string(url.absoluteString)], timeout: timeout.milliseconds / 1000 + 5)
+    state.withLock { state in
+      state.hasNavigated = true
+      state.captureInstalled = false
+    }
     return try await afterLoad(waitUntil, timeout: timeout)
   }
 
   func reload(waitUntil: LoadState, timeout: Duration) async throws -> NavigationResult {
-    try? await collect()
+    if state.withLock({ $0.hasNavigated }) {
+      try await collect()
+    }
     try? await ensureFrontmost()
-    _ = try await context.command("POST", "refresh", timeout: timeout.milliseconds / 1000 + 5)
+    _ = try await session.command("POST", "refresh", timeout: timeout.milliseconds / 1000 + 5)
+    state.withLock { state in
+      state.hasNavigated = true
+      state.captureInstalled = false
+    }
     return try await afterLoad(waitUntil, timeout: timeout)
   }
 
@@ -41,6 +69,7 @@ final class SafariPage: PageDriver, @unchecked Sendable {
 
   private func afterLoad(_ state: LoadState, timeout: Duration) async throws -> NavigationResult {
     _ = try await evaluate(Self.captureScript)
+    self.state.withLock { $0.captureInstalled = true }
     if state == .networkIdle {
       // No network events in WebDriver: idle is the resource timeline
       // standing still for half a second.
@@ -126,9 +155,9 @@ final class SafariPage: PageDriver, @unchecked Sendable {
     let result: JSONValue = try await withTimeout(
       clamped,
       error: { WebTestError("Safari did not finish script evaluation within \(clamped.secondsText).") }
-    ) { [context] in
+    ) { [session] in
       do {
-        return try await context.command(
+        return try await session.command(
           "POST", "execute/async", ["script": .string(script), "args": []],
           timeout: max(0.2, clamped.milliseconds / 1000))
       } catch let error as WebDriverError {
@@ -147,14 +176,14 @@ final class SafariPage: PageDriver, @unchecked Sendable {
   func setInputFiles(_ expression: String, paths: [String]) async throws {
     let result: JSONValue
     do {
-      result = try await context.command("POST", "execute/sync", ["script": .string("return (\(expression));"), "args": []])
+      result = try await session.command("POST", "execute/sync", ["script": .string("return (\(expression));"), "args": []])
     } catch let error as WebDriverError {
       throw JavaScriptError(error.message)
     }
     guard let element = result["element-6066-11e4-a52e-4f735466cecf"].string else {
       throw JavaScriptError("The expression did not evaluate to an element.")
     }
-    _ = try await context.command("POST", "element/\(element)/value", ["text": .string(paths.joined(separator: "\n"))])
+    _ = try await session.command("POST", "element/\(element)/value", ["text": .string(paths.joined(separator: "\n"))])
   }
 
   // MARK: - Emulation
@@ -178,7 +207,7 @@ final class SafariPage: PageDriver, @unchecked Sendable {
     var width = viewport.width
     var height = viewport.height
     for _ in 0..<3 {
-      _ = try await context.command("POST", "window/rect", ["width": JSONValue(width), "height": JSONValue(height)])
+      _ = try await session.command("POST", "window/rect", ["width": JSONValue(width), "height": JSONValue(height)])
       let inner = try await evaluate("[innerWidth, innerHeight]")
       let innerWidth = inner[0].int ?? 0
       let innerHeight = inner[1].int ?? 0
@@ -192,7 +221,7 @@ final class SafariPage: PageDriver, @unchecked Sendable {
         engine: .safari,
         reason: "Safari's window could not be made \(viewport.width) CSS pixels wide (it is \(inner[0].int ?? 0)).")
     }
-    viewportSize.withLock { $0 = viewport }
+    state.withLock { $0.viewportSize = viewport }
   }
 
   // MARK: - Input
@@ -243,7 +272,7 @@ final class SafariPage: PageDriver, @unchecked Sendable {
       switch action {
       case .wheel(let x, let y, let deltaX, let deltaY):
         // A wheel is its own input source in WebDriver.
-        _ = try await context.command(
+        _ = try await session.command(
           "POST", "actions",
           ["actions": [["type": "wheel", "id": "wheel", "actions": [[
             "type": "scroll", "x": JSONValue(Int(x.rounded())), "y": JSONValue(Int(y.rounded())), "origin": "viewport",
@@ -259,7 +288,7 @@ final class SafariPage: PageDriver, @unchecked Sendable {
         steps.append(["type": "pointerUp", "button": JSONValue(Self.buttonIndex(button))])
       }
     }
-    _ = try await context.command(
+    _ = try await session.command(
       "POST", "actions",
       ["actions": [["type": "pointer", "id": "mouse", "parameters": ["pointerType": "mouse"], "actions": .array(steps)]]])
   }
@@ -287,7 +316,7 @@ final class SafariPage: PageDriver, @unchecked Sendable {
       case .up(let key): return ["type": "keyUp", "value": .string(key.webDriverValue)]
       }
     }
-    _ = try await context.command("POST", "actions", ["actions": [["type": "key", "id": "keyboard", "actions": .array(steps)]]])
+    _ = try await session.command("POST", "actions", ["actions": [["type": "key", "id": "keyboard", "actions": .array(steps)]]])
   }
 
   func insertText(_ text: String) async throws {
@@ -304,7 +333,7 @@ final class SafariPage: PageDriver, @unchecked Sendable {
   // MARK: - Output
 
   func screenshot() async throws -> Data {
-    guard let base64 = try await context.command("GET", "screenshot").string, let data = Data(base64Encoded: base64) else {
+    guard let base64 = try await session.command("GET", "screenshot").string, let data = Data(base64Encoded: base64) else {
       throw WebTestError("Safari returned no screenshot.")
     }
     return data
@@ -312,30 +341,50 @@ final class SafariPage: PageDriver, @unchecked Sendable {
 
   /// Moves what the page's capture script has buffered into `pending`, and
   /// installs the script if this document has none yet (after a click
-  /// navigated, say).
+  /// navigated, say). Throws `WebTestError` whenever collection fails so
+  /// callers never mistake a broken collector for a clean page.
   private func collect() async throws {
-    let entries = try await evaluate(
-      """
-      (() => {
-        const store = window.__webTestsCapture;
-        if (!store) { \(Self.captureScript); return []; }
-        return store.splice(0);
-      })()
-      """)
-    let diagnostics: [Diagnostic] = (entries.array ?? []).compactMap { entry in
+    let payload: JSONValue
+    do {
+      payload = try await evaluate(
+        """
+        (() => {
+          const store = window.__webTestsCapture;
+          if (store === undefined) { \(Self.captureScript); return { installed: false, invalid: false, entries: [] }; }
+          if (!Array.isArray(store)) return { installed: false, invalid: true, entries: [] };
+          return { installed: true, invalid: false, entries: store.splice(0) };
+        })()
+        """)
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch let error as WebTestError {
+      throw error
+    } catch {
+      throw WebTestError("Safari failed to collect page diagnostics: \(error)")
+    }
+    if payload["invalid"].bool == true {
+      throw WebTestError("Safari diagnostic capture buffer was overwritten with a non-array value.")
+    }
+    guard let items = payload["entries"].array ?? payload.array else {
+      throw WebTestError("Safari diagnostic collector returned an unexpected payload: \(payload.jsonText)")
+    }
+    let diagnostics: [Diagnostic] = items.compactMap { entry in
       guard let kind = entry["kind"].string.flatMap(Diagnostic.Kind.init(rawValue:)) else { return nil }
       return Diagnostic(
         kind: kind, message: entry["message"].string ?? "", url: entry["url"].string, status: entry["status"].int,
         documentURL: entry["documentURL"].string)
     }
-    pending.withLock { $0.append(contentsOf: diagnostics) }
+    state.withLock { state in
+      state.captureInstalled = true
+      state.pending.append(contentsOf: diagnostics)
+    }
   }
 
   func drainDiagnostics() async throws -> [Diagnostic] {
-    try? await collect()
-    return pending.withLock { pending in
-      defer { pending.removeAll() }
-      return pending
+    try await collect()
+    return state.withLock { state in
+      defer { state.pending.removeAll() }
+      return state.pending
     }
   }
 

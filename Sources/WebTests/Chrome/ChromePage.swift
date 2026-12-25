@@ -8,37 +8,75 @@ final class ChromePage: PageDriver, @unchecked Sendable {
     /// The lifecycle events seen for each document load, by loader id.
     var lifecycle: [String: Set<String>] = [:]
     var currentLoaderID = ""
+    /// Monotonic activation order for main-frame loaders so supersession is
+    /// resolved atomically without ever rolling back to an older loader.
+    var loaderSequence: UInt64 = 0
+    var loaderOrder: [String: UInt64] = [:]
+    /// Direct supersession links (`oldLoaderID -> newerLoaderID`).
+    var supersededBy: [String: String] = [:]
     var documentStatus: [String: Int] = [:]
     var requests: [String: (url: String, documentURL: String)] = [:]
     var diagnostics: [Diagnostic] = []
+    var diagnosticsEnabled = false
     var modifiers: KeyModifiers = []
     /// The mouse button held down, if any: a move while it is held is a
     /// drag, as a person's is (a selection extends, a scrollport autoscrolls).
     var pressed: MouseButton?
     var closed = false
+
+    mutating func activateLoader(_ loaderID: String) {
+      guard !loaderID.isEmpty else { return }
+      if loaderOrder[loaderID] == nil {
+        loaderSequence &+= 1
+        loaderOrder[loaderID] = loaderSequence
+      }
+      if !currentLoaderID.isEmpty && currentLoaderID != loaderID {
+        let currentSeq = loaderOrder[currentLoaderID] ?? 0
+        let newSeq = loaderOrder[loaderID] ?? 0
+        if newSeq > currentSeq {
+          supersededBy[currentLoaderID] = loaderID
+          currentLoaderID = loaderID
+        }
+      } else {
+        currentLoaderID = loaderID
+      }
+    }
+
+    func latestReplacement(for loaderID: String) -> String? {
+      guard var replacement = supersededBy[loaderID] else { return nil }
+      var visited: Set<String> = [loaderID]
+      while visited.insert(replacement).inserted, let next = supersededBy[replacement] {
+        replacement = next
+      }
+      return replacement
+    }
   }
 
-  private let browser: ChromeBrowser
+  private let session: any ChromeSession
   let targetID: String
   private let sessionID: String
   private let state = Locked(State())
 
-  init(browser: ChromeBrowser, targetID: String, sessionID: String) {
-    self.browser = browser
+  convenience init(browser: ChromeBrowser, targetID: String, sessionID: String) {
+    self.init(session: browser, targetID: targetID, sessionID: sessionID)
+  }
+
+  init(session: any ChromeSession, targetID: String, sessionID: String) {
+    self.session = session
     self.targetID = targetID
     self.sessionID = sessionID
   }
 
   private func send(_ method: String, _ params: JSONValue = [:], timeout: Duration = .seconds(30)) async throws -> JSONValue {
     do {
-      return try await browser.connection.send(method, params, sessionID: sessionID, timeout: timeout)
+      return try await session.send(method, params, sessionID: sessionID, timeout: timeout)
     } catch let error as CDPError {
       throw CDPError(method: method, code: error.code, message: error.message)
     }
   }
 
   func initialize() async throws {
-    browser.connection.addListener(sessionID: sessionID) { [weak self] event in
+    session.addListener(sessionID: sessionID) { [weak self] event in
       self?.handle(event)
     }
     _ = try await send("Page.enable")
@@ -52,9 +90,12 @@ final class ChromePage: PageDriver, @unchecked Sendable {
     let tree = try await send("Page.getFrameTree")
     let frame = tree["frameTree"]["frame"]
     state.withLock { state in
+      state.diagnosticsEnabled = true
       state.mainFrameID = frame["id"].string ?? ""
-      state.currentLoaderID = frame["loaderId"].string ?? ""
       state.documentURL = frame["url"].string ?? ""
+      if let loaderID = frame["loaderId"].string, !loaderID.isEmpty {
+        state.activateLoader(loaderID)
+      }
     }
   }
 
@@ -64,10 +105,12 @@ final class ChromePage: PageDriver, @unchecked Sendable {
     let params = event.params
     switch event.method {
     case "Page.lifecycleEvent":
-      guard let loaderID = params["loaderId"].string, let name = params["name"].string else { return }
+      guard let loaderID = params["loaderId"].string, !loaderID.isEmpty, let name = params["name"].string else { return }
       state.withLock { state in
         guard params["frameId"].string == state.mainFrameID else { return }
-        if name == "init" { state.currentLoaderID = loaderID }
+        if name == "init" || state.loaderOrder[loaderID] == nil {
+          state.activateLoader(loaderID)
+        }
         state.lifecycle[loaderID, default: []].insert(name)
       }
 
@@ -75,8 +118,21 @@ final class ChromePage: PageDriver, @unchecked Sendable {
       let frame = params["frame"]
       state.withLock { state in
         guard frame["parentId"].isNull, let url = frame["url"].string else { return }
-        state.mainFrameID = frame["id"].string ?? state.mainFrameID
+        if let frameID = frame["id"].string, !frameID.isEmpty {
+          state.mainFrameID = frameID
+        }
         state.documentURL = url
+        if let loaderID = frame["loaderId"].string, !loaderID.isEmpty {
+          state.activateLoader(loaderID)
+        }
+      }
+
+    case "Page.loadEventFired":
+      state.withLock { state in
+        let loaderID = params["loaderId"].string ?? state.currentLoaderID
+        guard !loaderID.isEmpty else { return }
+        guard state.latestReplacement(for: loaderID) == nil, state.currentLoaderID == loaderID else { return }
+        state.lifecycle[loaderID, default: []].insert("load")
       }
 
     case "Runtime.consoleAPICalled":
@@ -100,7 +156,11 @@ final class ChromePage: PageDriver, @unchecked Sendable {
       let response = params["response"]
       let status = response["status"].int ?? 0
       if params["type"].string == "Document", let loaderID = params["loaderId"].string {
-        state.withLock { $0.documentStatus[loaderID] = status }
+        state.withLock { state in
+          if params["frameId"].isNull || params["frameId"].string == state.mainFrameID {
+            state.documentStatus[loaderID] = status
+          }
+        }
       }
       guard status >= 400 else { return }
       let url = response["url"].string ?? ""
@@ -149,56 +209,113 @@ final class ChromePage: PageDriver, @unchecked Sendable {
   // MARK: - Navigation
 
   func navigate(to url: URL, waitUntil: LoadState, timeout: Duration) async throws -> NavigationResult {
-    let result = try await send("Page.navigate", ["url": .string(url.absoluteString)], timeout: timeout)
+    let deadline = Deadline(timeout)
+    let baselineSequence = state.withLock { $0.loaderSequence }
+    let result = try await send("Page.navigate", ["url": .string(url.absoluteString)], timeout: max(.milliseconds(1), deadline.remaining))
     if let error = result["errorText"].string, !error.isEmpty {
       throw WebTestError("Navigating to \(url.absoluteString) failed: \(error)")
     }
     // A same-document navigation (a #fragment) has no loader and no load.
-    guard let loaderID = result["loaderId"].string else { return NavigationResult(status: nil) }
-    let finalLoaderID = try await waitFor(waitUntil, loaderID: loaderID, timeout: timeout, what: "navigating to \(url.absoluteString)")
-    return NavigationResult(status: state.withLock { $0.documentStatus[finalLoaderID] ?? $0.documentStatus[loaderID] })
+    guard let loaderID = result["loaderId"].string, !loaderID.isEmpty else { return NavigationResult(status: nil) }
+    return try await waitFor(
+      waitUntil, initialLoaderID: loaderID, baselineSequence: baselineSequence, deadline: deadline,
+      what: "navigating to \(url.absoluteString)")
   }
 
   func reload(waitUntil: LoadState, timeout: Duration) async throws -> NavigationResult {
-    let previous = state.withLock { $0.currentLoaderID }
-    _ = try await send("Page.reload", timeout: timeout)
     let deadline = Deadline(timeout)
+    let (previous, baselineSequence) = state.withLock { ($0.currentLoaderID, $0.loaderSequence) }
+    _ = try await send("Page.reload", timeout: max(.milliseconds(1), deadline.remaining))
     var loaderID = previous
-    while loaderID == previous {
-      if deadline.hasPassed { throw WebTestError("Reload did not start a new document within \(timeout.secondsText).") }
-      try await Task.sleep(for: .milliseconds(20))
-      loaderID = state.withLock { $0.currentLoaderID }
+    while true {
+      let observed: (loaderID: String, sequence: UInt64, closed: Bool) = state.withLock { state in
+        (state.currentLoaderID, state.loaderOrder[state.currentLoaderID] ?? 0, state.closed)
+      }
+      if observed.closed || !session.isHealthy {
+        throw WebTestError("Chrome page or connection closed while reloading.")
+      }
+      if observed.loaderID != previous && observed.sequence > baselineSequence {
+        loaderID = observed.loaderID
+        break
+      }
+      if deadline.hasPassed {
+        throw WebTestError("Reload did not start a new document within \(deadline.timeout.secondsText).")
+      }
+      try await Task.sleep(for: min(.milliseconds(20), max(.milliseconds(1), deadline.remaining)))
     }
-    let finalLoaderID = try await waitFor(waitUntil, loaderID: loaderID, timeout: deadline.remaining, what: "reloading")
-    return NavigationResult(status: state.withLock { $0.documentStatus[finalLoaderID] ?? $0.documentStatus[loaderID] })
+    return try await waitFor(
+      waitUntil, initialLoaderID: loaderID, baselineSequence: baselineSequence, deadline: deadline, what: "reloading")
   }
 
   func waitForLoadState(_ loadState: LoadState, timeout: Duration) async throws {
-    let loaderID = state.withLock { $0.currentLoaderID }
-    _ = try await waitFor(loadState, loaderID: loaderID, timeout: timeout, what: "waiting for \(loadState.rawValue)")
+    let deadline = Deadline(timeout)
+    let (loaderID, baselineSequence) = state.withLock { state in
+      (state.currentLoaderID, state.loaderOrder[state.currentLoaderID] ?? state.loaderSequence)
+    }
+    _ = try await waitFor(
+      loadState, initialLoaderID: loaderID, baselineSequence: baselineSequence, deadline: deadline,
+      what: "waiting for \(loadState.rawValue)")
   }
 
-  @discardableResult
-  private func waitFor(_ loadState: LoadState, loaderID: String, timeout: Duration, what: String) async throws -> String {
-    let deadline = Deadline(timeout)
+  private enum PollOutcome {
+    case closed
+    case superseded(loaderID: String, sequence: UInt64)
+    case completed(NavigationResult)
+    case waiting
+  }
+
+  /// Resolves active loader supersession and completion atomically under one
+  /// lock and one absolute `deadline`, ensuring a superseded document's `load`
+  /// event or HTTP status is never accepted once a replacement loader has
+  /// started.
+  private func waitFor(
+    _ loadState: LoadState, initialLoaderID: String, baselineSequence: UInt64, deadline: Deadline, what: String
+  ) async throws -> NavigationResult {
     let event = loadState == .load ? "load" : "networkIdle"
+    var activeLoaderID = initialLoaderID
+    var activeBaselineSequence = baselineSequence
     while true {
-      let (seen, superseded) = state.withLock { state in
-        // Superseded only once this load has begun and another began after
-        // it; before its init event the current loader is still the old one.
-        (state.lifecycle[loaderID]?.contains(event) ?? false, state.lifecycle[loaderID] != nil && state.currentLoaderID != loaderID)
+      let outcome: PollOutcome = state.withLock { state in
+        if state.closed || !session.isHealthy {
+          return .closed
+        }
+        // Check supersession BEFORE accepting load completion so a document
+        // replaced between polls never returns its stale status.
+        if let replacement = state.latestReplacement(for: activeLoaderID) {
+          let seq = state.loaderOrder[replacement] ?? state.loaderSequence
+          return .superseded(loaderID: replacement, sequence: seq)
+        }
+        if !state.currentLoaderID.isEmpty,
+          state.currentLoaderID != activeLoaderID,
+          (state.loaderOrder[state.currentLoaderID] ?? 0) > activeBaselineSequence
+        {
+          let replacement = state.currentLoaderID
+          let seq = state.loaderOrder[replacement] ?? state.loaderSequence
+          return .superseded(loaderID: replacement, sequence: seq)
+        }
+        if state.lifecycle[activeLoaderID]?.contains(event) == true {
+          return .completed(NavigationResult(status: state.documentStatus[activeLoaderID]))
+        }
+        return .waiting
       }
-      if seen { return loaderID }
-      // A redirect or a script-driven navigation replaced the document:
-      // wait for the one that is loading now.
-      if superseded {
-        let current = state.withLock { $0.currentLoaderID }
-        return try await waitFor(loadState, loaderID: current, timeout: deadline.remaining, what: what)
+      switch outcome {
+      case .closed:
+        throw WebTestError("Chrome page or connection closed while \(what).")
+      case .completed(let result):
+        return result
+      case .superseded(let nextLoaderID, let nextSequence):
+        activeLoaderID = nextLoaderID
+        activeBaselineSequence = nextSequence
+        if deadline.hasPassed {
+          throw WebTestError("Timed out after \(deadline.timeout.secondsText) \(what): no \(event) event.")
+        }
+        continue
+      case .waiting:
+        if deadline.hasPassed {
+          throw WebTestError("Timed out after \(deadline.timeout.secondsText) \(what): no \(event) event.")
+        }
+        try await Task.sleep(for: min(.milliseconds(20), max(.milliseconds(1), deadline.remaining)))
       }
-      if deadline.hasPassed {
-        throw WebTestError("Timed out after \(timeout.secondsText) \(what): no \(event) event.")
-      }
-      try await Task.sleep(for: .milliseconds(20))
     }
   }
 
@@ -258,7 +375,7 @@ final class ChromePage: PageDriver, @unchecked Sendable {
         "screenWidth": JSONValue(viewport.width), "screenHeight": JSONValue(viewport.height),
       ])
     _ = try await send("Emulation.setTouchEmulationEnabled", ["enabled": JSONValue(viewport.touch), "maxTouchPoints": 5])
-    let agent = viewport.touch ? Self.phoneUserAgent : browser.userAgent
+    let agent = viewport.touch ? Self.phoneUserAgent : session.userAgent
     _ = try await send(
       "Emulation.setUserAgentOverride",
       ["userAgent": .string(agent), "platform": .string(viewport.touch ? "iPhone" : "MacIntel")])
@@ -383,7 +500,13 @@ final class ChromePage: PageDriver, @unchecked Sendable {
   }
 
   func drainDiagnostics() async throws -> [Diagnostic] {
-    state.withLock { state in
+    try state.withLock { state in
+      guard state.diagnosticsEnabled else {
+        throw WebTestError("Chrome cannot collect diagnostics: Runtime/Network instrumentation was not initialized.")
+      }
+      guard !state.closed, session.isHealthy else {
+        throw WebTestError("Chrome cannot collect diagnostics: the page session or browser connection is closed.")
+      }
       defer { state.diagnostics.removeAll() }
       return state.diagnostics
     }
@@ -399,15 +522,15 @@ final class ChromePage: PageDriver, @unchecked Sendable {
       return state.closed
     }
     guard !alreadyClosed else { return }
-    browser.connection.removeListeners(sessionID: sessionID)
-    guard browser.isHealthy else { return }
+    session.removeListeners(sessionID: sessionID)
+    guard session.isHealthy else { return }
     do {
-      _ = try await browser.connection.sendUncanceled(
-        "Target.closeTarget", ["targetId": .string(targetID)], timeout: max(.milliseconds(100), timeout))
+      _ = try await session.sendUncanceled(
+        "Target.closeTarget", ["targetId": .string(targetID)], sessionID: nil, timeout: max(.milliseconds(100), timeout))
     } catch let error as CDPError where error.message.contains("No target with given id") {
       return
     } catch {
-      guard browser.isHealthy else { return }
+      guard session.isHealthy else { return }
       state.withLock { $0.closed = false }
       FileHandle.standardError.write(
         Data("web-tests: failed to close Chrome target \(targetID): \(error)\n".utf8))
