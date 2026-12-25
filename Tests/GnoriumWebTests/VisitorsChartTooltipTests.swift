@@ -14,7 +14,7 @@ struct VisitorsChartTooltipTests {
 
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aWeeksFigureShowsOnHoverFocusAndTap(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated("/")
       let chart = page.locator(".watchtower-visitors-trend[data-metric='visitors']")

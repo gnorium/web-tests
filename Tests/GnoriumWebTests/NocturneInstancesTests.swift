@@ -68,14 +68,14 @@ struct NocturneInstancesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aNocturneWithOneInstanceSaysNone(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await check(instances: 1, hidden: true, engine: engine)
   }
 
   @Test(arguments: [BrowserEngine.chrome])
   func aSecondInstanceRevealsTheWordOnEveryLine(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await check(instances: 2, hidden: false, engine: engine)
   }
 }

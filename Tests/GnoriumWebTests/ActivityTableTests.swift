@@ -12,7 +12,7 @@ struct ActivityTableTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aRevisionIsASuggestionOfARevision(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch: ScratchCommit
     do { scratch = try ScratchCommit(owner: admin) } catch { try await admin.remove(after: error) }

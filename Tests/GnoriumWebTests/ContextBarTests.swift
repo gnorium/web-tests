@@ -69,7 +69,7 @@ struct ContextBarTests {
 
   @Test(arguments: [BrowserEngine.chrome])
   func theBarSaysTheContextByKindAndGoesOnLive(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let work = try ScratchWork(owner: admin)

@@ -49,7 +49,7 @@ struct ImageTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func pageImagesAreOffUntilAskedForAndHoldForTheSession(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let services = Self.services(fixture)
@@ -229,7 +229,7 @@ struct ImageTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func onlyThePageOnScreenReadsItsImage(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let services = Self.services(fixture)

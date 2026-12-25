@@ -99,7 +99,7 @@ struct DraftListsTests {
 
   @Test(arguments: [BrowserEngine.chrome], [false, true])
   func submitTestamentsListsComeBack(engine: BrowserEngine, restored: Bool) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.testamentForm)
       try await Self.dropDraft(page)
@@ -183,7 +183,7 @@ struct DraftListsTests {
   /// the values, and it is not written over before it is back.
   @Test(arguments: [BrowserEngine.chrome], [false, true])
   func aDraftKeptBeforeTheDeployComesBack(engine: BrowserEngine, restored: Bool) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.testamentForm)
       try await Self.dropDraft(page)
@@ -234,7 +234,7 @@ struct DraftListsTests {
 
   @Test(arguments: [BrowserEngine.chrome])
   func submitSentimentsPronunciationsComeBack(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.sentimentForm)
       try await Self.dropDraft(page)
@@ -266,7 +266,7 @@ struct DraftListsTests {
   @Test(arguments: [BrowserEngine.chrome])
   func anAmendmentsListsComeBack(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let work = try ScratchWork(owner: admin)
     let word = try ScratchWord(owner: admin)
@@ -346,7 +346,7 @@ struct DraftListsTests {
   @Test(arguments: [BrowserEngine.chrome])
   func copyFormerOwnerSupportsSurviveDraftReloadsAndStaleEviction(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let work = try ScratchWork(owner: admin)
     let word = try ScratchWord(owner: admin)

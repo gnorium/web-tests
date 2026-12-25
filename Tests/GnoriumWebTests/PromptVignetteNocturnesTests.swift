@@ -14,7 +14,7 @@ struct PromptVignetteNocturnesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aVignettesNocturnesAreTheNocturnesListFilteredByIt(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     // A version a commit ran with, of an object long gone, which no
     // nocturne used; and a placeholder.
     let id = UUID().uuidString

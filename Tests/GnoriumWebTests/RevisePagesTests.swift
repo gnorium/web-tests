@@ -28,7 +28,7 @@ struct RevisePagesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func reviseOpensOnTheImageOnScreen(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
     let services = (1...3).map { "https://web-tests.invalid/iiif/p\($0)" }
@@ -102,7 +102,7 @@ struct RevisePagesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func oneSuggestFilesFieldsAndMarkupsAsOneRevision(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let user = try contributor.column("id")
@@ -401,7 +401,7 @@ struct RevisePagesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func autocompactionPairIsNestedRevisableAndMergedOnItsPalinode(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let user = try contributor.column("id")
@@ -493,7 +493,7 @@ struct RevisePagesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func eachProcessListsItsNodesInTheirOrder(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     var palinodes: [ScratchPromptOverture] = []
     do {
@@ -539,7 +539,7 @@ struct RevisePagesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func passageDiffFollowsTheCaret(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
     let slot = "bibliographic_explication"
@@ -646,7 +646,7 @@ struct RevisePagesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func lexicographicFieldsAreRevisedAsBibliographicOnesAre(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let user = try contributor.column("id")
@@ -869,7 +869,7 @@ struct RevisePagesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aRevertALaterChangeBuiltOnSaysWhyWhenPressed(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let slot = "bibliographic_explication"
     let palinode = try ScratchPromptOverture(slot: slot, owner: admin)
@@ -951,7 +951,7 @@ struct RevisePagesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aClashShowsBeforeAcceptanceAndRevisionsCompare(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let slot = "bibliographic_explication"
     let palinode = try ScratchPromptOverture(slot: slot, owner: admin)
@@ -1094,7 +1094,7 @@ struct RevisePagesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func oneSuggestChangesSeveralPromptsAndARefusalKeepsEveryValue(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let user = try contributor.column("id")
     let arbitration = "bibliographic_arbitration"

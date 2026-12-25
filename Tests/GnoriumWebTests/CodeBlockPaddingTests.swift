@@ -50,7 +50,7 @@ struct CodeBlockPaddingTests {
   /// A process's prompt page, rendered: its fences.
   @Test(arguments: [BrowserEngine.chrome])
   func promptPage(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: .desktop) { page in
       try await page.openHydrated("/mission-control/prompts/bibliographic/explication")
       try await Self.expectEqualPadding(page, "the prompt page")
@@ -62,7 +62,7 @@ struct CodeBlockPaddingTests {
   @Test(arguments: [BrowserEngine.chrome])
   func revisePage(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let slot = "bibliographic_explication"
     let palinode = try ScratchPromptOverture(slot: slot, owner: contributor)

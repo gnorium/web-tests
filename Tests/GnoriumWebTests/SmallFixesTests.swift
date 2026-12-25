@@ -12,7 +12,7 @@ struct SmallFixesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aTestamentsCitationNumbersAreHeadedReferenceNumbers(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     do {
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
@@ -34,7 +34,7 @@ struct SmallFixesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aSeededVignettesPedigreeReadsPermittedByGnorium(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let id = try TestAdmin.query(
       """
       SELECT upper(v.id::text) FROM prompt_vignettes v

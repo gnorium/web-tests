@@ -14,7 +14,7 @@ struct CompactionUnitsTests {
   @Test(arguments: [BrowserEngine.chrome])
   func everyCompactionCountsTokens(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let work = try ScratchWork(owner: admin)
     let antiphonID = UUID().uuidString

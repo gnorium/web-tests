@@ -6,8 +6,14 @@ import WebTestsTesting
 /// database and process, never the dev server or gnorium_dev), on the engines
 /// in `BROWSERS` (default chrome; safari only when named).
 let gnorium: BrowserTestConfiguration = {
+  do {
+    _ = try BrowserTestConfiguration.parseEngines(ProcessInfo.processInfo.environment["BROWSERS"])
+  } catch {
+    preconditionFailure("Invalid BROWSERS configuration: \(error)")
+  }
   var configuration = BrowserTestConfiguration.fromEnvironment(
     prefix: "GNORIUM", defaultBaseURL: WebTestServer.baseURL.absoluteString)
+  precondition(!configuration.engines.isEmpty, "BrowserTestConfiguration resolved to no browser engines.")
   configuration.baseURL = WebTestServer.baseURL
   return configuration
 }()

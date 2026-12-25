@@ -15,7 +15,7 @@ struct FirstPassPermitTests {
   @Test(arguments: [BrowserEngine.chrome])
   func anAdminPermitsGnoriumsOvertureIntoAPostulatedRecord(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let pass = try ScratchFirstPass(owner: admin)
     func cleanUp() async throws {
@@ -71,7 +71,7 @@ struct FirstPassPermitTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aPersonsOvertureHasNoPermit(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     func cleanUp() async throws {
       try await admin.remove()
@@ -124,7 +124,7 @@ struct FirstPassPermitTests {
   @Test(arguments: [BrowserEngine.chrome])
   func theFigurantsPedigreeNamesTheAntiphonAndItsPage(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let pass = try ScratchFirstPass(owner: admin)
     func cleanUp() async throws {
@@ -161,7 +161,7 @@ struct FirstPassPermitTests {
   @Test(arguments: [BrowserEngine.chrome])
   func theFigurantsPedigreeShowsEmDashWhenNoFrameLabelIsStored(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let pass = try ScratchFirstPass(owner: admin, frameLabel: nil)
     func cleanUp() async throws {

@@ -83,7 +83,7 @@ struct ReaderHeaderTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func theHeaderHoldsTheControlsAndNoTitle(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let fixture = try await FixtureServer.manifest(at: Self.manifestPath)
     defer { fixture.stop() }

@@ -32,7 +32,7 @@ struct TranslationSessionsTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aSerenadeIsOneSessionPerChunk(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let reading: ScratchReading
     do { reading = try ScratchReading(owner: admin, tei: Self.tei) }
@@ -87,7 +87,7 @@ struct TranslationSessionsTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aStoppedSessionWaitsAndSaysWhy(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let reading: ScratchReading
     do { reading = try ScratchReading(owner: admin, tei: Self.tei) }
@@ -137,7 +137,7 @@ struct TranslationSessionsTests {
   @Test(arguments: [BrowserEngine.chrome])
   func theDrumrollsFoldAndOpen(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let reading: ScratchReading
     do { reading = try ScratchReading(owner: admin, tei: Self.tei) }

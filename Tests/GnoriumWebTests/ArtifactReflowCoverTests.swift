@@ -130,7 +130,7 @@ struct ArtifactReflowCoverTests {
   @Test(arguments: [BrowserEngine.chrome], [Viewport.desktop, Viewport.phone])
   func aCoversLetteringReflowsWithNoLineOverAnother(engine: BrowserEngine, viewport: Viewport) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
     let image = ScratchCommit.sourceURL.replacingOccurrences(of: "/manifest.json", with: "") + "/page-1/full/max/0/default.jpg"
@@ -217,7 +217,7 @@ struct ArtifactReflowCoverTests {
   @Test(arguments: [BrowserEngine.chrome], [Viewport.desktop, Viewport.phone])
   func aTitlePageReflowsInTheMiddleOfItsPane(engine: BrowserEngine, viewport: Viewport) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
     let json = String(decoding: try JSONSerialization.data(withJSONObject: ["teiXml": Self.titlePage]), as: UTF8.self)

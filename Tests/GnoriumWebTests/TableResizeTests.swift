@@ -49,7 +49,7 @@ struct TableResizeTests {
 
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func recordTitlesStartReadableAndKeepExplicitResizing(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       for path in ["/biblio-records", "/lexico-records"] {
         try await page.openHydrated(path)
@@ -148,7 +148,7 @@ struct TableResizeTests {
   }
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func dashboardTablesResizeAfterLiveUpdates(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated("/mission-control")
       // Count the live frames before the client starts, using the actual
@@ -219,7 +219,7 @@ struct TableResizeTests {
 
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func sharedPoolAdminFieldsFillWidthAndActionsShareRow(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     guard let path = ProcessInfo.processInfo.environment["GNORIUM_WORKERS_FIXTURE_PATH"],
       FileManager.default.fileExists(atPath: path) else {
       try Test.cancel("Export the actual shared worker admin view first.")
@@ -258,7 +258,7 @@ struct TableResizeTests {
 
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func sharedComputoriumPoolIsPublicFromBothDashboardKinds(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       for kind in ["bibliographic", "lexicographic"] {
         try await page.openHydrated("/mission-control/\(kind)")
@@ -288,6 +288,237 @@ struct TableResizeTests {
       }
       try await page.expectNoErrors()
       try await page.expectNoHorizontalOverflow()
+    }
+  }
+
+  /// Audit #21 #16: column resizer grips expose vertical separator ARIA
+  /// semantics, draw a visible `:focus-visible` ring, resize via Arrow/Shift
+  /// keys in both LTR and RTL directions while synchronizing `aria-valuenow` /
+  /// `aria-valuemin`, and auto-fit on Enter, Space, and Home.
+  @Test(arguments: [BrowserEngine.chrome])
+  func resizerSeparatorsSupportKeyboardResizeShiftRTLAndAutoFit(engine: BrowserEngine) async throws {
+    try gnorium.requireEngine(engine)
+    try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine)) { page in
+      try await page.openHydrated("/biblio-records")
+      try await page.expectNoErrors()
+
+      let selector = "main .table-table th[data-table-column-id='type'] .table-resizer"
+      let resizer = page.locator(selector)
+      try await expect(resizer).toHaveAttribute("role", "separator")
+      try await expect(resizer).toHaveAttribute("aria-orientation", "vertical")
+      try await expect(resizer).toHaveAttribute("tabindex", "0")
+      try await expect(resizer).toHaveAttribute("aria-label", "Resize Type column")
+      try await expect(resizer).toHaveAttribute("aria-valuemin", "50")
+
+      // Focus via keyboard so `:focus-visible` applies and draws a visible outline.
+      _ = try await resizer.evaluate("(e) => { e.scrollIntoView({ block: 'center', inline: 'center' }); e.focus(); }")
+      try await page.keyboard.press("Tab")
+      try await page.keyboard.press("Shift+Tab")
+      let focusInfo = try await resizer.evaluate(
+        "(e) => ({ active: document.activeElement === e, visible: e.matches(':focus-visible'), outline: getComputedStyle(e).outlineStyle })"
+      )
+      #expect(focusInfo.object?["active"]?.bool == true, "Shift+Tab must return keyboard focus to the resizer separator")
+      #expect(focusInfo.object?["visible"]?.bool == true, "Focused resizer must match :focus-visible")
+      #expect(focusInfo.object?["outline"]?.string != "none", "Focused resizer must render a visible focus indicator")
+
+      // LTR: ArrowRight widens by 16px, Shift+ArrowRight widens by 48px, ArrowLeft narrows by 16px.
+      let initial = try await Self.width(page, "type")
+      try await page.keyboard.press("ArrowRight")
+      let afterRight = try await Self.width(page, "type")
+      let nowAfterRight = Int(try await resizer.evaluate("(e) => e.getAttribute('aria-valuenow')").string ?? "") ?? 0
+      #expect(afterRight >= initial + 10, "ArrowRight must widen column: \(initial) -> \(afterRight)")
+      #expect(abs(Double(nowAfterRight) - afterRight) <= 4, "aria-valuenow (\(nowAfterRight)) must track rendered width (\(afterRight))")
+      try await expect(page.locator("main .table-table")).toHaveAttribute("data-manually-resized", "true")
+
+      try await page.keyboard.press("Shift+ArrowRight")
+      let afterShiftRight = try await Self.width(page, "type")
+      let nowAfterShiftRight = Int(try await resizer.evaluate("(e) => e.getAttribute('aria-valuenow')").string ?? "") ?? 0
+      #expect(afterShiftRight >= afterRight + 40, "Shift+ArrowRight must widen column by ~48px: \(afterRight) -> \(afterShiftRight)")
+      #expect(abs(Double(nowAfterShiftRight) - afterShiftRight) <= 4, "aria-valuenow must update on Shift+ArrowRight")
+
+      try await page.keyboard.press("ArrowLeft")
+      let afterLeft = try await Self.width(page, "type")
+      #expect(afterLeft <= afterShiftRight - 10, "ArrowLeft must narrow column: \(afterShiftRight) -> \(afterLeft)")
+
+      // Widen past content and confirm Enter, Space, and Home each invoke auto-fit.
+      for _ in 0..<3 { try await page.keyboard.press("Shift+ArrowRight") }
+      let wideForEnter = try await Self.width(page, "type")
+      try await page.keyboard.press("Enter")
+      let fitEnter = try await Self.width(page, "type")
+      #expect(fitEnter < wideForEnter - 40, "Enter on separator must auto-fit column: \(wideForEnter) -> \(fitEnter)")
+
+      for _ in 0..<3 { try await page.keyboard.press("Shift+ArrowRight") }
+      let wideForSpace = try await Self.width(page, "type")
+      try await page.keyboard.press("Space")
+      let fitSpace = try await Self.width(page, "type")
+      #expect(fitSpace < wideForSpace - 40, "Space on separator must auto-fit column: \(wideForSpace) -> \(fitSpace)")
+
+      for _ in 0..<3 { try await page.keyboard.press("Shift+ArrowRight") }
+      let wideForHome = try await Self.width(page, "type")
+      try await page.keyboard.press("Home")
+      let fitHome = try await Self.width(page, "type")
+      #expect(fitHome < wideForHome - 40, "Home on separator must auto-fit column: \(wideForHome) -> \(fitHome)")
+
+      // RTL: ArrowLeft widens and ArrowRight narrows.
+      _ = try await page.evaluate("(() => { document.querySelector('main .table-view').setAttribute('dir', 'rtl'); return true; })()", as: Bool.self)
+      let rtlBase = try await Self.width(page, "type")
+      try await page.keyboard.press("ArrowLeft")
+      let rtlAfterLeft = try await Self.width(page, "type")
+      #expect(rtlAfterLeft >= rtlBase + 10, "In RTL, ArrowLeft must widen column: \(rtlBase) -> \(rtlAfterLeft)")
+      try await page.keyboard.press("Shift+ArrowLeft")
+      let rtlAfterShiftLeft = try await Self.width(page, "type")
+      #expect(rtlAfterShiftLeft >= rtlAfterLeft + 40, "In RTL, Shift+ArrowLeft must widen column by ~48px: \(rtlAfterLeft) -> \(rtlAfterShiftLeft)")
+      try await page.keyboard.press("ArrowRight")
+      let rtlAfterRight = try await Self.width(page, "type")
+      #expect(rtlAfterRight <= rtlAfterShiftLeft - 10, "In RTL, ArrowRight must narrow column: \(rtlAfterShiftLeft) -> \(rtlAfterRight)")
+      _ = try await page.evaluate("(() => { document.querySelector('main .table-view')?.removeAttribute('dir'); return true; })()", as: Bool.self)
+
+      try await page.expectNoErrors()
+    }
+  }
+
+  /// Audit #21 #11: delivering a live-region SSE morph mid-drag must preserve
+  /// the active `.table-resizer` node, its `.resizing` class, `data-resizing="true"`,
+  /// and live `aria-valuenow`/`aria-valuemin`, allow the active drag to finish,
+  /// and keep both subsequent drags and keyboard resizes live (even if a resizer
+  /// node is freshly replaced by a morph).
+  @Test(arguments: [BrowserEngine.chrome])
+  func liveRegionMorphMidDragPreservesActiveResizeAndKeepsHandleLive(engine: BrowserEngine) async throws {
+    try gnorium.requireEngine(engine)
+    try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine)) { page in
+      let mockScript = """
+        if (location.hash === '#live-region-mid-drag-test') {
+          const RealEventSource = window.EventSource;
+          window.__sseSources = [];
+          window.EventSource = class MockDashboardEventSource {
+            constructor(url, options) {
+              if (!String(url).includes('/mission-control/')) {
+                return new RealEventSource(url, options);
+              }
+              this.url = String(url);
+              this.handlers = {};
+              window.__sseSources.push(this);
+            }
+            addEventListener(name, fn) {
+              (this.handlers[name] ??= []).push(fn);
+            }
+            emit(name, data) {
+              for (const fn of (this.handlers[name] ?? []).slice()) {
+                fn({ data });
+              }
+            }
+            close() {}
+          };
+        }
+        """
+      try await page.addInitScript(mockScript)
+      try await page.openHydrated("/mission-control/bibliographic#live-region-mid-drag-test")
+      try await page.expectNoErrors()
+
+      let regionID = "today-tribunal"
+      let headerSelector = "#live-region-\(regionID) th[data-table-column-id='by']"
+      let resizerSelector = "\(headerSelector) .table-resizer"
+
+      // Snapshot clean SSR HTML for the live region before starting a drag.
+      let ready = try await page.evaluate(
+        """
+        (() => {
+          const region = document.getElementById('live-region-\(regionID)');
+          const resizer = document.querySelector("\(resizerSelector)");
+          if (!region || !resizer || !window.__sseSources.length) return false;
+          window.__cleanTribunalHTML = region.innerHTML;
+          window.__resizerBefore = resizer;
+          resizer.scrollIntoView({ block: 'center', inline: 'center' });
+          return true;
+        })()
+        """, as: Bool.self)
+      try #require(ready, "Expected #live-region-today-tribunal table and mocked EventSource")
+
+      let handle = page.locator(resizerSelector)
+      let beforeWidth = try await page.evaluate(
+        "document.querySelector(\"\(headerSelector)\").getBoundingClientRect().width", as: Double.self)
+      let box = try #require(try await handle.boundingBox())
+      let x = box.x + box.width / 2
+      let y = box.y + box.height / 2
+
+      // Begin dragging and move partway while holding mouse button down.
+      try await page.mouse.down(x: x, y: y)
+      try await expect(handle).toHaveAttribute("data-resizing", "true")
+      try await page.mouse.move(x: x + 60, y: y)
+      let midWidth = try await page.evaluate(
+        "document.querySelector(\"\(headerSelector)\").getBoundingClientRect().width", as: Double.self)
+      #expect(midWidth > beforeWidth + 40, "Initial drag portion must widen column: \(beforeWidth) -> \(midWidth)")
+
+      // Deliver a live-region SSE chunk MID-DRAG with server HTML lacking `.resizing`
+      // and `data-resizing` (plus a caption/attribute tweak so morph runs in full).
+      struct MidMorphSnapshot: Decodable {
+        let sameNode: Bool
+        let hasResizingClass: Bool
+        let dataResizing: String?
+        let ariaValueNow: Int
+        let widthAfterMorph: Double
+      }
+      let midMorph = try await page.evaluate(
+        """
+        (() => {
+          const html = window.__cleanTribunalHTML.replace('Submit locution', 'Submit locution now');
+          const payload = JSON.stringify({ type: 'region', region: '\(regionID)', text: html });
+          window.__sseSources[0].emit('start', '{}');
+          window.__sseSources[0].emit('chunk', payload);
+          const live = document.querySelector("\(resizerSelector)");
+          const th = document.querySelector("\(headerSelector)");
+          return {
+            sameNode: live === window.__resizerBefore,
+            hasResizingClass: !!live && live.classList.contains('resizing'),
+            dataResizing: live ? live.getAttribute('data-resizing') : null,
+            ariaValueNow: parseInt(live?.getAttribute('aria-valuenow') || '0', 10),
+            widthAfterMorph: th ? th.getBoundingClientRect().width : 0,
+          };
+        })()
+        """, as: MidMorphSnapshot.self)
+      #expect(midMorph.sameNode, "Live-region morph mid-drag must match and keep the active .table-resizer node in place")
+      #expect(midMorph.hasResizingClass, "Active .resizing class must survive live-region morph mid-drag")
+      #expect(midMorph.dataResizing == "true", "Active data-resizing='true' must survive live-region morph mid-drag")
+      #expect(midMorph.widthAfterMorph > beforeWidth + 40, "Resized column width must survive mid-drag morph")
+      #expect(abs(Double(midMorph.ariaValueNow) - midMorph.widthAfterMorph) <= 6, "Live aria-valuenow must survive mid-drag morph")
+
+      // Continue dragging after the morph and release.
+      try await page.mouse.move(x: x + 120, y: y)
+      try await page.mouse.up(x: x + 120, y: y)
+      let afterFirstDrag = try await page.evaluate(
+        "document.querySelector(\"\(headerSelector)\").getBoundingClientRect().width", as: Double.self)
+      #expect(afterFirstDrag > midWidth + 40, "Active drag must keep resizing after mid-drag morph: \(midWidth) -> \(afterFirstDrag)")
+      try await expect(handle).not.toHaveAttribute("data-resizing")
+
+      // Second drag + keyboard resize after the live-region update must still work.
+      let box2 = try #require(try await handle.boundingBox())
+      let x2 = box2.x + box2.width / 2
+      let y2 = box2.y + box2.height / 2
+      try await page.mouse.down(x: x2, y: y2)
+      try await page.mouse.move(x: x2 + 40, y: y2)
+      try await page.mouse.up(x: x2 + 40, y: y2)
+      let afterSecondDrag = try await page.evaluate(
+        "document.querySelector(\"\(headerSelector)\").getBoundingClientRect().width", as: Double.self)
+      #expect(afterSecondDrag > afterFirstDrag + 25, "Subsequent drag after live-region morph must remain live")
+
+      // Even if a resizer element is replaced outright, delegated table-root
+      // listeners keep keyboard and pointer resizing active.
+      _ = try await page.evaluate(
+        """
+        (() => {
+          const oldResizer = document.querySelector("\(resizerSelector)");
+          const clone = oldResizer.cloneNode(true);
+          oldResizer.replaceWith(clone);
+          clone.focus();
+          return true;
+        })()
+        """, as: Bool.self)
+      try await page.keyboard.press("ArrowRight")
+      let afterDelegatedKey = try await page.evaluate(
+        "document.querySelector(\"\(headerSelector)\").getBoundingClientRect().width", as: Double.self)
+      #expect(afterDelegatedKey >= afterSecondDrag + 10, "Delegated keydown on replaced resizer must resize the column")
+
+      try await page.expectNoErrors()
     }
   }
 

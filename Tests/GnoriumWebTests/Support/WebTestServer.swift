@@ -461,9 +461,14 @@ enum WebTestServer {
     }
 
     static let runIDEnvironmentKey = "GNORIUM_WEB_TESTS_RUN_ID"
+    static let releaseIDEnvironmentKey = "GNORIUM_RELEASE_ID"
     private static let markerFilename = "run.json"
     private static let keepMarkerFilename = "keep.marker"
     private static let legacyPIDFilename = "server.pid"
+
+    static func expectedReleaseID(for runID: String) -> String {
+      "web-tests-\(runID)"
+    }
 
     static var currentHostName: String {
       ProcessInfo.processInfo.hostName
@@ -592,63 +597,110 @@ enum WebTestServer {
       lock.withLock { currentMarker = quotesMarker }
       record(name: name, marker: quotesMarker)
 
-      // Its server, on a port of its own.
-      let port = freePort()
-      let base = "http://127.0.0.1:\(port)"
-      let environment = serveEnvironment(
-        base: serverEnvironment(runDirectory: runDirectory),
-        overrides: ProcessInfo.processInfo.environment,
-        database: name,
-        port: port,
-        runDirectory: runDirectory,
-        runID: runID,
-        quotes: quotes,
-        cluster: cluster)
-      if let validationError = validateServeEnvironment(
-        environment, expectedDatabase: name, expectedPort: port, runDirectory: runDirectory,
-        runID: runID, quotes: quotes, cluster: cluster)
-      {
-        stop()
-        refuse("refusing to start web-tests server with invalid isolated environment: \(validationError)")
+      // Its server, on a port of its own. Retry up to 5 attempts if the child
+      // exits before readiness (e.g. TOCTOU EADDRINUSE between freePort() and bind()).
+      let expectedRelease = expectedReleaseID(for: runID)
+      let launchOutcome = runWithPortRetry(
+        maxAttempts: 5,
+        onRetry: { detail in
+          FileHandle.standardError.write(
+            Data("web-tests: server \(detail); retrying with a fresh port\n".utf8))
+        }
+      ) { (attempt) -> PortLaunchAttempt<URL> in
+        let port = freePort()
+        let base = "http://127.0.0.1:\(port)"
+        let baseURL = URL(string: base)!
+        let environment = serveEnvironment(
+          base: serverEnvironment(runDirectory: runDirectory),
+          overrides: ProcessInfo.processInfo.environment,
+          database: name,
+          port: port,
+          runDirectory: runDirectory,
+          runID: runID,
+          quotes: quotes,
+          cluster: cluster)
+        if let validationError = validateServeEnvironment(
+          environment, expectedDatabase: name, expectedPort: port, runDirectory: runDirectory,
+          runID: runID, quotes: quotes, cluster: cluster)
+        {
+          stop()
+          refuse("refusing to start web-tests server with invalid isolated environment: \(validationError)")
+        }
+        let process = Process()
+        process.executableURL = binary
+        process.arguments = ["serve", "--env", "development", "--hostname", "127.0.0.1", "--port", "\(port)"]
+        process.currentDirectoryURL = runDirectory
+        process.environment = environment
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let logHandle = try? FileHandle(forWritingTo: log)
+        if let logHandle {
+          logHandle.seekToEndOfFile()
+          process.standardOutput = logHandle
+          process.standardError = logHandle
+        }
+        do {
+          try process.run()
+        } catch {
+          try? logHandle?.close()
+          stop()
+          refuse("could not start the run's server: \(error)")
+        }
+        lock.withLock { server = process }
+        let serverRecord = makeProcessRecord(
+          pid: process.processIdentifier,
+          runDirectory: canonicalRunDirectory,
+          runID: runID,
+          commandTokens: ["/.bin/Server", " serve", "--port \(port)"])
+        let runningMarker = RunMarker(
+          runID: runID, databaseName: name, databaseCreated: true, hostName: hostName,
+          clusterEndpoint: cluster.endpointFingerprint, runDirectory: canonicalRunDirectory,
+          ownerPID: ownerPID, ownerStartTime: ownerStartTime, retained: keepRequested,
+          server: serverRecord, quotes: quotesRecord)
+        lock.withLock { currentMarker = runningMarker }
+        record(name: name, marker: runningMarker)
+        let readiness = waitUntilServing(
+          baseURL.appendingPathComponent("health"),
+          process: process,
+          validate: { statusCode, headers, body in
+            isExpectedServerHealthResponse(
+              statusCode: statusCode, headers: headers, body: body, expectedReleaseID: expectedRelease)
+          })
+        switch readiness {
+        case .ready:
+          return .ready(baseURL)
+        case .processExited(let status):
+          cleanupFailedChild(process)
+          try? logHandle?.close()
+          lock.withLock {
+            if server === process { server = nil }
+            currentMarker = quotesMarker
+          }
+          record(name: name, marker: quotesMarker)
+          return .exitedBeforeReady("exited with status \(status) on \(base) (attempt \(attempt)/5)")
+        case .timedOut:
+          cleanupFailedChild(process)
+          try? logHandle?.close()
+          lock.withLock {
+            if server === process { server = nil }
+            currentMarker = quotesMarker
+          }
+          record(name: name, marker: quotesMarker)
+          return .timedOut("timed out waiting for verified /health on \(base)")
+        }
       }
-      let process = Process()
-      process.executableURL = binary
-      process.arguments = ["serve", "--env", "development", "--hostname", "127.0.0.1", "--port", "\(port)"]
-      process.currentDirectoryURL = runDirectory
-      process.environment = environment
-      FileManager.default.createFile(atPath: log.path, contents: nil)
-      if let handle = try? FileHandle(forWritingTo: log) {
-        handle.seekToEndOfFile()
-        process.standardOutput = handle
-        process.standardError = handle
-      }
-      do {
-        try process.run()
-      } catch {
+      let finalBaseURL: URL
+      switch launchOutcome {
+      case .ready(let baseURL):
+        finalBaseURL = baseURL
+      case .failed(let detail):
         stop()
-        refuse("could not start the run's server: \(error)")
-      }
-      lock.withLock { server = process }
-      let serverRecord = makeProcessRecord(
-        pid: process.processIdentifier,
-        runDirectory: canonicalRunDirectory,
-        runID: runID,
-        commandTokens: ["/.bin/Server", " serve", "--port \(port)"])
-      let runningMarker = RunMarker(
-        runID: runID, databaseName: name, databaseCreated: true, hostName: hostName,
-        clusterEndpoint: cluster.endpointFingerprint, runDirectory: canonicalRunDirectory,
-        ownerPID: ownerPID, ownerStartTime: ownerStartTime, retained: keepRequested,
-        server: serverRecord, quotes: quotesRecord)
-      lock.withLock { currentMarker = runningMarker }
-      record(name: name, marker: runningMarker)
-      guard waitUntilServing(URL(string: base)!, process: process) else {
-        stop()
-        refuse("the run's server did not come up on \(base); its log: \(log.path)")
+        refuse("the run's server did not come up (\(detail)); its log: \(log.path)")
       }
       lock.withLock { served = true }
-      FileHandle.standardError.write(Data("web-tests: serving \(name) at \(base) (log \(log.path))\n".utf8))
+      FileHandle.standardError.write(
+        Data("web-tests: serving \(name) at \(finalBaseURL.absoluteString) (log \(log.path))\n".utf8))
       return Target(
-        baseURL: URL(string: base)!, databaseURL: ownerConnection, publicDirectory: publicDir, quotes: quotes,
+        baseURL: finalBaseURL, databaseURL: ownerConnection, publicDirectory: publicDir, quotes: quotes,
         isManagedEphemeral: true)
     }
 
@@ -694,46 +746,85 @@ enum WebTestServer {
       let package = root.deletingLastPathComponent().appendingPathComponent("gnorium-python")
       let python = package.appendingPathComponent(".venv/bin/python")
       guard FileManager.default.isExecutableFile(atPath: python.path) else { return nil }
-      let port = freePort()
-      let quotes = Quotes(url: URL(string: "http://127.0.0.1:\(port)")!, token: randomHex(32))
-      let process = Process()
-      process.executableURL = python
-      process.arguments = [
-        "-I", "-m", "uvicorn", "gnorium_python.quotes.api:app", "--host", "127.0.0.1", "--port", "\(port)",
-        "--log-level", "warning",
-      ]
-      process.currentDirectoryURL = directory
-      process.environment = [
-        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-        "QUOTES_API_TOKEN": quotes.token,
-        "QUOTES_DB_PATH": directory.appendingPathComponent("quotes.sqlite3").path,
-        "QUOTES_READER_TOKENIZER": package.appendingPathComponent(
-          "src/gnorium_python/chat_templates/deepseek-v4.1/tokenizer.json").path,
-        runIDEnvironmentKey: runID,
-      ]
       let log = directory.appendingPathComponent("quotes.log")
-      FileManager.default.createFile(atPath: log.path, contents: nil)
-      if let handle = try? FileHandle(forWritingTo: log) {
-        process.standardOutput = handle
-        process.standardError = handle
+      let launchOutcome = runWithPortRetry(
+        maxAttempts: 5,
+        onRetry: { detail in
+          FileHandle.standardError.write(
+            Data("web-tests: quotes service \(detail); retrying with a fresh port\n".utf8))
+        }
+      ) { (attempt) -> PortLaunchAttempt<(quotes: Quotes, record: ProcessRecord?)> in
+        let port = freePort()
+        let quotes = Quotes(url: URL(string: "http://127.0.0.1:\(port)")!, token: randomHex(32))
+        let process = Process()
+        process.executableURL = python
+        process.arguments = [
+          "-I", "-m", "uvicorn", "gnorium_python.quotes.api:app", "--host", "127.0.0.1", "--port", "\(port)",
+          "--log-level", "warning",
+        ]
+        process.currentDirectoryURL = directory
+        process.environment = [
+          "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+          "QUOTES_API_TOKEN": quotes.token,
+          "QUOTES_DB_PATH": directory.appendingPathComponent("quotes.sqlite3").path,
+          "QUOTES_READER_TOKENIZER": package.appendingPathComponent(
+            "src/gnorium_python/chat_templates/deepseek-v4.1/tokenizer.json").path,
+          runIDEnvironmentKey: runID,
+        ]
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let logHandle = try? FileHandle(forWritingTo: log)
+        if let logHandle {
+          logHandle.seekToEndOfFile()
+          process.standardOutput = logHandle
+          process.standardError = logHandle
+        }
+        do {
+          try process.run()
+        } catch {
+          try? logHandle?.close()
+          stop()
+          refuse("could not start the run's quotes service: \(error)")
+        }
+        lock.withLock { quotesServer = process }
+        let record = makeProcessRecord(
+          pid: process.processIdentifier,
+          runDirectory: canonicalRunDirectory,
+          runID: runID,
+          commandTokens: ["gnorium_python.quotes.api:app", "--port \(port)"])
+        let readiness = waitUntilServing(
+          quotes.url.appendingPathComponent("health"),
+          process: process,
+          token: quotes.token,
+          validate: { statusCode, _, body in
+            isExpectedQuotesHealthResponse(statusCode: statusCode, body: body)
+          })
+        switch readiness {
+        case .ready:
+          return .ready((quotes, record))
+        case .processExited(let status):
+          cleanupFailedChild(process)
+          try? logHandle?.close()
+          lock.withLock {
+            if quotesServer === process { quotesServer = nil }
+          }
+          return .exitedBeforeReady(
+            "exited with status \(status) on \(quotes.url.absoluteString) (attempt \(attempt)/5)")
+        case .timedOut:
+          cleanupFailedChild(process)
+          try? logHandle?.close()
+          lock.withLock {
+            if quotesServer === process { quotesServer = nil }
+          }
+          return .timedOut("timed out waiting for verified /health on \(quotes.url.absoluteString)")
+        }
       }
-      do {
-        try process.run()
-      } catch {
+      switch launchOutcome {
+      case .ready(let started):
+        return started
+      case .failed(let detail):
         stop()
-        refuse("could not start the run's quotes service: \(error)")
+        refuse("the run's private quotes service did not come up (\(detail)); its log: \(log.path)")
       }
-      lock.withLock { quotesServer = process }
-      let record = makeProcessRecord(
-        pid: process.processIdentifier,
-        runDirectory: canonicalRunDirectory,
-        runID: runID,
-        commandTokens: ["gnorium_python.quotes.api:app", "--port \(port)"])
-      guard waitUntilServing(quotes.url.appendingPathComponent("health"), process: process, token: quotes.token) else {
-        stop()
-        refuse("the run's private quotes service did not come up; its log: \(log.path)")
-      }
-      return (quotes, record)
     }
 
     // MARK: - The server's environment
@@ -839,6 +930,7 @@ enum WebTestServer {
       environment["SENT_IMAGES_DIRECTORY"] = runDirectory.appendingPathComponent("sent-images").path
       environment["RAZORPAY_SPONSORSHIP_ENABLED"] = "false"
       environment[runIDEnvironmentKey] = runID
+      environment[releaseIDEnvironmentKey] = expectedReleaseID(for: runID)
       return environment
     }
 
@@ -895,6 +987,10 @@ enum WebTestServer {
       }
       guard environment[runIDEnvironmentKey] == runID, !runID.isEmpty else {
         return "run ownership identifier is missing"
+      }
+      let releaseID = expectedReleaseID(for: runID)
+      guard environment[releaseIDEnvironmentKey] == releaseID else {
+        return "GNORIUM_RELEASE_ID does not match \(releaseID)"
       }
       return nil
     }
@@ -969,30 +1065,143 @@ enum WebTestServer {
       return String(parts[0][...slash]) + database + (parts.count > 1 ? "?" + parts[1] : "")
     }
 
-    /// The quotes health probe must accept the run's bearer credential.
-    private static func waitUntilServing(_ base: URL, process: Process, token: String? = nil) -> Bool {
-      var request = URLRequest(url: base)
+    enum ReadinessOutcome: Equatable, Sendable {
+      case ready
+      case processExited(Int32)
+      case timedOut
+    }
+
+    enum PortLaunchAttempt<Value> {
+      case ready(Value)
+      case exitedBeforeReady(String)
+      case timedOut(String)
+    }
+
+    enum PortLaunchOutcome<Value> {
+      case ready(Value)
+      case failed(String)
+    }
+
+    static func runWithPortRetry<Value>(
+      maxAttempts: Int = 5,
+      onRetry: (String) -> Void = { _ in },
+      attempt: (Int) throws -> PortLaunchAttempt<Value>
+    ) rethrows -> PortLaunchOutcome<Value> {
+      precondition(maxAttempts >= 1)
+      var lastDetail = ""
+      for index in 1...maxAttempts {
+        switch try attempt(index) {
+        case .ready(let value):
+          return .ready(value)
+        case .exitedBeforeReady(let detail):
+          lastDetail = detail
+          if index < maxAttempts {
+            onRetry(detail)
+            continue
+          }
+          return .failed(detail)
+        case .timedOut(let detail):
+          return .failed(detail)
+        }
+      }
+      return .failed(lastDetail)
+    }
+
+    /// Validates Gnorium's `/health` response against this run's pinned
+    /// `GNORIUM_RELEASE_ID`, rejecting foreign servers and `503 SCHEMA_NOT_READY`.
+    static func isExpectedServerHealthResponse(
+      statusCode: Int,
+      headers: [AnyHashable: Any],
+      body: Data,
+      expectedReleaseID: String
+    ) -> Bool {
+      guard statusCode == 200, !expectedReleaseID.isEmpty else { return false }
+      guard let text = String(data: body, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+        text == "OK"
+      else { return false }
+      for (rawKey, rawValue) in headers {
+        guard let key = rawKey as? String, key.caseInsensitiveCompare("X-Gnorium-Release") == .orderedSame else {
+          continue
+        }
+        guard let value = rawValue as? String else { return false }
+        return value.trimmingCharacters(in: .whitespacesAndNewlines) == expectedReleaseID
+      }
+      return false
+    }
+
+    /// Validates the private quotes service's `/health` JSON payload (`{"status": "ok"}`).
+    static func isExpectedQuotesHealthResponse(statusCode: Int, body: Data) -> Bool {
+      guard statusCode == 200 else { return false }
+      struct QuotesHealth: Decodable {
+        let status: String
+      }
+      guard let decoded = try? JSONDecoder().decode(QuotesHealth.self, from: body) else {
+        return false
+      }
+      return decoded.status == "ok"
+    }
+
+    private static func cleanupFailedChild(_ process: Process) {
+      if process.isRunning {
+        process.terminate()
+        let deadline = Date().addingTimeInterval(5)
+        while process.isRunning, Date() < deadline {
+          Thread.sleep(forTimeInterval: 0.1)
+        }
+        if process.isRunning {
+          kill(process.processIdentifier, SIGKILL)
+        }
+      }
+      process.waitUntilExit()
+    }
+
+    /// Polls `url` until `validate` confirms this run's service is serving,
+    /// returning `.processExited` promptly if the child terminates first.
+    private static func waitUntilServing(
+      _ url: URL,
+      process: Process,
+      token: String? = nil,
+      validate: @escaping @Sendable (Int, [AnyHashable: Any], Data) -> Bool
+    ) -> ReadinessOutcome {
+      var request = URLRequest(url: url)
+      request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
       if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
       let deadline = Date().addingTimeInterval(300)
       let configuration = URLSessionConfiguration.ephemeral
       configuration.timeoutIntervalForRequest = 5
+      configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+      configuration.urlCache = nil
+      configuration.httpCookieStorage = nil
       let session = URLSession(configuration: configuration)
       defer { session.finishTasksAndInvalidate() }
       while Date() < deadline {
-        guard process.isRunning else { return false }
+        guard process.isRunning else {
+          process.waitUntilExit()
+          return .processExited(process.terminationStatus)
+        }
         let done = DispatchSemaphore(value: 0)
         let answered = Answered()
-        session.dataTask(with: request) { _, response, _ in
-          if let http = response as? HTTPURLResponse, token == nil ? http.statusCode < 500 : http.statusCode == 200 {
+        session.dataTask(with: request) { data, response, _ in
+          if let http = response as? HTTPURLResponse,
+            validate(http.statusCode, http.allHeaderFields, data ?? Data())
+          {
             answered.set()
           }
           done.signal()
         }.resume()
         done.wait()
-        if answered.value { return true }
-        Thread.sleep(forTimeInterval: 0.5)
+        guard process.isRunning else {
+          process.waitUntilExit()
+          return .processExited(process.terminationStatus)
+        }
+        if answered.value { return .ready }
+        Thread.sleep(forTimeInterval: 0.25)
       }
-      return false
+      guard process.isRunning else {
+        process.waitUntilExit()
+        return .processExited(process.terminationStatus)
+      }
+      return .timedOut
     }
 
     private final class Answered: @unchecked Sendable {

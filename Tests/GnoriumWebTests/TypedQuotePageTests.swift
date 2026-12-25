@@ -30,7 +30,7 @@ struct TypedQuotePageTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aTypedSourceURLQuoteTakesAndKeepsItsPage(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let suffix = String(UUID().uuidString.prefix(8)).lowercased()
     let title = "webtestspage\(suffix)"
@@ -161,7 +161,7 @@ struct TypedQuotePageTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aTypedQuotesPageIsDrawnReadOnly(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     var holder: ScratchOverture?
     do {

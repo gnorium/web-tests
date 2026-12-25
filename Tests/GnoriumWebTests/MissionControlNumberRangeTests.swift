@@ -16,7 +16,7 @@ struct MissionControlNumberRangeTests {
   @Test(arguments: Layout.allCases)
   func ledgerRangesAndRepeated(layout: Layout) async throws {
     let engine = BrowserEngine.chrome
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     do {
@@ -112,7 +112,7 @@ struct MissionControlNumberRangeTests {
   /// from a link with the range and Repeated in force.
   @Test func nocturnesDurationAndRepeated() async throws {
     let engine = BrowserEngine.chrome
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     do {

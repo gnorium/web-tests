@@ -2,6 +2,19 @@ import Foundation
 import Testing
 import WebTests
 
+/// Thrown when `BROWSERS` contains an unknown engine, empty segment, or
+/// resolves to no browser engines.
+public struct InvalidBrowserConfiguration: Error, CustomStringConvertible, LocalizedError, Equatable, Sendable {
+  public var message: String
+
+  public init(_ message: String) {
+    self.message = message
+  }
+
+  public var description: String { message }
+  public var errorDescription: String? { message }
+}
+
 /// Where tests point and which engines they run on.
 public struct BrowserTestConfiguration: Sendable {
   public var baseURL: URL
@@ -20,6 +33,46 @@ public struct BrowserTestConfiguration: Sendable {
     self.artifactsDirectory = artifactsDirectory
   }
 
+  /// Parses a `BROWSERS` environment value into an ordered, deduplicated list
+  /// of engines. `nil` and `""` default to `[.chrome]`. Any non-empty value
+  /// with empty segments, whitespace-only content, or unknown engine names
+  /// throws `InvalidBrowserConfiguration`.
+  public static func parseEngines(_ raw: String?) throws -> [BrowserEngine] {
+    guard let raw, !raw.isEmpty else { return [.chrome] }
+    var engines: [BrowserEngine] = []
+    var seen: Set<BrowserEngine> = []
+    let validNames = BrowserEngine.allCases.map(\.rawValue).joined(separator: ", ")
+    for segment in raw.split(separator: ",", omittingEmptySubsequences: false) {
+      let token = segment.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      guard !token.isEmpty else {
+        throw InvalidBrowserConfiguration(
+          "BROWSERS='\(raw)' contains an empty engine entry (valid engines: \(validNames)).")
+      }
+      guard let engine = BrowserEngine(rawValue: token) else {
+        throw InvalidBrowserConfiguration(
+          "Unknown browser engine '\(token)' in BROWSERS='\(raw)' (valid engines: \(validNames)).")
+      }
+      if seen.insert(engine).inserted {
+        engines.append(engine)
+      }
+    }
+    guard !engines.isEmpty else {
+      throw InvalidBrowserConfiguration("BROWSERS='\(raw)' resolved to no browser engines.")
+    }
+    return engines
+  }
+
+  /// Cancels the current test visibly if `engine` is not enabled in `engines`,
+  /// preventing silent early-return passes.
+  public func requireEngine(
+    _ engine: BrowserEngine,
+    sourceLocation: SourceLocation = #_sourceLocation
+  ) throws {
+    guard engines.contains(engine) else {
+      try Test.cancel("\(engine) is not in the configured engines.", sourceLocation: sourceLocation)
+    }
+  }
+
   /// Reads `<PREFIX>_BASE_URL` and `BROWSERS` (a comma-separated list:
   /// "chrome,safari"), falling back to `defaultBaseURL` and Chrome alone:
   /// Safari runs only when named (it takes over the desktop).
@@ -27,12 +80,13 @@ public struct BrowserTestConfiguration: Sendable {
   public static func fromEnvironment(prefix: String, defaultBaseURL: String) -> BrowserTestConfiguration {
     let environment = ProcessInfo.processInfo.environment
     let base = environment["\(prefix)_BASE_URL"].flatMap { $0.isEmpty ? nil : $0 } ?? defaultBaseURL
-    var engines: [BrowserEngine] = [.chrome]
-    if let list = environment["BROWSERS"], !list.isEmpty {
-      engines = list.split(separator: ",").compactMap {
-        BrowserEngine(rawValue: $0.trimmingCharacters(in: .whitespaces).lowercased())
-      }
+    let engines: [BrowserEngine]
+    do {
+      engines = try parseEngines(environment["BROWSERS"])
+    } catch {
+      preconditionFailure("Invalid BROWSERS configuration: \(error)")
     }
+    precondition(!engines.isEmpty, "BrowserTestConfiguration resolved to no browser engines.")
     var configuration = BrowserTestConfiguration(baseURL: URL(string: base)!, engines: engines)
     if let artifacts = environment["WEB_TESTS_ARTIFACTS"], !artifacts.isEmpty {
       configuration.artifactsDirectory = URL(fileURLWithPath: artifacts)
@@ -69,9 +123,7 @@ public func withPage(
   sourceLocation: SourceLocation = #_sourceLocation,
   _ body: (Page) async throws -> Void
 ) async throws {
-  guard configuration.engines.contains(engine) else {
-    try Test.cancel("\(engine) is not in the configured engines.", sourceLocation: sourceLocation)
-  }
+  try configuration.requireEngine(engine, sourceLocation: sourceLocation)
 
   var browser: Browser
   do {

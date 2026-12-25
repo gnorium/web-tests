@@ -32,7 +32,7 @@ struct LazyZonesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func zonesDeferUntilFrameTurnsOnAndAutoLoadWhenPersisted(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.imagedManifest(at: Self.manifestPath)
     defer { fixture.stop() }
     let sourceURL = fixture.baseURL + Self.manifestPath

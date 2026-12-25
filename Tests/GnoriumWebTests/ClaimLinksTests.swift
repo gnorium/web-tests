@@ -22,7 +22,7 @@ struct ClaimLinksTests {
 
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aCitationLinksTheFieldItClaims(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated(Self.form)
       try await page.clearActionGateDraft()

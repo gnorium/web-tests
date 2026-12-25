@@ -14,7 +14,7 @@ struct ReactionsTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aCountOpensWhoReactedAndTheSecondPassLeavesTheTimes(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let reader = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let other: TestAdmin
     do { other = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false) }
@@ -220,9 +220,9 @@ struct ReactionsTests {
         #expect(try await page.evaluate(
           "document.activeElement.classList.contains('reactions-count-button')", as: Bool.self))
 
-        // The picker's framed box is a medium button's height, border
-        // included—40, small's 32 under the phone step at 320—as the pills
-        // and the picker trigger are (user, 2026-10-15).
+        // The picker's framed box is a medium button's height on desktop (40px,
+        // 8×1 row) and switches to a 4×2 grid of 32px phone-stepped targets at
+        // 320px so every choice fits cleanly with zero clipping or overflow.
         let picker = locution.locator(".reaction-picker-choices")
         let frame = """
           (() => { const el = document.querySelector('#locution-\(locutionID)');
@@ -234,7 +234,47 @@ struct ReactionsTests {
         try await expect(locution.locator(".reaction-picker-choices.reaction-picker-settled")).toBeVisible()
         #expect(try await page.evaluate(frame, as: [Double].self) == [40, 0])
         try await page.setViewport(width: 320, height: 812)
-        #expect(try await page.evaluate(frame, as: [Double].self) == [32, 0])
+        _ = try await page.evaluate(
+          "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(1))))",
+          as: Int.self)
+        let narrowPicker = try await locution.evaluate(
+          """
+          (el) => {
+            const view = el.querySelector('.reactions-view');
+            const frame = el.querySelector('.reaction-picker-choices');
+            const content = el.querySelector('.reaction-picker-choices-content');
+            const buttons = [...content.querySelectorAll('button')];
+            const rows = [];
+            for (const btn of buttons) {
+              const r = btn.getBoundingClientRect();
+              const found = rows.find(row => Math.abs(row.top - r.top) <= 2);
+              if (found) found.items.push(r);
+              else rows.push({ top: r.top, items: [r] });
+            }
+            rows.sort((a, b) => a.top - b.top);
+            const rowCounts = rows.map(r => r.items.length).join(',');
+            const aligned = rows.length === 2 && rows[0].items.length === 4 && rows[1].items.length === 4
+              && [0, 1, 2, 3].every(i => Math.abs(rows[0].items[i].left - rows[1].items[i].left) <= 1.5);
+            const minButtonW = Math.min(...buttons.map(b => b.getBoundingClientRect().width));
+            const minButtonH = Math.min(...buttons.map(b => b.getBoundingClientRect().height));
+            const pillH = el.querySelector('.reactions-reaction button').getBoundingClientRect().height;
+            const triggerH = el.querySelector('.reaction-picker-trigger').getBoundingClientRect().height;
+            const frameRect = frame.getBoundingClientRect();
+            const viewRect = view.getBoundingClientRect();
+            return JSON.stringify({
+              rowCounts,
+              aligned,
+              noClip: content.scrollWidth <= frame.clientWidth,
+              withinView: frameRect.right <= viewRect.right + 0.5,
+              minButtonSizeOk: minButtonW >= 31.5 && minButtonH >= 31.5,
+              pillMatchesTrigger: Math.abs(pillH - triggerH) < 0.5,
+            });
+          }
+          """).string ?? ""
+        #expect(
+          narrowPicker == #"{"rowCounts":"4,4","aligned":true,"noClip":true,"withinView":true,"minButtonSizeOk":true,"pillMatchesTrigger":true}"#,
+          "320px picker 4×2 grid without overflow: \(narrowPicker)")
+        try await page.expectNoHorizontalOverflow()
         try await page.keyboard.press("Escape")
         try await expect(picker).toBeHidden()
         try await page.expectNoErrors()
@@ -262,7 +302,7 @@ struct ReactionsTests {
   @Test(arguments: [BrowserEngine.chrome])
   func mergedReactionsRowAndChipsWrapAndUnstackAcrossViewports(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch: ScratchCommit
     do { scratch = try ScratchCommit(owner: admin) }
@@ -440,7 +480,7 @@ struct ReactionsTests {
   @Test(arguments: [BrowserEngine.chrome])
   func fullFiveControlHumanFooterOrdersControlsAndOpensAnchorPopover(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch: ScratchCommit
     do { scratch = try ScratchCommit(owner: admin) }
@@ -579,5 +619,395 @@ struct ReactionsTests {
     removeLocutions()
     scratch.remove()
     try await admin.remove()
+  }
+
+  /// A delayed reaction POST (both when it succeeds and when it fails and
+  /// rolls back) preserves any reactors dialog opened while the mutation was
+  /// in flight, reconciles sibling dialogs immediately, and restores focus to
+  /// the opener button when the preserved dialog closes.
+  @Test(arguments: [BrowserEngine.chrome])
+  func delayedReactionPostAndRollbackPreserveOpenReactorsDialog(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+    let reader = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
+    let other: TestAdmin
+    do { other = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false) }
+    catch { try await reader.remove(after: error) }
+    let scratch: ScratchCommit
+    do { scratch = try ScratchCommit(owner: reader) }
+    catch {
+      try? await other.remove()
+      try await reader.remove(after: error)
+    }
+    let locutionID = UUID().uuidString
+    func removeLocution() {
+      _ = try? TestAdmin.query(
+        """
+        BEGIN;
+        DELETE FROM reactions WHERE reactable_id = '\(locutionID)';
+        DELETE FROM locutions WHERE id = '\(locutionID)';
+        COMMIT;
+        """)
+    }
+    do {
+      let readerID = try reader.column("id")
+      let otherID = try other.column("id")
+      _ = try TestAdmin.query(
+        """
+        BEGIN;
+        INSERT INTO locutions (id, locutable_type, locutable_id, author_id, content, created_at)
+          VALUES ('\(locutionID)', 'bibliographic_madrigal', '\(scratch.madrigalID)', '\(readerID)',
+                  'Check the catchword alignment on folio 2.', now());
+        INSERT INTO reactions (id, reactable_type, reactable_id, author_id, emoji, created_at)
+          VALUES (gen_random_uuid(), 'locution', '\(locutionID)', '\(readerID)', '🎉', now() - interval '2 hours'),
+                 (gen_random_uuid(), 'locution', '\(locutionID)', '\(otherID)', '🎉', now() - interval '1 hour'),
+                 (gen_random_uuid(), 'locution', '\(locutionID)', '\(otherID)', '👍', now());
+        COMMIT;
+        """)
+      try await withPage(engine, gnorium, viewport: .desktop, cookies: [reader.cookie]) { page in
+        try await page.addInitScript("""
+          if (location.hash === '#delayed-react-post-test') {
+            const RealFetch = window.fetch.bind(window);
+            window.__holdNextReactPost = false;
+            window.__failNextReactPost = false;
+            window.__heldReactPosts = [];
+            window.__reactPostDone = 0;
+
+            window.fetch = function(input, init) {
+              const url = typeof input === 'string' ? input : (input && input.url) || '';
+              const method = ((init && init.method) || 'GET').toUpperCase();
+              if (method === 'POST' && url.includes('/react/') && window.__holdNextReactPost) {
+                window.__holdNextReactPost = false;
+                const shouldFail = window.__failNextReactPost;
+                window.__failNextReactPost = false;
+                if (shouldFail) {
+                  return new Promise(resolve => {
+                    window.__heldReactPosts.push(() => {
+                      window.__reactPostDone += 1;
+                      resolve(new Response('error', { status: 500 }));
+                    });
+                  });
+                }
+                return RealFetch(input, init).then(async response => {
+                  const body = await response.text();
+                  await new Promise(resolve => { window.__heldReactPosts.push(resolve); });
+                  window.__reactPostDone += 1;
+                  return new Response(body, { status: response.status, headers: response.headers });
+                });
+              }
+              return RealFetch(input, init);
+            };
+
+            window.__releaseReactPost = (index) => {
+              const fn = window.__heldReactPosts[index];
+              if (!fn) return false;
+              fn();
+              return true;
+            };
+          }
+          """)
+        try await page.openHydrated(scratch.madrigalPath + "#delayed-react-post-test")
+        let locution = page.locator("#locution-\(locutionID)")
+        try await expect(locution.locator(".reaction-picker-trigger")).toHaveAttribute("data-picker-bound", "true")
+
+        let choice = { (emoji: String) in
+          let encoded = emoji.addingPercentEncoding(
+            withAllowedCharacters: CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
+          ) ?? emoji
+          return locution.locator(".reaction-picker-choices form[action$='/\(encoded)'] button")
+        }
+        let openDialog = page.locator(".reactions-reactors-dialog.dialog-view:modal")
+
+        // 1. Successful delayed POST preserves an open reactors dialog.
+        try await locution.locator(".reaction-picker-trigger").click()
+        try await expect(locution.locator(".reaction-picker-choices")).toBeVisible()
+        _ = try await page.evaluate("(() => { window.__holdNextReactPost = true; return true; })()", as: Bool.self)
+        try await choice("🚀").click()
+        let rocketPill = locution.locator(".reactions-reaction").filter(hasText: "🚀")
+        try await expect(rocketPill).toHaveCount(1)
+        let firstHeld = try await page.evaluate("""
+          (async () => {
+            for (let i = 0; i < 80 && window.__heldReactPosts.length < 1; i++) {
+              await new Promise(r => setTimeout(r, 50));
+            }
+            return window.__heldReactPosts.length === 1;
+          })()
+          """, as: Bool.self)
+        #expect(firstHeld, "First reaction POST must be held in flight")
+
+        let partyPill = locution.locator(".reactions-reaction").filter(hasText: "🎉")
+        try await partyPill.locator(".reactions-count-button").click()
+        try await expect(openDialog).toBeAttached()
+        try await expect(openDialog.locator(".reactors-view .table-tbody tr")).toHaveCount(2)
+        _ = try await page.evaluate("""
+          (() => {
+            const dlg = document.querySelector('.reactions-reactors-dialog.dialog-view:modal');
+            const btn = [...document.querySelectorAll('#locution-\(locutionID) .reactions-reaction')]
+              .find(p => p.querySelector('.reactions-emoji')?.textContent?.trim() === '🎉')
+              ?.querySelector('.reactions-count-button');
+            if (dlg) dlg.__preserveMarker = 'success-open-dialog';
+            if (btn) btn.__openerMarker = 'party-opener';
+            return Boolean(dlg && btn);
+          })()
+          """, as: Bool.self)
+
+        _ = try await page.evaluate("window.__releaseReactPost(0)", as: Bool.self)
+        try await expect(rocketPill.locator(".reactions-count-button")).toHaveAttribute("data-reactors-url")
+        _ = try await page.evaluate(
+          "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(1))))",
+          as: Int.self)
+
+        let survivedSuccess = try await page.evaluate("""
+          (() => {
+            const dlg = document.querySelector('.reactions-reactors-dialog.dialog-view:modal');
+            const btn = [...document.querySelectorAll('#locution-\(locutionID) .reactions-reaction')]
+              .find(p => p.querySelector('.reactions-emoji')?.textContent?.trim() === '🎉')
+              ?.querySelector('.reactions-count-button');
+            return Boolean(dlg && dlg.__preserveMarker === 'success-open-dialog'
+              && btn && btn.__openerMarker === 'party-opener');
+          })()
+          """, as: Bool.self)
+        #expect(survivedSuccess, "Open reactors dialog and opener button must survive successful delayed POST")
+
+        try await page.keyboard.press("Escape")
+        try await expect(openDialog).toHaveCount(0)
+        let focusBackAfterSuccess = try await page.evaluate(
+          "document.activeElement?.__openerMarker === 'party-opener'", as: Bool.self)
+        #expect(focusBackAfterSuccess, "Closing preserved dialog must restore focus to its live opener")
+
+        // The sibling 🚀 reactors dialog reconciled while 🎉 was open works immediately.
+        try await rocketPill.locator(".reactions-count-button").click()
+        try await expect(openDialog).toBeAttached()
+        try await expect(openDialog.locator(".reactors-view .table-tbody tr")).toHaveCount(1)
+        try await page.keyboard.press("Escape")
+        try await expect(openDialog).toHaveCount(0)
+
+        // 2. Failed delayed POST rollback also preserves an open reactors dialog.
+        try await locution.locator(".reaction-picker-trigger").click()
+        try await expect(locution.locator(".reaction-picker-choices")).toBeVisible()
+        _ = try await page.evaluate(
+          "(() => { window.__holdNextReactPost = true; window.__failNextReactPost = true; return true; })()",
+          as: Bool.self)
+        try await choice("👀").click()
+        let eyesPill = locution.locator(".reactions-reaction").filter(hasText: "👀")
+        try await expect(eyesPill).toHaveCount(1)
+        let secondHeld = try await page.evaluate("""
+          (async () => {
+            for (let i = 0; i < 80 && window.__heldReactPosts.length < 2; i++) {
+              await new Promise(r => setTimeout(r, 50));
+            }
+            return window.__heldReactPosts.length === 2;
+          })()
+          """, as: Bool.self)
+        #expect(secondHeld, "Second failing reaction POST must be held in flight")
+
+        try await partyPill.locator(".reactions-count-button").click()
+        try await expect(openDialog).toBeAttached()
+        _ = try await page.evaluate("""
+          (() => {
+            const dlg = document.querySelector('.reactions-reactors-dialog.dialog-view:modal');
+            if (dlg) dlg.__preserveMarker = 'rollback-open-dialog';
+            return Boolean(dlg);
+          })()
+          """, as: Bool.self)
+
+        _ = try await page.evaluate("window.__releaseReactPost(1)", as: Bool.self)
+        try await expect(locution.locator(".reactions-error")).toBeVisible()
+        try await expect(eyesPill).toHaveCount(0)
+
+        let survivedRollback = try await page.evaluate("""
+          (() => {
+            const dlg = document.querySelector('.reactions-reactors-dialog.dialog-view:modal');
+            return Boolean(dlg && dlg.__preserveMarker === 'rollback-open-dialog');
+          })()
+          """, as: Bool.self)
+        #expect(survivedRollback, "Open reactors dialog must survive rollback of a failed reaction POST")
+
+        try await page.keyboard.press("Escape")
+        try await expect(openDialog).toHaveCount(0)
+        let focusBackAfterRollback = try await page.evaluate(
+          "document.activeElement?.__openerMarker === 'party-opener'", as: Bool.self)
+        #expect(focusBackAfterRollback, "Closing dialog preserved through rollback must restore focus to its opener")
+        try await page.expectNoErrors()
+      }
+    } catch {
+      removeLocution()
+      scratch.remove()
+      try? await other.remove()
+      try await reader.remove(after: error)
+    }
+    removeLocution()
+    scratch.remove()
+    try await other.remove()
+    try await reader.remove()
+  }
+
+  /// Reconciling reaction chips by stable emoji key preserves live button
+  /// identities across sort-order changes so closing an open reactors dialog
+  /// restores focus to the reordered chip; replacing an opener restores focus
+  /// by `data-reactors-host`; and removing the chip entirely falls back focus
+  /// to the enclosing `.reaction-picker-trigger`.
+  @Test(arguments: [BrowserEngine.chrome])
+  func reactionReorderingAndRemovalRestoreFocusWhenDialogCloses(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+    let reader = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
+    let other1: TestAdmin
+    do { other1 = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false) }
+    catch { try await reader.remove(after: error) }
+    let other2: TestAdmin
+    do { other2 = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false) }
+    catch {
+      try? await other1.remove()
+      try await reader.remove(after: error)
+    }
+    let scratch: ScratchCommit
+    do { scratch = try ScratchCommit(owner: reader) }
+    catch {
+      try? await other2.remove()
+      try? await other1.remove()
+      try await reader.remove(after: error)
+    }
+    let locutionID = UUID().uuidString
+    func removeLocution() {
+      _ = try? TestAdmin.query(
+        """
+        BEGIN;
+        DELETE FROM reactions WHERE reactable_id = '\(locutionID)';
+        DELETE FROM locutions WHERE id = '\(locutionID)';
+        COMMIT;
+        """)
+    }
+    do {
+      let readerID = try reader.column("id")
+      let other1ID = try other1.column("id")
+      let other2ID = try other2.column("id")
+      _ = try TestAdmin.query(
+        """
+        BEGIN;
+        INSERT INTO locutions (id, locutable_type, locutable_id, author_id, content, created_at)
+          VALUES ('\(locutionID)', 'bibliographic_madrigal', '\(scratch.madrigalID)', '\(readerID)',
+                  'Verify signature marks across the opening gathering.', now());
+        INSERT INTO reactions (id, reactable_type, reactable_id, author_id, emoji, created_at)
+          VALUES (gen_random_uuid(), 'locution', '\(locutionID)', '\(readerID)', '🎉', now() - interval '3 hours'),
+                 (gen_random_uuid(), 'locution', '\(locutionID)', '\(other1ID)', '🎉', now() - interval '2 hours'),
+                 (gen_random_uuid(), 'locution', '\(locutionID)', '\(other1ID)', '👍', now() - interval '1 hour'),
+                 (gen_random_uuid(), 'locution', '\(locutionID)', '\(other1ID)', '❤️', now());
+        COMMIT;
+        """)
+      try await withPage(engine, gnorium, viewport: .desktop, cookies: [reader.cookie]) { page in
+        try await page.openHydrated(scratch.madrigalPath)
+        let locution = page.locator("#locution-\(locutionID)")
+        let openDialog = page.locator(".reactions-reactors-dialog.dialog-view:modal")
+        try await expect(locution.locator(".reactions-reaction")).toHaveCount(3)
+        try await expect(locution.locator(".reactions-reaction").nth(0).locator(".reactions-emoji")).toHaveText("🎉")
+        try await expect(locution.locator(".reactions-reaction").nth(1).locator(".reactions-emoji")).toHaveText("👍")
+        try await expect(locution.locator(".reactions-reaction").nth(2).locator(".reactions-emoji")).toHaveText("❤️")
+
+        // 1. Reorder chips while 🎉's reactors dialog is open (👍 rises to 3, ahead of 🎉 at 2).
+        _ = try await page.evaluate("""
+          (() => {
+            for (const pill of document.querySelectorAll('#locution-\(locutionID) .reactions-reaction')) {
+              const emoji = pill.querySelector('.reactions-emoji')?.textContent?.trim();
+              const btn = pill.querySelector('.reactions-count-button');
+              if (btn && emoji) btn.__emojiMarker = emoji;
+            }
+            return true;
+          })()
+          """, as: Bool.self)
+        let partyButton = locution.locator(".reactions-reaction").filter(hasText: "🎉").locator(".reactions-count-button")
+        try await partyButton.focus()
+        try await page.keyboard.press("Enter")
+        try await expect(openDialog).toBeAttached()
+        try await expect(openDialog.locator(".reactors-view .table-tbody tr")).toHaveCount(2)
+
+        _ = try TestAdmin.query(
+          """
+          INSERT INTO reactions (id, reactable_type, reactable_id, author_id, emoji, created_at)
+            VALUES (gen_random_uuid(), 'locution', '\(locutionID)', '\(readerID)', '👍', now()),
+                   (gen_random_uuid(), 'locution', '\(locutionID)', '\(other2ID)', '👍', now());
+          """)
+        _ = try await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        try await expect(locution.locator(".reactions-reaction").nth(0).locator(".reactions-emoji")).toHaveText("👍")
+        try await expect(locution.locator(".reactions-reaction").nth(0).locator(".reactions-count")).toHaveText("3")
+        try await expect(locution.locator(".reactions-reaction").nth(1).locator(".reactions-emoji")).toHaveText("🎉")
+        try await expect(openDialog).toBeAttached()
+
+        let liveIdentitiesPreserved = try await page.evaluate("""
+          (() => {
+            const pills = [...document.querySelectorAll('#locution-\(locutionID) .reactions-reaction')];
+            return pills.length === 3
+              && pills[0].querySelector('.reactions-count-button')?.__emojiMarker === '👍'
+              && pills[1].querySelector('.reactions-count-button')?.__emojiMarker === '🎉'
+              && pills[2].querySelector('.reactions-count-button')?.__emojiMarker === '❤️';
+          })()
+          """, as: Bool.self)
+        #expect(liveIdentitiesPreserved, "Emoji-keyed chip reconciliation must preserve live button identities on reorder")
+
+        try await page.keyboard.press("Escape")
+        try await expect(openDialog).toHaveCount(0)
+        let focusedReorderedParty = try await page.evaluate(
+          "document.activeElement?.isConnected && document.activeElement?.__emojiMarker === '🎉'", as: Bool.self)
+        #expect(focusedReorderedParty, "Escape must restore focus to the reordered 🎉 count button")
+
+        // 2. Replace the opener node with a new button carrying the same data-reactors-host:
+        //    DialogView must resolve the replacement by data-reactors-host on close.
+        let thumbsButton = locution.locator(".reactions-reaction").filter(hasText: "👍").locator(".reactions-count-button")
+        try await thumbsButton.focus()
+        try await page.keyboard.press("Enter")
+        try await expect(openDialog).toBeAttached()
+        let hostID = try await page.evaluate("""
+          (() => {
+            const btn = [...document.querySelectorAll('#locution-\(locutionID) .reactions-reaction')]
+              .find(p => p.querySelector('.reactions-emoji')?.textContent?.trim() === '👍')
+              ?.querySelector('.reactions-count-button');
+            if (!btn) return '';
+            const id = btn.getAttribute('data-reactors-host') || '';
+            const clone = btn.cloneNode(true);
+            clone.__replacementMarker = 'thumbs-replacement';
+            btn.replaceWith(clone);
+            return id;
+          })()
+          """, as: String.self)
+        #expect(!hostID.isEmpty)
+        try await page.keyboard.press("Escape")
+        try await expect(openDialog).toHaveCount(0)
+        let focusedReplacement = try await page.evaluate(
+          "document.activeElement?.isConnected && document.activeElement?.__replacementMarker === 'thumbs-replacement'",
+          as: Bool.self)
+        #expect(focusedReplacement, "Disconnected opener with surviving data-reactors-host must focus replacement button")
+
+        // 3. Remove ❤️ completely while its reactors dialog is open: Escape must fall back
+        //    focus to the enclosing `.reaction-picker-trigger` and prune the deferred dialog.
+        let heartButton = locution.locator(".reactions-reaction").filter(hasText: "❤️").locator(".reactions-count-button")
+        try await heartButton.focus()
+        try await page.keyboard.press("Enter")
+        try await expect(openDialog).toBeAttached()
+        try await expect(openDialog.locator(".reactors-view .table-tbody tr")).toHaveCount(1)
+
+        _ = try TestAdmin.query(
+          "DELETE FROM reactions WHERE reactable_id = '\(locutionID)' AND emoji = '❤️';")
+        _ = try await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        try await expect(locution.locator(".reactions-reaction")).toHaveCount(2)
+        try await expect(openDialog).toBeAttached()
+
+        try await page.keyboard.press("Escape")
+        try await expect(openDialog).toHaveCount(0)
+        try await expect(locution.locator(".reaction-picker-trigger")).toBeFocused()
+        try await expect(locution.locator(".reactions-dialogs > .modal-dialog-view")).toHaveCount(2)
+        try await page.expectNoErrors()
+      }
+    } catch {
+      removeLocution()
+      scratch.remove()
+      try? await other2.remove()
+      try? await other1.remove()
+      try await reader.remove(after: error)
+    }
+    removeLocution()
+    scratch.remove()
+    try await other2.remove()
+    try await other1.remove()
+    try await reader.remove()
   }
 }

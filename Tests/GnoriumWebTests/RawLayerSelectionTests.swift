@@ -27,7 +27,7 @@ struct RawLayerSelectionTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aDragPastThePanesEdgeScrollsItAndExtendsTheSelection(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
     defer { commit.remove() }

@@ -7,7 +7,7 @@ import WebTestsTesting
 struct SponsorLayoutTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func publicReadingOfWhatSponsorsGave(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     guard let path = ProcessInfo.processInfo.environment["GNORIUM_SPONSOR_FIXTURE_PATH"],
       FileManager.default.fileExists(atPath: path) else {
       try Test.cancel("Export the actual SponsorGnoriumView fixture first.")
@@ -18,6 +18,9 @@ struct SponsorLayoutTests {
     defer { try? FileManager.default.removeItem(at: file) }
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated("/\(name)")
+      #expect(
+        try await page.evaluate("new URL(document.baseURI).origin === location.origin", as: Bool.self),
+        "Public sponsorship fixture must inherit managed server origin, not localhost:8080")
       try await expect(page.locator(".sponsor-content h1")).toHaveText("Sponsor Gnorium")
       try await expect(page.locator(".sponsor-content h2").first).toHaveText("Sponsorship")
       try await expect(page.locator(".sponsor-content")).toContainText("Online sponsorship is not available yet")

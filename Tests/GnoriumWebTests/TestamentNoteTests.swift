@@ -19,7 +19,7 @@ struct TestamentNoteTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aNodesNoteStandsAboveItsMetadata(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let work = try ScratchWork(owner: admin)
     do {
@@ -89,7 +89,7 @@ struct TestamentNoteTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func notesAreFiledAndRevised(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let suffix = String(UUID().uuidString.prefix(8)).lowercased()
     let path = "/web-tests-notes-\(suffix)"
@@ -258,7 +258,7 @@ struct TestamentNoteTests {
   @Test(arguments: [BrowserEngine.chrome], [Layout.desktop])
   func anAmendmentFilesItsNote(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
@@ -327,7 +327,7 @@ struct TestamentNoteTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aWordsRootNoteIsFiledAndRevised(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let title = "webtestsnote\(String(UUID().uuidString.prefix(8)).lowercased().filter(\.isLetter))"
     let rootNote = "Recorded first in the scratch tests."

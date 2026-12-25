@@ -15,7 +15,7 @@ struct DistinctionTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aSentimentsDistinctionStandsAboveItsQuotes(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     // Its quote is in a scratch testament (`QuoteTests`).
     let testament = try ScratchTestament(owner: admin, tei: QuoteTests.tei)

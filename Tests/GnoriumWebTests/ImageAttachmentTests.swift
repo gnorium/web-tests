@@ -7,7 +7,7 @@ import WebTestsTesting
 struct ImageAttachmentTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func boundedInlineImageUsesResultDatum(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     guard let path = ProcessInfo.processInfo.environment["GNORIUM_IMAGE_FIXTURE_PATH"],
       FileManager.default.fileExists(atPath: path) else {
       try Test.cancel("Export the actual ComputoriumSessionView image fixture first.")
@@ -40,7 +40,7 @@ struct ImageAttachmentTests {
   }
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func liveToolImageHydratesAfterInsertion(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let work = try ScratchWork(owner: admin)

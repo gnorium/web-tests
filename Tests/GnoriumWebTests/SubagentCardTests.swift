@@ -13,7 +13,7 @@ import WebTestsTesting
 struct SubagentCardTests {
   @Test(arguments: [BrowserEngine.chrome])
   func theSpawnCallLeadsToTheSubagentsPage(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let work = try ScratchWork(owner: admin)
@@ -79,7 +79,7 @@ struct SubagentCardTests {
 
   @Test(arguments: [BrowserEngine.chrome])
   func theWorkersPageSaysYieldedTasks(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     do {

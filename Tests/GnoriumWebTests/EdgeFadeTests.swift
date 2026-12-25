@@ -37,8 +37,14 @@ struct EdgeFadeTests {
     let ellipses: [String]
     /// Boxes whose fade disagrees with their overflow.
     let wrong: [String]
-    /// Boxes that are buttons or tab stops: none should be, on any device.
+    /// Non-plain-expandable boxes that wrongly became buttons or tab stops:
+    /// link-bearing, control-enclosed, non-expandable, and non-overflowing
+    /// boxes must never add duplicate tab stops.
     let buttons: Int
+    /// Overflowing plain-text expandable boxes missing keyboard-disclosure
+    /// semantics (`data-edge-fade-kbd`, `role="button"`, `tabindex="0"`, and
+    /// synchronized `aria-expanded`).
+    let missingKbd: [String]
   }
 
   /// Reads the fade of every shown box under `scope`.
@@ -49,11 +55,17 @@ struct EdgeFadeTests {
         const shown = (e) => e.getClientRects().length > 0
         // An input draws its fade over itself, not as a mask: checked apart.
         const boxes = [...document.querySelectorAll('\(scope) [data-edge-fade-view]:not(input)')].filter(shown)
+        const controls = "a, button, label, summary, select, [role='link'], [role='option'], [role='menuitem'], [role='tab'], [role='combobox'], [role='checkbox'], [role='radio'], [role='switch'], [role='button']:not([data-edge-fade-view])"
         const faded = (e) => {
           const s = getComputedStyle(e)
           return (s.maskImage || '').includes('gradient') || (s.webkitMaskImage || '').includes('gradient')
         }
         const over = (e) => e.scrollWidth > e.clientWidth
+        const isPlainExpandable = (e) =>
+          e.getAttribute('data-edge-fade-view') === 'expand'
+          && (e.getAttribute('data-overflowing') === 'true' || e.getAttribute('data-edge-fade-expanded') === 'true')
+          && !e.querySelector(controls)
+          && !e.closest(controls)
         return {
           boxes: boxes.length,
           overflowing: boxes.filter(over).length,
@@ -63,7 +75,15 @@ struct EdgeFadeTests {
           wrong: boxes.filter((e) => e.getAttribute('data-edge-fade-expanded') !== 'true')
             .filter((e) => over(e) !== faded(e))
             .map((e) => (over(e) ? 'unfaded: ' : 'faded: ') + e.className.toString() + ' ' + e.textContent.trim().slice(0, 60)),
-          buttons: boxes.filter((e) => e.getAttribute('role') === 'button' || e.tabIndex >= 0).length,
+          buttons: boxes.filter((e) => !isPlainExpandable(e) && (e.getAttribute('role') === 'button' || e.tabIndex >= 0)).length,
+          missingKbd: boxes
+            .filter((e) => isPlainExpandable(e) && (
+              e.getAttribute('data-edge-fade-kbd') !== 'true'
+              || e.getAttribute('role') !== 'button'
+              || e.tabIndex !== 0
+              || e.getAttribute('aria-expanded') !== (e.getAttribute('data-edge-fade-expanded') === 'true' ? 'true' : 'false')
+            ))
+            .map((e) => e.className.toString() + ' ' + e.textContent.trim().slice(0, 60)),
         }
       })()
       """, as: Report.self)
@@ -73,7 +93,7 @@ struct EdgeFadeTests {
   /// after the page settles.
   static func settledReport(_ page: Page, _ scope: String) async throws -> Report {
     var report = try await Self.report(page, scope)
-    for _ in 0..<25 where !report.wrong.isEmpty {
+    for _ in 0..<25 where !report.wrong.isEmpty || !report.missingKbd.isEmpty {
       try await Task.sleep(for: .milliseconds(200))
       report = try await Self.report(page, scope)
     }
@@ -186,7 +206,8 @@ struct EdgeFadeTests {
         let report = try await Self.settledReport(page, "body")
         #expect(report.ellipses.isEmpty, "\(path): text-overflow: ellipsis on \(report.ellipses)")
         #expect(report.wrong.isEmpty, "\(path): the fade disagrees with the overflow on \(report.wrong)")
-        #expect(report.buttons == 0, "\(path): \(report.buttons) faded values are buttons or tab stops")
+        #expect(report.buttons == 0, "\(path): \(report.buttons) non-plain faded values are buttons or tab stops")
+        #expect(report.missingKbd.isEmpty, "\(path): plain overflowing expandable values missing keyboard disclosure: \(report.missingKbd)")
         try await Self.screenshots(page, Self.slug(path), layout)
       }
     }
@@ -323,10 +344,11 @@ struct EdgeFadeTests {
       """, as: Scrolling.self)
   }
 
-  /// A faded value scrolls sideways, with no scrollbar, and its fades follow
-  /// the scroll: the end's while more remains, the start's once scrolled.
-  /// It is no tab stop and no button, and a click or a tap on it wraps it
-  /// whole at any width.
+  /// A faded plain-text value scrolls sideways, with no scrollbar, and its
+  /// fades follow the scroll: the end's while more remains, the start's once
+  /// scrolled. Because it holds no focusable descendant, it is keyboard-reachable
+  /// as a disclosure button (`tabindex="0"`, `role="button"`, `aria-expanded`),
+  /// and a click or a tap on it wraps it whole at any width.
   /// One datum (its value made long on the page) and one table cell.
   @Test(arguments: gnorium.engines, Layout.allCases)
   func aFadedValueScrollsAndItsFadesFollow(engine: BrowserEngine, layout: Layout) async throws {
@@ -343,7 +365,7 @@ struct EdgeFadeTests {
           (() => {
             // The record's metadata is folded at first: open it, as a reader would,
             // before looking for a visible plain datum value.
-            const candidates = [...document.querySelectorAll('.datum-text')].filter((e) => !e.querySelector('a'))
+            const candidates = [...document.querySelectorAll('.datum-text')].filter((e) => !e.querySelector('a, button, [role]'))
             const e = candidates.find((e) => e.getClientRects().length > 0) || candidates[0]
             if (!e) return false
             const folded = e.closest('details:not([open])')
@@ -361,7 +383,7 @@ struct EdgeFadeTests {
             // A plain cell (no link) that already overflows its column; else
             // one made long, where the column is held to its width.
             const plain = [...document.querySelectorAll('.table-view td [data-edge-fade-view="expand"]')]
-              .filter((e) => e.getClientRects().length > 0 && !e.querySelector('a') && !e.closest('a'))
+              .filter((e) => e.getClientRects().length > 0 && !e.querySelector('a, button, [role]') && !e.closest('a, button, [role]'))
             const e = plain.find((e) => e.getAttribute('data-overflowing') === 'true') || plain[0]
             if (!e) return false
             if (e.getAttribute('data-overflowing') !== 'true') e.textContent = '\(long)'
@@ -385,8 +407,10 @@ struct EdgeFadeTests {
         #expect(state.scrolls, "\(path): the value does not scroll sideways")
         #expect(state.scrollbar == 0, "\(path): a scrollbar \(state.scrollbar) tall is drawn")
         #expect(state.startFade == "0px" && state.endFade != "0px", "\(path): fades \(state.startFade) / \(state.endFade) at rest")
-        #expect(state.tabindex == "-1", "\(path): the value's tabindex is \(state.tabindex ?? "none")")
-        try await expect(box).not.toHaveAttribute("role")
+        #expect(state.tabindex == "0", "\(path): plain expandable value's tabindex is \(state.tabindex ?? "none")")
+        try await expect(box).toHaveAttribute("role", "button")
+        try await expect(box).toHaveAttribute("aria-expanded", "false")
+        try await expect(box).toHaveAttribute("data-edge-fade-kbd", "true")
 
         // Partway: both edges hide some of it.
         _ = try await box.evaluate("(e) => { e.scrollLeft = (e.scrollWidth - e.clientWidth) / 2 * (getComputedStyle(e).direction === 'rtl' ? -1 : 1) }")
@@ -416,13 +440,101 @@ struct EdgeFadeTests {
           let y = try #require(middle.array?[1].double)
           try await Self.press(page, x, y, viewport)
           try await expect(box).toHaveAttribute("data-edge-fade-expanded", "true")
+          try await expect(box).toHaveAttribute("aria-expanded", "true")
           let whole = try await box.evaluate("(e) => e.scrollWidth <= e.clientWidth")
           #expect(whole.bool == true, "\(path): an expanded value still overflows")
           try await Self.press(page, x, y, viewport)
           try await expect(box).toHaveAttribute("data-edge-fade-expanded", "false")
+          try await expect(box).toHaveAttribute("aria-expanded", "false")
           #expect(try await page.url().hasSuffix(path), "\(path): a tap on the value followed a link")
         }
       }
+    }
+  }
+
+  /// Audit #21 #15: an overflowing plain-text table cell is reachable via Tab
+  /// with a visible `:focus-visible` outline, toggles via Enter/Space with
+  /// synchronized `aria-expanded`, and removes its tab stop & button semantics
+  /// once it no longer overflows, while link-bearing cells stay at
+  /// `tabindex="-1"` with no `role` (zero duplicate tab stops).
+  @Test(arguments: [BrowserEngine.chrome])
+  func aFadedPlainCellDisclosesViaKeyboardAndCleansUpWhenNotOverflowing(engine: BrowserEngine) async throws {
+    try gnorium.requireEngine(engine)
+    try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine)) { page in
+      try await page.openHydrated("/biblio-records")
+      try await page.expectNoErrors()
+      _ = try await Self.settledReport(page, ".table-view")
+
+      // Verify link-bearing overflowing cell keeps tabindex="-1" and no button role.
+      let linkCellOK = try await page.evaluate(
+        """
+        (() => {
+          const box = [...document.querySelectorAll('.table-view td [data-edge-fade-view="expand"]')]
+            .find((e) => e.getClientRects().length > 0 && e.getAttribute('data-overflowing') === 'true' && (e.querySelector('a') || e.closest('a')))
+          if (!box) return true
+          return box.getAttribute('tabindex') === '-1'
+            && !box.hasAttribute('role')
+            && !box.hasAttribute('aria-expanded')
+            && !box.hasAttribute('data-edge-fade-kbd')
+        })()
+        """, as: Bool.self)
+      #expect(linkCellOK, "Link-bearing overflowing cells must stay tabindex='-1' with no button role")
+
+      // Prepare an overflowing plain-text cell and verify keyboard disclosure.
+      let long = String(repeating: "plain-cell-keyboard-disclosure-", count: 8)
+      let prepared = try await page.evaluate(
+        """
+        (() => {
+          const plain = [...document.querySelectorAll('.table-view td [data-edge-fade-view="expand"]')]
+            .filter((e) => e.getClientRects().length > 0 && !e.querySelector('a, button, [role]') && !e.closest('a, button, [role]'))
+          const e = plain.find((e) => e.getAttribute('data-overflowing') === 'true') || plain[0]
+          if (!e) return false
+          e.textContent = '\(long)'
+          e.setAttribute('data-test-kbd-plain', 'true')
+          e.scrollIntoView({ block: 'center', inline: 'center' })
+          return true
+        })()
+        """, as: Bool.self)
+      try #require(prepared, "Expected a visible plain-text table cell on /biblio-records")
+
+      let box = page.locator("[data-test-kbd-plain]")
+      try await expect(box).toHaveAttribute("data-overflowing", "true")
+      try await expect(box).toHaveAttribute("data-edge-fade-kbd", "true")
+      try await expect(box).toHaveAttribute("tabindex", "0")
+      try await expect(box).toHaveAttribute("role", "button")
+      try await expect(box).toHaveAttribute("aria-expanded", "false")
+
+      // Arrive via keyboard Tab/Shift+Tab so `:focus-visible` matches and draws a focus ring.
+      _ = try await box.evaluate("(e) => e.focus()")
+      try await page.keyboard.press("Tab")
+      try await page.keyboard.press("Shift+Tab")
+      let focusState = try await box.evaluate(
+        "(e) => ({ active: document.activeElement === e, focusVisible: e.matches(':focus-visible'), outlineStyle: getComputedStyle(e).outlineStyle })"
+      )
+      #expect(focusState.object?["active"]?.bool == true, "Shift+Tab must return focus to the plain-text cell")
+      #expect(focusState.object?["focusVisible"]?.bool == true, "Plain-text cell must match :focus-visible on keyboard arrival")
+      #expect(focusState.object?["outlineStyle"]?.string != "none", "Focused plain-text cell must display a visible focus ring")
+
+      // Enter expands the cell whole and updates aria-expanded="true".
+      try await page.keyboard.press("Enter")
+      try await expect(box).toHaveAttribute("data-edge-fade-expanded", "true")
+      try await expect(box).toHaveAttribute("aria-expanded", "true")
+      let whole = try await box.evaluate("(e) => e.scrollWidth <= e.clientWidth")
+      #expect(whole.bool == true, "Expanded plain-text cell must show its entire text without overflow")
+
+      // Space folds it back and updates aria-expanded="false".
+      try await page.keyboard.press("Space")
+      try await expect(box).toHaveAttribute("data-edge-fade-expanded", "false")
+      try await expect(box).toHaveAttribute("aria-expanded", "false")
+
+      // Once the cell fits without overflowing, remove all keyboard-disclosure attributes and tab stop.
+      _ = try await box.evaluate("(e) => { e.textContent = 'Fit'; window.dispatchEvent(new Event('resize')); }")
+      try await expect(box).not.toHaveAttribute("data-overflowing")
+      try await expect(box).not.toHaveAttribute("data-edge-fade-kbd")
+      try await expect(box).not.toHaveAttribute("role")
+      try await expect(box).not.toHaveAttribute("aria-expanded")
+      try await expect(box).not.toHaveAttribute("tabindex")
+      try await page.expectNoErrors()
     }
   }
 

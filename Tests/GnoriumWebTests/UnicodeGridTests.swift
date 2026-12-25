@@ -14,7 +14,7 @@ struct UnicodeGridTests {
 
   @Test
   func brandAndSearchKeepTheirInsetsOnSmallPhones() async throws {
-    guard gnorium.engines.contains(.chrome) else { return }
+    try gnorium.requireEngine(.chrome)
     try await withPage(.chrome, gnorium, viewport: .init(width: 320, height: 568)) { page in
       try await page.openHydrated("/")
       for width in [320, 375, 1400] {
@@ -51,7 +51,7 @@ struct UnicodeGridTests {
 
   @Test
   func fitsSixKAndShrinksBackToPhone() async throws {
-    guard gnorium.engines.contains(.chrome) else { return }
+    try gnorium.requireEngine(.chrome)
     try await withPage(.chrome, gnorium, viewport: .init(width: 3008, height: 1692)) { page in
       try await page.openHydrated("/")
       for (width, height) in [(3008, 1692), (6016, 3384), (390, 844)] {

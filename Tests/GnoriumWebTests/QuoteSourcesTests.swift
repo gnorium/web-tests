@@ -204,7 +204,7 @@ struct QuoteSourcesTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aPendingQuoteReadsAsAnyQuote(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     var holder: ScratchOverture?
     do {
@@ -322,7 +322,7 @@ struct QuoteSourcesTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aRecordsTextPaneTakesTheQuote(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     var testament: ScratchTestament?
     func clean() async throws {

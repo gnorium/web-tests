@@ -67,7 +67,7 @@ struct ChangedPageCanvasTests {
   @Test(arguments: [BrowserEngine.chrome])
   func theArchivedCopyZoomsAndPansAsTheLiveCanvas(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let base = fixture.baseURL
@@ -240,7 +240,7 @@ struct ChangedPageCanvasTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aChangedPageShowsWhatWasSentOrItsTextAloneNeverItsImageNow(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let base = fixture.baseURL

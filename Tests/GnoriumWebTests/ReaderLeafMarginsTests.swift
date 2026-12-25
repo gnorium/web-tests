@@ -207,7 +207,7 @@ struct ReaderLeafMarginsTests {
 
   @Test(arguments: ReaderLeafMarginsTests.sizes, ReaderLeafMarginsTests.frames)
   func theTraceStandsInItsLeafWithItsScansMargins(size: Viewport, frame: Frame) async throws {
-    guard gnorium.engines.contains(.chrome) else { return }
+    try gnorium.requireEngine(.chrome)
     if let path = ProcessInfo.processInfo.environment["READER_LEAF_PAGE"] {
       try await measure(size, frame, "\(path)?frame=\(frame.number)")
       return

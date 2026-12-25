@@ -38,7 +38,7 @@ struct SlidingPillTests {
 
   @Test(arguments: [BrowserEngine.chrome])
   func anInterruptedSlideEndsUnderTheSelectedTab(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: .desktop) { page in
       try await page.openHydrated("/users/gnorium")
       let list = page.locator(".user-profile-work .tabs-list")
@@ -104,7 +104,7 @@ struct SlidingPillTests {
   /// selected tab, its label whole on it.
   @Test(arguments: [BrowserEngine.chrome])
   func aTabHoveredMidSlideStaysUnderThePill(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: .desktop) { page in
       try await page.openHydrated("/users/gnorium")
       try await expect(page.locator(".user-profile-work .tabs-list")).toHaveAttribute("data-sliding-pill", "ready")

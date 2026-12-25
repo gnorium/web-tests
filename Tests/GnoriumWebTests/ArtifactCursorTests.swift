@@ -12,7 +12,7 @@ struct ArtifactCursorTests {
   @Test(arguments: [BrowserEngine.chrome])
   func theRenderedPaneShowsTheHandWhereItPans(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
     defer { commit.remove() }
@@ -61,7 +61,7 @@ struct ArtifactCursorTests {
   @Test(arguments: [BrowserEngine.chrome])
   func reflowedThePaneScrollsAsText(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
     defer { commit.remove() }
@@ -131,7 +131,7 @@ struct ArtifactCursorTests {
   @Test(arguments: [BrowserEngine.chrome, .safari])
   func asCodeThePaneIsATextPane(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
     defer { commit.remove() }

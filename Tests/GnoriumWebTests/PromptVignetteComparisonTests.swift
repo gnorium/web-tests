@@ -7,7 +7,10 @@ import WebTestsTesting
 struct PromptVignetteComparisonTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func checkboxSelectionEnablesBlueCompareAndNavigatesToStyledDiff(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine), ["localhost", "127.0.0.1"].contains(gnorium.baseURL.host ?? "") else { return }
+    try gnorium.requireEngine(engine)
+    guard ["localhost", "127.0.0.1"].contains(gnorium.baseURL.host ?? "") else {
+      try Test.cancel("Requires loopback baseURL.")
+    }
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let old = UUID().uuidString
     let new = UUID().uuidString

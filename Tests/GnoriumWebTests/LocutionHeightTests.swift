@@ -8,7 +8,7 @@ struct LocutionHeightTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aLongLocutionGrowsToItsContent(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let word = try ScratchWord(owner: admin, pending: true)
     let locution = UUID().uuidString

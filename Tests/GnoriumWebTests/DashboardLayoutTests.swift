@@ -7,7 +7,7 @@ import WebTestsTesting
 struct DashboardLayoutTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func visitorChartsUseTheFigureCardFrame(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated("/")
       let region = page.locator(".watchtower-visitors-view")
@@ -47,7 +47,7 @@ struct DashboardLayoutTests {
   @Test(arguments: [BrowserEngine.chrome])
   func promptsListArbitrationFirstAndNewLocutionsIsItsListsLength(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     do {
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
@@ -104,7 +104,7 @@ struct DashboardLayoutTests {
 
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func dashboardAndWorkerKeepGeometryAndExactAmounts(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     guard let dashboard = ProcessInfo.processInfo.environment["GNORIUM_DASHBOARD_FIXTURE_PATH"],
       let worker = ProcessInfo.processInfo.environment["GNORIUM_WORKER_VISUAL_FIXTURE_PATH"] else {
       try Test.cancel("Export styled DashboardLayoutFixtureTests fixtures first.")
@@ -187,7 +187,7 @@ struct DashboardLayoutTests {
   }
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func newRecordPopulatedFieldsAreGreenAndEmptyFieldsStayNeutral(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     guard let path = ProcessInfo.processInfo.environment["GNORIUM_NEW_RECORD_FIXTURE_PATH"] else {
       try Test.cancel("Export new record comparison fixture first.")
     }

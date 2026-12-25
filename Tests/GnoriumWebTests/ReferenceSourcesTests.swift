@@ -16,7 +16,7 @@ import WebTestsTesting
 struct ReferenceSourcesTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func thePageListsTheSourcesAndSearchesThem(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated("/reference-sources?language=eng")
       try await expect(page.locator("footer .footer-nav a[href='/reference-sources?language=eng']"))

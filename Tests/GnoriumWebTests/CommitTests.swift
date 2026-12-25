@@ -57,7 +57,7 @@ struct CommitTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func commitPostsTheObjectsOneProcess(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
@@ -172,7 +172,7 @@ struct CommitTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func refusedCommitSaysWhyWhenPressed(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)

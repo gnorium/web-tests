@@ -7,7 +7,7 @@ import WebTestsTesting
 struct ReviewNavigationTests {
   @Test(arguments: [BrowserEngine.chrome])
   func promptComparisonRetainsSelectionsAcrossServerPages(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let userID = try admin.column("id")
@@ -73,7 +73,7 @@ struct ReviewNavigationTests {
 
   @Test(arguments: [BrowserEngine.chrome])
   func baselineTimesSortByLocalClockAcrossMidnightAndNoon(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     // Seed a single baseline row in the isolated test DB so the Baselines page
     // renders its server-rendered table; only browser copies of its row change.
@@ -150,7 +150,7 @@ struct ReviewNavigationTests {
 
   @Test(arguments: [BrowserEngine.chrome])
   func replacingTestamentReadersReleasesDetachedKeyboardListeners(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let fixtures = try await FixtureServer.threePageManifest()
@@ -221,7 +221,7 @@ struct ReviewNavigationTests {
 
   @Test(arguments: [BrowserEngine.chrome])
   func pedigreeFigurantLinksOpenBothRecordKinds(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let line = try ScratchLine(owner: admin, links: 1)

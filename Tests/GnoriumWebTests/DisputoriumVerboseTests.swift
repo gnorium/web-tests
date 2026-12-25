@@ -13,7 +13,7 @@ import WebTestsTesting
 struct DisputoriumVerboseTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func anUnsavedReadingDoesNotStandInForScanEvidence(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await ScratchFirstPass.withSubmittedForm(failed: true) { pass in
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated("/mission-control/figurants/lexicographic/\(pass.figurantID)")
@@ -38,7 +38,7 @@ struct DisputoriumVerboseTests {
 
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func overtureRuleOpensOnlyRecordWorkAndRestoresDefaultMetadata(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await ScratchFirstPass.withSubmittedForm { pass in
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated("/mission-control/overtures/lexicographic/\(pass.overtureID)")
@@ -108,7 +108,7 @@ struct DisputoriumVerboseTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func computoriumVerboseLeavesThePedigreeAboveItClosed(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let work = try ScratchWork(owner: admin)
     let antiphonID = UUID().uuidString

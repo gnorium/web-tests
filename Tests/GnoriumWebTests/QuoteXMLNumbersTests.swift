@@ -59,7 +59,7 @@ struct QuoteXMLNumbersTests {
 
   @Test(arguments: [BrowserEngine.chrome])
   func aNewCitationsQuoteNumbersItsXMLFromOne(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium) { page in
       let form = "/mission-control/submit/testament"
       try await page.openHydrated(form)

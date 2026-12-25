@@ -12,7 +12,7 @@ import WebTestsTesting
 struct SubagentPromptNodeTests {
   @Test(arguments: [BrowserEngine.chrome])
   func theComparePageListsTheSubagentNodeLikeTheOthers(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let vignettes = try ScratchVignettes()
     defer { try? vignettes.remove() }

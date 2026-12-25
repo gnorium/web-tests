@@ -172,6 +172,7 @@ struct WebTestServerIsolationTests {
       "WEB_TESTS_SERVER_DEEPSEEK_API_KEY": "sk-never-allowed",
       "WEB_TESTS_SERVER_RAZORPAY_SPONSORSHIP_ENABLED": "true",
       "WEB_TESTS_SERVER_GNORIUM_WEB_TESTS_RUN_ID": "spoofed-run-id",
+      "WEB_TESTS_SERVER_GNORIUM_RELEASE_ID": "spoofed-release-id",
     ]
 
     let effective = WebTestServer.Harness.serveEnvironment(
@@ -202,6 +203,7 @@ struct WebTestServerIsolationTests {
     #expect(effective["DEEPSEEK_API_KEY"] == nil)
     #expect(effective["RAZORPAY_SPONSORSHIP_ENABLED"] == "false")
     #expect(effective[WebTestServer.Harness.runIDEnvironmentKey] == runID)
+    #expect(effective[WebTestServer.Harness.releaseIDEnvironmentKey] == "web-tests-\(runID)")
 
     #expect(
       WebTestServer.Harness.validateServeEnvironment(
@@ -215,10 +217,168 @@ struct WebTestServerIsolationTests {
         tamperedDB, expectedDatabase: database, expectedPort: port,
         runDirectory: runDir, runID: runID, quotes: nil) != nil)
 
+    var tamperedRelease = effective
+    tamperedRelease["GNORIUM_RELEASE_ID"] = "dev"
+    #expect(
+      WebTestServer.Harness.validateServeEnvironment(
+        tamperedRelease, expectedDatabase: database, expectedPort: port,
+        runDirectory: runDir, runID: runID, quotes: nil) != nil)
+
+    var missingRelease = effective
+    missingRelease["GNORIUM_RELEASE_ID"] = nil
+    #expect(
+      WebTestServer.Harness.validateServeEnvironment(
+        missingRelease, expectedDatabase: database, expectedPort: port,
+        runDirectory: runDir, runID: runID, quotes: nil) != nil)
+
     #expect(
       WebTestServer.Harness.validateServeEnvironment(
         effective, expectedDatabase: database, expectedPort: 8080,
         runDirectory: runDir, runID: runID, quotes: nil) != nil)
+  }
+
+  @Test
+  func healthResponseValidatorsRequireRunIdentityAndExactPayload() {
+    let expectedRelease = "web-tests-RUN-ID-1234"
+
+    // Swift server /health: requires 200, "OK", and case-insensitive X-Gnorium-Release match.
+    #expect(
+      WebTestServer.Harness.isExpectedServerHealthResponse(
+        statusCode: 200,
+        headers: ["X-Gnorium-Release": expectedRelease],
+        body: Data("OK".utf8),
+        expectedReleaseID: expectedRelease))
+    #expect(
+      WebTestServer.Harness.isExpectedServerHealthResponse(
+        statusCode: 200,
+        headers: ["x-gnorium-release": expectedRelease],
+        body: Data("OK\n".utf8),
+        expectedReleaseID: expectedRelease))
+
+    // Reject foreign 404, missing/wrong release header, 503 SCHEMA_NOT_READY, and wrong body.
+    #expect(
+      !WebTestServer.Harness.isExpectedServerHealthResponse(
+        statusCode: 404,
+        headers: ["X-Gnorium-Release": expectedRelease],
+        body: Data("OK".utf8),
+        expectedReleaseID: expectedRelease))
+    #expect(
+      !WebTestServer.Harness.isExpectedServerHealthResponse(
+        statusCode: 404,
+        headers: [:],
+        body: Data("Not Found".utf8),
+        expectedReleaseID: expectedRelease))
+    #expect(
+      !WebTestServer.Harness.isExpectedServerHealthResponse(
+        statusCode: 200,
+        headers: [:],
+        body: Data("OK".utf8),
+        expectedReleaseID: expectedRelease))
+    #expect(
+      !WebTestServer.Harness.isExpectedServerHealthResponse(
+        statusCode: 200,
+        headers: ["X-Gnorium-Release": "dev"],
+        body: Data("OK".utf8),
+        expectedReleaseID: expectedRelease))
+    #expect(
+      !WebTestServer.Harness.isExpectedServerHealthResponse(
+        statusCode: 200,
+        headers: ["X-Gnorium-Release": "web-tests-OTHER-RUN"],
+        body: Data("OK".utf8),
+        expectedReleaseID: expectedRelease))
+    #expect(
+      !WebTestServer.Harness.isExpectedServerHealthResponse(
+        statusCode: 503,
+        headers: ["X-Gnorium-Release": expectedRelease],
+        body: Data("SCHEMA_NOT_READY".utf8),
+        expectedReleaseID: expectedRelease))
+    #expect(
+      !WebTestServer.Harness.isExpectedServerHealthResponse(
+        statusCode: 200,
+        headers: ["X-Gnorium-Release": expectedRelease],
+        body: Data("SCHEMA_NOT_READY".utf8),
+        expectedReleaseID: expectedRelease))
+    #expect(
+      !WebTestServer.Harness.isExpectedServerHealthResponse(
+        statusCode: 200,
+        headers: ["X-Gnorium-Release": expectedRelease],
+        body: Data("OK".utf8),
+        expectedReleaseID: ""))
+
+    // Quotes /health: requires 200 and JSON {"status": "ok"}.
+    #expect(
+      WebTestServer.Harness.isExpectedQuotesHealthResponse(
+        statusCode: 200, body: Data(#"{"status":"ok"}"#.utf8)))
+    #expect(
+      WebTestServer.Harness.isExpectedQuotesHealthResponse(
+        statusCode: 200, body: Data(#"{ "status": "ok" }"#.utf8)))
+    #expect(
+      !WebTestServer.Harness.isExpectedQuotesHealthResponse(
+        statusCode: 401, body: Data(#"{"status":"ok"}"#.utf8)))
+    #expect(
+      !WebTestServer.Harness.isExpectedQuotesHealthResponse(
+        statusCode: 404, body: Data(#"{"status":"ok"}"#.utf8)))
+    #expect(
+      !WebTestServer.Harness.isExpectedQuotesHealthResponse(
+        statusCode: 503, body: Data(#"{"status":"ok"}"#.utf8)))
+    #expect(
+      !WebTestServer.Harness.isExpectedQuotesHealthResponse(
+        statusCode: 200, body: Data(#"{"status":"error"}"#.utf8)))
+    #expect(
+      !WebTestServer.Harness.isExpectedQuotesHealthResponse(
+        statusCode: 200, body: Data("OK".utf8)))
+    #expect(
+      !WebTestServer.Harness.isExpectedQuotesHealthResponse(
+        statusCode: 200, body: Data()))
+  }
+
+  @Test
+  func portLaunchRetryRecoversFromTransientEarlyExitAndStopsOnTimeoutOrExhaustion() {
+    var transientAttempts: [Int] = []
+    var retries: [String] = []
+    let recovered = WebTestServer.Harness.runWithPortRetry(
+      maxAttempts: 5,
+      onRetry: { retries.append($0) }
+    ) { (attempt) -> WebTestServer.Harness.PortLaunchAttempt<Int> in
+      transientAttempts.append(attempt)
+      if attempt < 3 {
+        return .exitedBeforeReady("eaddrinuse-\(attempt)")
+      }
+      return .ready(attempt)
+    }
+    if case .ready(let winningAttempt) = recovered {
+      #expect(winningAttempt == 3)
+    } else {
+      Issue.record("expected retry loop to recover on attempt 3")
+    }
+    #expect(transientAttempts == [1, 2, 3])
+    #expect(retries == ["eaddrinuse-1", "eaddrinuse-2"])
+
+    var exhaustedAttempts = 0
+    let exhausted = WebTestServer.Harness.runWithPortRetry(maxAttempts: 5) {
+      (attempt) -> WebTestServer.Harness.PortLaunchAttempt<Int> in
+      exhaustedAttempts += 1
+      return .exitedBeforeReady("exit-\(attempt)")
+    }
+    if case .failed(let detail) = exhausted {
+      #expect(detail == "exit-5")
+    } else {
+      Issue.record("expected retry loop to fail after 5 exits")
+    }
+    #expect(exhaustedAttempts == 5)
+
+    var timeoutAttempts = 0
+    let timedOut = WebTestServer.Harness.runWithPortRetry(maxAttempts: 5) {
+      (_) -> WebTestServer.Harness.PortLaunchAttempt<Int> in
+      timeoutAttempts += 1
+      return .timedOut("health-timeout")
+    }
+    if case .failed(let detail) = timedOut {
+      #expect(detail == "health-timeout")
+    } else {
+      Issue.record("expected timeout to fail without retrying")
+    }
+    #expect(timeoutAttempts == 1)
   }
 
   @Test

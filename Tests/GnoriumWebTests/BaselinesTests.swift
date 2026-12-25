@@ -79,7 +79,7 @@ struct BaselinesTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func baselinesArePublicWithTheirScoresCostAndDiffs(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let datasetID = UUID().uuidString
     let runID = UUID().uuidString
     let name = "web-tests-\(UUID().uuidString.prefix(8).lowercased())"

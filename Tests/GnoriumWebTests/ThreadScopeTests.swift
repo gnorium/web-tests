@@ -12,7 +12,7 @@ struct ThreadScopeTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aMadrigalsThreadShowsOnlyItsOwnActsAndLocutions(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let scratch: ScratchCommit
     do { scratch = try ScratchCommit(owner: contributor) }
@@ -86,7 +86,7 @@ struct ThreadScopeTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aCommitDoneElsewhereIsSetLastLiveWithTheClosedNote(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let scratch: ScratchCommit
     do { scratch = try ScratchCommit(owner: contributor) }
@@ -139,7 +139,7 @@ struct ThreadScopeTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aReplyQuotesTheLocutionItAnswers(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let scratch: ScratchCommit
     do { scratch = try ScratchCommit(owner: contributor) }
@@ -242,5 +242,262 @@ struct ThreadScopeTests {
     scratch.remove()
     try await other.remove()
     try await contributor.remove()
+  }
+
+  /// Manual page-number jumps on a 101+ locution thread navigate using the
+  /// section's own query parameter (`?locutions=N#locutions`), never falling
+  /// back to `?page=N` and always stripping any stale `locate=` parameter so
+  /// the requested page is actually rendered.
+  @Test(arguments: [BrowserEngine.chrome])
+  func manualPageJumpOnPagedThreadUsesSectionParamAndStripsLocate(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+    let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
+    let scratch: ScratchCommit
+    do { scratch = try ScratchCommit(owner: contributor) }
+    catch { try await contributor.remove(after: error) }
+
+    let madrigalID = scratch.madrigalID
+    let page1LocutionID = UUID().uuidString
+    let page2LocutionID = UUID().uuidString
+
+    func removeLocutions() {
+      _ = try? TestAdmin.query("""
+        BEGIN;
+        DELETE FROM reactions WHERE reactable_id IN (SELECT id FROM locutions WHERE locutable_id = '\(madrigalID)');
+        DELETE FROM locution_instances WHERE locution_id IN (SELECT id FROM locutions WHERE locutable_id = '\(madrigalID)');
+        DELETE FROM locutions WHERE locutable_id = '\(madrigalID)' AND parent_id IS NOT NULL;
+        DELETE FROM locutions WHERE locutable_id = '\(madrigalID)';
+        COMMIT;
+        """)
+    }
+
+    do {
+      let contributorID = try contributor.column("id")
+      var values: [String] = [
+        "('\(page1LocutionID)', 'bibliographic_madrigal', '\(madrigalID)', '\(contributorID)', 'First locution on page one.', 1, now() - interval '200 minutes')"
+      ]
+      for i in 1...99 {
+        let fillerID = UUID().uuidString
+        let minutesAgo = 200 - i
+        values.append(
+          "('\(fillerID)', 'bibliographic_madrigal', '\(madrigalID)', '\(contributorID)', 'Filler locution \(i).', 1, now() - interval '\(minutesAgo) minutes')"
+        )
+      }
+      values.append(
+        "('\(page2LocutionID)', 'bibliographic_madrigal', '\(madrigalID)', '\(contributorID)', 'Latest locution on page two.', 1, now() - interval '1 minute')"
+      )
+      _ = try TestAdmin.query("""
+        INSERT INTO locutions (id, locutable_type, locutable_id, author_id, content, instance_count, created_at)
+        VALUES \(values.joined(separator: ",\n       "))
+        """)
+
+      try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
+        let section = page.locator(".disputorium-core-locutions .thread-section")
+        let pager = page.locator(".disputorium-core-locutions .thread-pages .pagination-view")
+        let box = pager.locator(".page-box")
+        let expectedPage1URL = "\(scratch.madrigalPath)?locutions=1#locutions"
+
+        // 1. Default landing on page 2 -> manual jump to page 1.
+        try await page.openHydrated(scratch.madrigalPath)
+        try await expect(section).toHaveAttribute("data-pages", "2")
+        try await expect(section).toHaveAttribute("data-page", "2")
+        try await expect(pager).toHaveAttribute("data-page-param", "locutions")
+        try await expect(pager).toHaveAttribute("data-page-strip", "locate")
+        try await expect(pager).toHaveAttribute("data-page-fragment", "locutions")
+        try await expect(page.locator("#locution-\(page2LocutionID)")).toHaveCount(1)
+        try await expect(page.locator("#locution-\(page1LocutionID)")).toHaveCount(0)
+        try await expect(box).toHaveValue("2")
+
+        try await box.fill("1")
+        try await box.press("Enter")
+        try await expect(page, timeout: .seconds(15)).toHaveURL(expectedPage1URL)
+        try await expect(page.locator("html"), timeout: .seconds(20))
+          .toHaveAttribute("data-wasm-status", "started")
+        let urlAfterPlainJump = try await page.evaluate("location.href", as: String.self)
+        #expect(!urlAfterPlainJump.contains("page=1"), "Must not fall back to ?page=1: \(urlAfterPlainJump)")
+        #expect(!urlAfterPlainJump.contains("locate="), "Must not carry locate=: \(urlAfterPlainJump)")
+        try await expect(section).toHaveAttribute("data-page", "1")
+        try await expect(box).toHaveValue("1")
+        try await expect(page.locator("#locution-\(page1LocutionID)")).toHaveCount(1)
+        try await expect(page.locator("#locution-\(page2LocutionID)")).toHaveCount(0)
+
+        // 2. Landing on page 2 with `?locate=` -> manual jump to page 1 strips `locate=`.
+        try await page.openHydrated(
+          "\(scratch.madrigalPath)?locate=locution-\(page2LocutionID)#locution-\(page2LocutionID)")
+        try await expect(section).toHaveAttribute("data-pages", "2")
+        try await expect(section).toHaveAttribute("data-page", "2")
+        try await expect(page.locator("#locution-\(page2LocutionID)")).toHaveCount(1)
+        try await expect(page.locator("#locution-\(page1LocutionID)")).toHaveCount(0)
+        try await expect(box).toHaveValue("2")
+
+        try await box.fill("1")
+        try await box.press("Enter")
+        try await expect(page, timeout: .seconds(15)).toHaveURL(expectedPage1URL)
+        try await expect(page.locator("html"), timeout: .seconds(20))
+          .toHaveAttribute("data-wasm-status", "started")
+        let urlAfterLocateJump = try await page.evaluate("location.href", as: String.self)
+        #expect(!urlAfterLocateJump.contains("page=1"), "Must not fall back to ?page=1: \(urlAfterLocateJump)")
+        #expect(!urlAfterLocateJump.contains("locate="), "Must strip stale locate=: \(urlAfterLocateJump)")
+        try await expect(section).toHaveAttribute("data-page", "1")
+        try await expect(box).toHaveValue("1")
+        try await expect(page.locator("#locution-\(page1LocutionID)")).toHaveCount(1)
+        try await expect(page.locator("#locution-\(page2LocutionID)")).toHaveCount(0)
+        try await page.expectNoErrors()
+      }
+    } catch {
+      removeLocutions()
+      scratch.remove()
+      try await contributor.remove(after: error)
+    }
+
+    removeLocutions()
+    scratch.remove()
+    try await contributor.remove()
+  }
+
+  /// Submitting an inline Reject verdict while a concurrent `ThreadEvents.refresh()`
+  /// grafts the verdict drumroll first reconciles the existing entry in place
+  /// when the delayed POST response arrives—never inserting a duplicate
+  /// `.thread-entry` for the same verdict ID.
+  @Test(arguments: [BrowserEngine.chrome])
+  func concurrentRefreshAndInlineRejectDeduplicatesVerdictEntry(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let scratch: ScratchCommit
+    do { scratch = try ScratchCommit(owner: admin) }
+    catch { try await admin.remove(after: error) }
+
+    do {
+      let revisionID = try scratch.addOpenRevision()
+      let verdictID = "revision-\(revisionID)-verdict-1"
+
+      try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
+        try await page.addInitScript("""
+          (() => {
+            const RealFetch = window.fetch.bind(window);
+            window.__rejectServerDone = false;
+            window.__threadFetchDone = 0;
+            window.__rejectGate = new Promise((resolve) => {
+              window.__releaseReject = resolve;
+            });
+            window.fetch = function(input, init) {
+              const url = typeof input === 'string' ? input : (input && input.url) || '';
+              const method = (init && init.method ? String(init.method) : 'GET').toUpperCase();
+              if (url.includes('/revisions/\(revisionID)/reject') && method === 'POST') {
+                return RealFetch(input, init).then(async (response) => {
+                  const text = await response.text();
+                  const contentType = response.headers.get('Content-Type') || 'text/html; charset=utf-8';
+                  window.__rejectServerDone = true;
+                  await window.__rejectGate;
+                  return new Response(text, {
+                    status: response.status,
+                    statusText: response.statusText,
+                    headers: { 'Content-Type': contentType }
+                  });
+                });
+              }
+              if (url.includes('part=thread')) {
+                return RealFetch(input, init).then((response) => {
+                  response.clone().text().finally(() => { window.__threadFetchDone += 1; });
+                  return response;
+                });
+              }
+              return RealFetch(input, init);
+            };
+          })();
+          """)
+
+        try await page.openHydrated(scratch.madrigalPath)
+        _ = try await page.evaluate("(() => { window.__notReloaded = true; return true; })()", as: Bool.self)
+
+        let suggestion = page.locator(".thread-timeline #revision-\(revisionID)")
+        let rejectButton = suggestion.locator("form.thread-verdict[action$='/reject'] button[type='submit']")
+        let verdictEntries = page.locator(".thread-timeline .thread-entry[id='\(verdictID)']")
+
+        try await expect(suggestion).toHaveCount(1)
+        try await expect(rejectButton).toHaveCount(1)
+        try await expect(verdictEntries).toHaveCount(0)
+
+        // 1. Submit inline Reject; the POST commits server-side, then waits on `__rejectGate`.
+        try await rejectButton.click()
+        let serverCommitted = try await page.evaluate("""
+          (async () => {
+            for (let i = 0; i < 120 && !window.__rejectServerDone; i++) {
+              await new Promise(r => setTimeout(r, 50));
+            }
+            return window.__rejectServerDone === true;
+          })()
+          """, as: Bool.self)
+        #expect(serverCommitted, "Delayed Reject POST must complete on the server before triggering refresh")
+        try await expect(suggestion.locator(".thread-event-verdicts[data-verdict-busy='true']")).toHaveCount(1)
+        try await expect(verdictEntries).toHaveCount(0)
+
+        // 2. Trigger `ThreadEvents.refresh()` via `visibilitychange` so the verdict arrives via refresh first.
+        let refreshArrived = try await page.evaluate("""
+          (async () => {
+            const before = window.__threadFetchDone;
+            document.dispatchEvent(new Event('visibilitychange'));
+            for (let i = 0; i < 120 && window.__threadFetchDone <= before; i++) {
+              await new Promise(r => setTimeout(r, 50));
+            }
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return window.__threadFetchDone > before;
+          })()
+          """, as: Bool.self)
+        #expect(refreshArrived, "Concurrent ThreadEvents.refresh() must complete before POST response is released")
+        try await expect(verdictEntries, timeout: .seconds(15)).toHaveCount(1)
+        try await expect(suggestion.locator(".thread-event-verdicts[data-verdict-busy='true']")).toHaveCount(1)
+
+        // 3. Release the delayed POST response and wait for `ThreadVerdictHydration` + trailing refresh.
+        let postAndTrailingRefreshDone = try await page.evaluate("""
+          (async () => {
+            const before = window.__threadFetchDone;
+            window.__releaseReject();
+            for (let i = 0; i < 120 && window.__threadFetchDone <= before; i++) {
+              await new Promise(r => setTimeout(r, 50));
+            }
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            return window.__threadFetchDone > before;
+          })()
+          """, as: Bool.self)
+        #expect(postAndTrailingRefreshDone, "Trailing ThreadEvents.refresh() must finish after POST response settles")
+
+        // 4. Strictly ONE `.thread-entry` with the verdict ID exists in `.thread-timeline` (zero duplicates).
+        try await expect(suggestion.locator("form.thread-verdict"), timeout: .seconds(15)).toHaveCount(0)
+        try await expect(suggestion.locator(".thread-event-sharpen"), timeout: .seconds(15)).toHaveCount(0)
+        try await expect(verdictEntries).toHaveCount(1)
+        try await expect(verdictEntries.locator(".thread-event-line"))
+          .toContainText("evaluated revision \(revisionID) as rejected", useInnerText: true)
+        try await expect(verdictEntries.locator(".thread-event-outcome[data-tone='red']")).toHaveText("rejected")
+
+        let domDuplicateCheck = try await page.evaluate("""
+          (() => {
+            const entries = [...document.querySelectorAll('.thread-timeline .thread-entry')];
+            const matching = entries.filter(e => e.id === '\(verdictID)').length;
+            const ids = entries.map(e => e.id).filter(Boolean);
+            const unique = new Set(ids).size;
+            return JSON.stringify({ matching, totalWithID: ids.length, unique });
+          })()
+          """, as: String.self)
+        struct DuplicateCheck: Decodable {
+          let matching: Int
+          let totalWithID: Int
+          let unique: Int
+        }
+        let check = try JSONDecoder().decode(DuplicateCheck.self, from: Data(domDuplicateCheck.utf8))
+        #expect(check.matching == 1, "Expected strictly 1 verdict entry, got: \(domDuplicateCheck)")
+        #expect(check.totalWithID == check.unique, "Timeline must have no duplicate entry IDs: \(domDuplicateCheck)")
+        #expect(try await page.evaluate("window.__notReloaded === true", as: Bool.self), "Page must stay in place")
+        try await page.expectNoErrors()
+      }
+    } catch {
+      scratch.remove()
+      try await admin.remove(after: error)
+    }
+
+    scratch.remove()
+    try await admin.remove()
   }
 }

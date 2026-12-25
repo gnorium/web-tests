@@ -7,7 +7,7 @@ import WebTestsTesting
 struct PromptMarkdownLayoutTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func renderedReadingAndExactRawSource(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     guard let path = ProcessInfo.processInfo.environment["GNORIUM_PROMPT_FIXTURE_PATH"],
       FileManager.default.fileExists(atPath: path) else {
       try Test.cancel("Export the native prompt fixture with GNORIUM_PROMPT_FIXTURE_PATH first.")
@@ -78,7 +78,7 @@ struct PromptMarkdownLayoutTests {
   /// line between them), a list's items none.
   @Test(arguments: [BrowserEngine.chrome])
   func renderedPromptKeepsTheSourcesLeading(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: .desktop) { page in
       try await page.openHydrated("/mission-control/prompts/bibliographic/explication")
       try await page.locator(".prompt-section .accordion-summary").first.click()

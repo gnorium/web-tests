@@ -53,7 +53,7 @@ struct ReviseEditorTests {
   @Test(arguments: [BrowserEngine.chrome, .safari])
   func theEditorsXMLIsColoredByRole(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
     do {
@@ -84,7 +84,7 @@ struct ReviseEditorTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aPastedEditIsDiffedFragmentOrHeaded(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
     let fragment = "<div>\n  <p rend=\"x\">New line</p>\n</div>"
@@ -151,7 +151,7 @@ struct ReviseEditorTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aHeadedExplicationPageIsDiffedAgainstTheStoredPage(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let read = try String(contentsOfFile: "\(Self.skeatPages)/canvas-5.xml", encoding: .utf8)
     let shown = try String(contentsOfFile: "\(Self.skeatPagesShown)/canvas-5.xml", encoding: .utf8)
     // The page's bytes as the document stores them, formatted: the body
@@ -289,7 +289,7 @@ struct ReviseEditorTests {
   @Test(arguments: [BrowserEngine.chrome, .safari])
   func aProductionSizedWitnessIsColoredAndRingedAsItsDiffReads(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let json = String(decoding: try JSONSerialization.data(withJSONObject: ["teiXml": try Self.skeatAsStored()]), as: UTF8.self)
     let folder = Self.skeatPages
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
@@ -460,7 +460,7 @@ struct ReviseEditorTests {
   @Test(arguments: [BrowserEngine.chrome, .safari])
   func aChangedPagesCodeScrollsAsItsDiffDoes(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let json = String(decoding: try JSONSerialization.data(withJSONObject: ["teiXml": try Self.skeatAsStored()]), as: UTF8.self)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
@@ -577,7 +577,7 @@ struct ReviseEditorTests {
   @Test(arguments: [BrowserEngine.chrome, .safari])
   func theGutterFollowsAnEmptiedEditor(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let json = String(decoding: try JSONSerialization.data(withJSONObject: ["teiXml": try Self.skeatAsStored()]), as: UTF8.self)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
@@ -633,7 +633,7 @@ struct ReviseEditorTests {
   @Test(arguments: [BrowserEngine.chrome, .safari])
   func thePagerCountsTheWholeDocument(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let json = String(decoding: try JSONSerialization.data(withJSONObject: ["teiXml": try Self.skeatAsStored()]), as: UTF8.self)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
@@ -699,7 +699,7 @@ struct ReviseEditorTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aPromptsChangedWordIsMarkedInsideItsLine(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let slot = "bibliographic_arbitration"
     // Its process's palinode (user, 2026-10-20).
@@ -803,7 +803,7 @@ struct ReviseEditorTests {
   @Test(arguments: [BrowserEngine.chrome])
   func modifiedJumpCardAndOrangeSelectedRosterRow(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
     let page1 = "<div>\n  <p rend=\"x\">Page one original</p>\n</div>"

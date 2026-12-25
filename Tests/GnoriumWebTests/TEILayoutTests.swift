@@ -28,7 +28,7 @@ struct TEILayoutTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aPageIsSetAsTheImageSetsIt(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let reading = try ScratchReading(owner: admin, tei: Self.tei)
     do {
@@ -121,7 +121,7 @@ struct TEILayoutTests {
   @Test(arguments: [BrowserEngine.chrome])
   func anAbbreviationSitsOnItsLine(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let reading = try ScratchReading(owner: admin, tei: Self.abbreviationTEI)
     do {
@@ -194,7 +194,7 @@ struct TEILayoutTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aDecoratedInitialIsTheFirstLetterOfItsWord(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let reading = try ScratchReading(owner: admin, tei: Self.initialTEI)
     do {
@@ -250,7 +250,7 @@ struct TEILayoutTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aTwoLineInitialDropsBesideTheLineBelow(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let reading = try ScratchReading(owner: admin, tei: Self.dropInitialTEI)
     do {
@@ -335,7 +335,7 @@ struct TEILayoutTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aFigureIsCutFromItsZone(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let reading = try ScratchReading(owner: admin, tei: Self.figureTEI)
     do {
@@ -373,7 +373,7 @@ struct TEILayoutTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func paragraphsStandApartAndSpaceHasItsHeight(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let tei = #"""
       <TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><fileDesc><titleStmt><title>t</title></titleStmt></fileDesc></teiHeader><text><body>
       <pb n="10" facs="https://example.org/iiif/web-tests/full/1300,/0/default.jpg"/>
@@ -440,7 +440,7 @@ struct TEILayoutTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func theCanvasLabelStandsAtTheHeaderRowsPadding(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
@@ -512,7 +512,7 @@ struct TEILayoutTests {
     engine: BrowserEngine, layout: Layout
   ) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let reading = try ScratchReading(owner: admin, tei: Self.measuredReflowTEI)
     do {
@@ -587,6 +587,173 @@ struct TEILayoutTests {
           """, as: Int.self)
         #expect(paneOverflow <= 1, "reader pane overflowed by \(paneOverflow) px in Reflow")
         try await page.expectNoHorizontalOverflow()
+      }
+    } catch {
+      reading.remove()
+      try await admin.remove(after: error)
+    }
+    reading.remove()
+    try await admin.remove()
+  }
+
+  /// Under RTL (`dir="rtl"`), physically specified `align(right)` and `align(left)`
+  /// printed rules and boxed blocks align to physical right and physical left
+  /// respectively—matching adjacent RTL text blocks rather than flipping to the
+  /// opposite edge via unreversed logical margins.
+  static let rtlRulesTEI = #"""
+    <TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><fileDesc><titleStmt><title>t</title></titleStmt></fileDesc></teiHeader><text xml:lang="heb"><body>
+    <pb n="1" facs="https://example.org/iiif/web-tests-rtl-rules/full/1300,/0/default.jpg"/>
+    <p rend="align(right)">ימין<lb/></p>
+    <milestone unit="section" rend="rule align(right)" style="inline-size:10em"/>
+    <p rend="align(left)">שמאל<lb/></p>
+    <milestone unit="section" rend="rule align(left)" style="inline-size:10em"/>
+    <milestone unit="section" rend="rule align(center)" style="inline-size:10em"/>
+    <note type="binding" subtype="edition" rend="align(right)" style="border-style:solid;inline-size:10em"><p>תיבה ימנית<lb/></p></note>
+    <note type="binding" subtype="edition" rend="align(left)" style="border-style:solid;inline-size:10em"><p>תיבה שמאלית<lb/></p></note>
+    </body></text></TEI>
+    """#
+
+  @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
+  func rtlPrintedRulesAndBoxesMatchPhysicalLeftRightAlignment(engine: BrowserEngine, layout: Layout) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let reading = try ScratchReading(owner: admin, tei: Self.rtlRulesTEI)
+    do {
+      try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
+        try await page.openHydrated(reading.path)
+        let summary = try await page.evaluate(
+          """
+          (() => {
+            const layer = document.querySelector(".tei-page-text[data-layer='rendering']");
+            const rtl = layer.querySelector("[dir='rtl']");
+            if (!rtl) return 'missing dir=rtl wrapper';
+            const section = rtl.querySelector('.tei-section');
+            const sr = section.getBoundingClientRect();
+            const rr = rtl.querySelector(".tei-rule[data-rend~='align(right)']").getBoundingClientRect();
+            const rl = rtl.querySelector(".tei-rule[data-rend~='align(left)']").getBoundingClientRect();
+            const rc = rtl.querySelector(".tei-rule[data-rend~='align(center)']").getBoundingClientRect();
+            const br = rtl.querySelector(".tei-box[data-rend~='align(right)']").getBoundingClientRect();
+            const bl = rtl.querySelector(".tei-box[data-rend~='align(left)']").getBoundingClientRect();
+            const rtlRect = rtl.getBoundingClientRect();
+            const problems = [];
+            if (rr.width <= 0 || rr.width >= sr.width - 20) problems.push('right rule not narrow: ' + rr.width + ' of ' + sr.width);
+            if (Math.abs(rr.right - sr.right) > 2) problems.push('align(right) rule not at physical right: ' + rr.right + ' vs ' + sr.right);
+            if (rr.left <= sr.left + 20) problems.push('align(right) rule sits on physical left: ' + rr.left + ' vs ' + sr.left);
+            if (Math.abs(rl.left - sr.left) > 2) problems.push('align(left) rule not at physical left: ' + rl.left + ' vs ' + sr.left);
+            if (rl.right >= sr.right - 20) problems.push('align(left) rule sits on physical right: ' + rl.right + ' vs ' + sr.right);
+            const midRule = (rc.left + rc.right) / 2, midSection = (sr.left + sr.right) / 2;
+            if (Math.abs(midRule - midSection) > 3) problems.push('align(center) rule off-center: ' + midRule + ' vs ' + midSection);
+            if (Math.abs(br.right - rtlRect.right) > 2) problems.push('align(right) box not at physical right: ' + br.right + ' vs ' + rtlRect.right);
+            if (Math.abs(bl.left - rtlRect.left) > 2) problems.push('align(left) box not at physical left: ' + bl.left + ' vs ' + rtlRect.left);
+            return problems.join('; ');
+          })()
+          """, as: String.self)
+        #expect(summary.isEmpty, "RTL rule/box alignment failures: \(summary)")
+      }
+    } catch {
+      reading.remove()
+      try await admin.remove(after: error)
+    }
+    reading.remove()
+    try await admin.remove()
+  }
+
+  /// In vertical writing modes (`writing-mode: vertical-lr`), an unmeasured
+  /// printed rule keeps a non-zero vertical inline size and draws its border on
+  /// `border-block-start` (physical left in `vertical-lr`), and a vertical
+  /// `<space/>` opens block-axis room between columns rather than zeroing or
+  /// collapsing along the wrong axis.
+  static let verticalRuleTEI = #"""
+    <TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><fileDesc><titleStmt><title>t</title></titleStmt></fileDesc></teiHeader><text xml:lang="mnc"><body>
+    <pb n="1" facs="https://example.org/iiif/web-tests-ttb-rule/full/1300,/0/default.jpg"/>
+    <p>ᠮᠠᠨᠵᡠ ᡤᡳᠰᡠᠨ<lb/></p>
+    <milestone unit="section" rend="rule"/>
+    <space quantity="2" unit="lines"/>
+    <p>ᡥᡝᡵᡤᡝᠨ<lb/></p>
+    </body></text></TEI>
+    """#
+
+  @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
+  func verticalWritingModeRuleHasNonZeroInlineSizeAndBlockStartBorder(
+    engine: BrowserEngine, layout: Layout
+  ) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let reading = try ScratchReading(owner: admin, tei: Self.verticalRuleTEI)
+    do {
+      try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
+        try await page.openHydrated(reading.path)
+        let view = page.locator(".tei-view").first
+        try await expect(view).toHaveAttribute("data-writing-mode", "vertical-lr")
+        let summary = try await page.evaluate(
+          """
+          (() => {
+            const view = document.querySelector('.tei-view');
+            const rule = view.querySelector('.tei-rule');
+            const space = view.querySelector('.tei-space');
+            if (!rule) return 'missing .tei-rule';
+            const rs = getComputedStyle(rule);
+            const rr = rule.getBoundingClientRect();
+            const problems = [];
+            if (rs.writingMode !== 'vertical-lr') problems.push('writingMode=' + rs.writingMode);
+            if (parseFloat(rs.inlineSize) <= 100) problems.push('computed inlineSize=' + rs.inlineSize);
+            if (rr.height <= 50) problems.push('rendered vertical rule height=' + rr.height);
+            if (rr.width <= 0 || rr.width > 4) problems.push('rendered vertical rule thickness=' + rr.width);
+            if (rs.borderBlockStartStyle !== 'solid') problems.push('borderBlockStartStyle=' + rs.borderBlockStartStyle);
+            if (parseFloat(rs.borderBlockStartWidth) <= 0) problems.push('borderBlockStartWidth=' + rs.borderBlockStartWidth);
+            if (rs.borderLeftStyle !== 'solid') problems.push('physical borderLeftStyle=' + rs.borderLeftStyle);
+            if (rs.borderTopStyle !== 'none') problems.push('unexpected physical borderTopStyle=' + rs.borderTopStyle);
+            if (!space) {
+              problems.push('missing .tei-space');
+            } else {
+              const ss = getComputedStyle(space);
+              const sr = space.getBoundingClientRect();
+              if (parseFloat(ss.blockSize) <= 10 || sr.width <= 5) {
+                problems.push('vertical space blockSize=' + ss.blockSize + ' width=' + sr.width);
+              }
+            }
+            return problems.join('; ');
+          })()
+          """, as: String.self)
+        #expect(summary.isEmpty, "Vertical TEI rule/space geometry failures: \(summary)")
+      }
+    } catch {
+      reading.remove()
+      try await admin.remove(after: error)
+    }
+    reading.remove()
+    try await admin.remove()
+  }
+
+  /// Under vertical writing mode (`data-writing-mode="vertical-lr"`), the
+  /// rendered TEI view flows vertically while the Raw XML layer (`.tei-page-raw`)
+  /// resets computed `writing-mode` to `horizontal-tb`.
+  @Test(arguments: [BrowserEngine.chrome])
+  func verticalTEIKeepsRawMarkupHorizontal(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let reading = try ScratchReading(owner: admin, tei: Self.verticalRuleTEI)
+    do {
+      try await withPage(engine, gnorium, viewport: .desktop) { page in
+        try await page.openHydrated(reading.path)
+        let view = page.locator(".artifact-markup .tei-view[data-writing-mode='vertical-lr']").first
+        try await expect(view).toBeVisible()
+        try await expect(view).toHaveCSS("writing-mode", "vertical-lr")
+        try await expect(view.locator(".tei-page-text").first).toHaveCSS("writing-mode", "vertical-lr")
+
+        try await page.locator(".artifact-xml-toggle button").first.click()
+        try await expect(page.locator(".artifact-view").first).toHaveAttribute("data-raw", "true")
+
+        let raw = view.locator(".tei-page-raw[data-layer='markup']").first
+        try await expect(raw).toBeVisible()
+        try await expect(raw.locator(".code-view").first).toBeVisible()
+        try await expect(view).toHaveCSS("writing-mode", "vertical-lr")
+        try await expect(raw).toHaveCSS("writing-mode", "horizontal-tb")
+        try await expect(raw.locator(".code-view").first).toHaveCSS("writing-mode", "horizontal-tb")
+        try await page.expectNoErrors()
       }
     } catch {
       reading.remove()

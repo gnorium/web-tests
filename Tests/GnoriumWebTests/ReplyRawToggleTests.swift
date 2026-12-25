@@ -119,7 +119,7 @@ struct ReplyRawToggleTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func replyRawShowsWithoutALongTask(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let stopped = try TestAdmin.query("""
       SELECT (NOT p.enabled OR NOT c.enabled)::text FROM computorium_worker_pool p
         CROSS JOIN computorium_services c WHERE p.singleton = true AND c.service = 'bibliographic_arbitration'

@@ -42,7 +42,7 @@ struct LevelStatesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func anUncommittedOvertureCommitsForCalibrationOverEveryPage(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch: ScratchOverture
     do { scratch = try ScratchOverture(owner: admin, sealed: false) }
@@ -79,7 +79,7 @@ struct LevelStatesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aCommittedOvertureLinksItsQuatrain(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch: ScratchOverture
     do { scratch = try ScratchOverture(owner: admin, sealed: true, calibrated: 1) }
@@ -106,7 +106,7 @@ struct LevelStatesTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aPartlyCalibratedHalftoneTicksTheCalibrationItMisses(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch: ScratchOverture
     do { scratch = try ScratchOverture(owner: admin, sealed: true, calibrated: 1) }
@@ -172,7 +172,7 @@ struct LevelStatesTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aCalibratedHalftonesCommitIsAnIntegration(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch: ScratchOverture
     do { scratch = try ScratchOverture(owner: admin, sealed: true, calibrated: 4) }
@@ -201,7 +201,7 @@ struct LevelStatesTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func anIntegratedHalftonesCommitIsForExplication(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch: ScratchOverture
     do { scratch = try ScratchOverture(owner: admin, sealed: true, calibrated: 4, integrated: true) }
@@ -229,7 +229,7 @@ struct LevelStatesTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aHalftoneCommittedForExplicationLinksItsAntiphon(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch: ScratchOverture
     do { scratch = try ScratchOverture(owner: admin, sealed: true, calibrated: 4, integrated: true, explicationCommitted: true) }
@@ -260,7 +260,7 @@ struct LevelStatesTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aMadrigalReadsByHowManyPagesAreExplicated(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
@@ -341,7 +341,7 @@ struct LevelStatesTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func anEpilogueReadsByHowManyPagesAreTranslated(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)

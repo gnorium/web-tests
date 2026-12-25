@@ -29,7 +29,7 @@ struct OriginEvidenceTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aQuoteIsAddedToAnOriginAndPermitted(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     guard let quotes = WebTestServer.target.quotes else {
       try Test.cancel("This test needs the managed server and gnorium-python's .venv for a private quote index.")
     }

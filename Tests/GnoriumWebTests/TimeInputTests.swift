@@ -32,7 +32,7 @@ struct TimeInputTests {
   @Test(arguments: cases)
   func fashionedAtSpan(layout: Layout, span index: Int) async throws {
     let engine = BrowserEngine.chrome
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let span = Self.spans[index]
     let viewport = layout.viewport(for: engine)
     try await withPage(engine, gnorium, viewport: viewport) { page in

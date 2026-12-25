@@ -27,7 +27,7 @@ struct LexicographicAmendmentTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func anAmendmentIsFiledFromTheRecordsPageInEditMode(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let word = try ScratchWord(owner: admin)
     func clean() async throws {
@@ -207,7 +207,7 @@ struct LexicographicAmendmentTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aNewSentimentMayHaveNoQuotes(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let word = try ScratchWord(owner: admin)
     func clean() async throws {
@@ -270,7 +270,7 @@ struct LexicographicAmendmentTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aRefusedSubmitDrawsTheFormAgainWithEverythingPosted(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let word = try ScratchWord(owner: admin)
     let record = word.recordID
@@ -388,7 +388,7 @@ struct LexicographicAmendmentTests {
   @Test(arguments: [BrowserEngine.chrome])
   func theAmendmentFormIsOpenToASignedOutReaderWhoSignsInElsewhere(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let word = try ScratchWord(owner: admin)
     defer { word.remove() }
@@ -442,7 +442,7 @@ struct LexicographicAmendmentTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aSentimentAnOpenPalinodeHoldsLinksItsLatestObject(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let word = try ScratchWord(owner: admin)
     let record = word.recordID

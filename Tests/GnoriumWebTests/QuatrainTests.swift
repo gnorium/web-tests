@@ -37,7 +37,7 @@ struct QuatrainTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func theSidebarAndTheListLeadToTheQuatrain(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch = try ScratchQuatrain(owner: admin)
     do {
@@ -86,7 +86,7 @@ struct QuatrainTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func theQuatrainPageIsItsSessionsWithTheSidebar(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch = try ScratchQuatrain(owner: admin)
     do {
@@ -138,7 +138,7 @@ struct QuatrainTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aFailedQuatrainOffersContinueToAnAdminAlone(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let reader = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let scratch = try ScratchQuatrain(owner: admin, status: "failed")

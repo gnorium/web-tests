@@ -14,7 +14,7 @@ struct SharedStyleVariantsTests {
   /// submit buttons) is a row with the button gap.
   @Test(arguments: [BrowserEngine.chrome])
   func buttonGroupsKeepTheirOwnDirectionAndGap(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let measure = """
@@ -64,7 +64,7 @@ struct SharedStyleVariantsTests {
   /// pointer; a sidebar's bar is a text field.
   @Test(arguments: [BrowserEngine.chrome])
   func onlyTheTriggerSearchBarIsAPointer(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: .desktop) { page in
       let cursor = "(selector => getComputedStyle(document.querySelector(selector)).cursor)"
       try await page.openHydrated("/")
@@ -79,7 +79,7 @@ struct SharedStyleVariantsTests {
   /// page's are both 256 (the width is a per-instance custom property).
   @Test(arguments: [BrowserEngine.chrome])
   func eachSidebarKeepsItsOwnWidth(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let work: ScratchWork

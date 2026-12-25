@@ -158,7 +158,7 @@ struct ReaderMarginTests {
 
   @Test(arguments: ReaderMarginTests.sizes)
   func theColumnHoldsItsMarginThroughEveryInteraction(size: Size) async throws {
-    guard gnorium.engines.contains(.chrome) else { return }
+    try gnorium.requireEngine(.chrome)
     try await withPage(.chrome, gnorium, viewport: size.viewport) { page in
       let opened = try await page.goto(Self.path, waitUntil: .load)
       if let status = opened.status, status >= 400 {
@@ -418,7 +418,7 @@ struct ReaderMarginTests {
   /// pane, which scrolls neither way.
   @Test(arguments: [455, 600, 770])
   func theTitlePageKeepsItsFooterAndItsFit(width: Int) async throws {
-    guard gnorium.engines.contains(.chrome) else { return }
+    try gnorium.requireEngine(.chrome)
     try await withPage(.chrome, gnorium, viewport: Viewport(width: width, height: 923, deviceScaleFactor: 2)) { page in
       let opened = try await page.goto(Self.path, waitUntil: .load)
       if let status = opened.status, status >= 400 {
@@ -487,7 +487,7 @@ struct ReaderMarginTests {
   /// its scale taken out, then at Reflow off's scale).
   @Test(arguments: [770, 1280])
   func reflowKeepsTheCoversVerticalPlaces(width: Int) async throws {
-    guard gnorium.engines.contains(.chrome) else { return }
+    try gnorium.requireEngine(.chrome)
     try await withPage(.chrome, gnorium, viewport: Viewport(width: width, height: 923, deviceScaleFactor: 2)) { page in
       let opened = try await page.goto(Self.coverPath, waitUntil: .load)
       if let status = opened.status, status >= 400 {

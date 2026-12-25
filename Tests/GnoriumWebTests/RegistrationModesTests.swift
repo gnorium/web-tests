@@ -7,7 +7,7 @@ import WebTestsTesting
 struct RegistrationModesTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func verifyEmailBeforeCredentialsAndSubmitFrozenEmailContext(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     guard let fixture = ProcessInfo.processInfo.environment["GNORIUM_REGISTER_FIXTURE_PATH"] else {
       try Test.cancel("Export both registration modes first.")
     }

@@ -26,7 +26,7 @@ struct DateRangePickerTests {
   @Test(arguments: cases)
   func presetsAndFixedRanges(layout: Layout, zone: String) async throws {
     let engine = BrowserEngine.chrome
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let viewport = layout.viewport(for: engine)
     try await withPage(engine, gnorium, viewport: viewport) { page in
       try await page.setTimeZone(zone)

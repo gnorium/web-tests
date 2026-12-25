@@ -25,7 +25,7 @@ struct PendingQuoteResolutionTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aSentenceOverTwoImagesResolvesToOneAnchor(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     guard WebTestServer.target.quotes != nil else {
       try Test.cancel("This test needs the managed server and gnorium-python's .venv for a private quote index.")
     }

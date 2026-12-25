@@ -35,7 +35,7 @@ struct LocutionCollapseTests {
   @Test(arguments: [BrowserEngine.chrome])
   func theAvatarFoldsALocutionToItsByline(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let reader = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let scratch: ScratchCommit
     do { scratch = try ScratchCommit(owner: reader) } catch { try await reader.remove(after: error) }
@@ -155,7 +155,7 @@ struct LocutionCollapseTests {
   @Test(arguments: [BrowserEngine.chrome])
   func expandAllReturnsEachLocutionToItsOwnFold(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let reader = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let scratch: ScratchCommit
     do { scratch = try ScratchCommit(owner: reader) } catch { try await reader.remove(after: error) }
@@ -261,7 +261,7 @@ struct LocutionCollapseTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aLongSectionIsPagedAndOpensOnItsLastPage(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let reader = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let scratch: ScratchCommit
     do { scratch = try ScratchCommit(owner: reader) } catch { try await reader.remove(after: error) }

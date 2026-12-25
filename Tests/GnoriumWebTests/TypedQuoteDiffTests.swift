@@ -136,6 +136,46 @@ struct TypedQuoteDiffTests {
       """)
   }
 
+  private static func waitForAnimationSettlement(
+    _ page: Page,
+    selector: String,
+    timeoutMs: Int = 2000,
+    sourceLocation: SourceLocation = #_sourceLocation
+  ) async throws {
+    let encodedSelector = String(data: try JSONEncoder().encode(selector), encoding: .utf8)!
+    let result = try await page.evaluate(
+      """
+      (async () => {
+        const selector = \(encodedSelector);
+        const el = document.querySelector(selector);
+        if (!el) return 'missing:' + selector;
+        const deadline = performance.now() + \(timeoutMs);
+        while (performance.now() < deadline) {
+          const t1 = getComputedStyle(el).transform;
+          if (!t1 || t1 === 'none') {
+            const r1 = el.getBoundingClientRect();
+            await new Promise((r) => requestAnimationFrame(r));
+            const t2 = getComputedStyle(el).transform;
+            const r2 = el.getBoundingClientRect();
+            if (
+              (!t2 || t2 === 'none') &&
+              Math.abs(r1.left - r2.left) < 0.5 &&
+              Math.abs(r1.top - r2.top) < 0.5 &&
+              Math.abs(r1.width - r2.width) < 0.5 &&
+              Math.abs(r1.height - r2.height) < 0.5
+            ) {
+              return 'ok';
+            }
+          } else {
+            await new Promise((r) => requestAnimationFrame(r));
+          }
+        }
+        return 'timeout:' + selector + ':transform=' + getComputedStyle(el).transform;
+      })()
+      """, as: String.self)
+    #expect(result == "ok", Comment(rawValue: result), sourceLocation: sourceLocation)
+  }
+
   /// A reader keeps the regular Artifact height even for a short text
   /// with no image pane. Use the UI fixture without filing a citation.
   @Test(arguments: [375, 1440])
@@ -247,19 +287,7 @@ struct TypedQuoteDiffTests {
       try await Self.toggle(page, ".artifact-split-toggle", true)
       try await expect(page.locator(".artifact-view")).toHaveAttribute("data-diff-split", "true")
       // Wait for the 400ms Hard FLIP transition on `.artifact-compare-viewport` to settle.
-      _ = try await page.evaluate(
-        """
-        (async () => {
-          const el = document.querySelector('.artifact-compare-viewport');
-          const deadline = performance.now() + 1500;
-          while (el && performance.now() < deadline) {
-            const t = getComputedStyle(el).transform;
-            if (!t || t === 'none') break;
-            await new Promise(r => requestAnimationFrame(r));
-          }
-          return true;
-        })()
-        """, as: Bool.self)
+      try await Self.waitForAnimationSettlement(page, selector: ".artifact-compare-viewport")
       let splitPlaced = try await page.evaluate(
         """
         (() => {
@@ -299,19 +327,7 @@ struct TypedQuoteDiffTests {
       try await expect(splitBtn).toHaveAttribute("aria-disabled", "true")
       try await expect(page.locator(".artifact-compare-parse")).toBeVisible()
       // Wait for the 400ms Hard FLIP transition on `.artifact-markup-viewport` to settle.
-      _ = try await page.evaluate(
-        """
-        (async () => {
-          const el = document.querySelector('.artifact-markup-viewport');
-          const deadline = performance.now() + 1500;
-          while (el && performance.now() < deadline) {
-            const t = getComputedStyle(el).transform;
-            if (!t || t === 'none') break;
-            await new Promise(r => requestAnimationFrame(r));
-          }
-          return true;
-        })()
-        """, as: Bool.self)
+      try await Self.waitForAnimationSettlement(page, selector: ".artifact-markup-viewport")
       let parseOrder = try await page.evaluate(
         """
         (() => {
@@ -400,7 +416,7 @@ struct TypedQuoteDiffTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aStoredTypedQuoteReadsOnItsOwnFrameAlone(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)

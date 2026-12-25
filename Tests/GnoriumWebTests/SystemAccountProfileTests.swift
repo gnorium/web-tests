@@ -22,7 +22,7 @@ struct SystemAccountProfileTests {
 
   @Test(arguments: [BrowserEngine.chrome])
   func itShowsItsWorkNotContributions(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: .desktop) { page in
       try await page.openHydrated("/users/gnorium")
       try await expect(page.locator(".user-profile-chips")).toHaveCount(0)

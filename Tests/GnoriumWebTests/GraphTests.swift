@@ -44,7 +44,7 @@ struct GraphTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func theGraphAsksHowRecordsRelate(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let cited = try ScratchWork(owner: admin)
     let citing = try ScratchWork(owner: admin)

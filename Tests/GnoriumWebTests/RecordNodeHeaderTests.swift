@@ -100,7 +100,7 @@ struct RecordNodeHeaderTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aWrappedHeadersControlsStandOnItsFirstLine(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let word = try ScratchWord(owner: admin)
     do {
@@ -126,7 +126,7 @@ struct RecordNodeHeaderTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aCompactHeadersOneLineStaysCentered(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let word = try ScratchWord(owner: admin)
     struct Compact: Decodable {
@@ -192,7 +192,7 @@ struct RecordNodeHeaderTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aGripTallerThanALineStaysOnTheFirstLine(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let word = try ScratchWord(owner: admin)
     do {

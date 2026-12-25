@@ -56,7 +56,7 @@ struct SkeatReviseTests {
   @Test(arguments: [BrowserEngine.chrome])
   func canvasThreeRevisedHeadedKeepsItsBookplateAndOneSource(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let witness = try await FixtureServer.skeatWitness(canvases: Self.canvases)
     defer { witness.server.stop() }
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)

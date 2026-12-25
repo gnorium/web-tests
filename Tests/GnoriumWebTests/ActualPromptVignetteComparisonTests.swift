@@ -6,7 +6,7 @@ import WebTestsTesting
 struct ActualPromptVignetteComparisonTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func actualVignettesShowColoredChangesInFullWhiteContext(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     // Its own pair: the dev vignettes it once read were merged away (one
     // vignette per process, server migration 0146).

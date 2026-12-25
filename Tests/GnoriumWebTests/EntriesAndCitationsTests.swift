@@ -73,7 +73,7 @@ struct EntriesAndCitationsTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aWorksEntriesAndCitationsAndTheirPairsPage(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let cited = try ScratchWork(owner: admin)
     let catalog = try ScratchWork(owner: admin)
@@ -181,7 +181,7 @@ struct EntriesAndCitationsTests {
     engine: BrowserEngine, layout: Layout
   ) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let dictionary = try ScratchWork(owner: admin)
     let letters = try ScratchWork(owner: admin)
@@ -264,7 +264,7 @@ struct EntriesAndCitationsTests {
     async throws
   {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch = try ScratchTestament(owner: admin, tei: Self.tei)
     let name = "early-reader-\(UUID().uuidString).html"

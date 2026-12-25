@@ -20,7 +20,7 @@ struct LocutionDiscardTests {
   @Test(arguments: [BrowserEngine.chrome])
   func anAdminDiscardsAndRecoversAndEachReaderReadsWhatTheRulesSay(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let reader: TestAdmin
     do { reader = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false) } catch { try await admin.remove(after: error) }

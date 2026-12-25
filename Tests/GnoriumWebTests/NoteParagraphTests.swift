@@ -38,7 +38,7 @@ struct NoteParagraphTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aNoteIsOneParagraphAndItsDiffOneLine(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let title = "webtestsparagraph\(String(UUID().uuidString.prefix(8)).lowercased().filter(\.isLetter))"
     let figurants = "(SELECT id FROM lexicographic_figurants WHERE title_form_json::json ->> 'title' = '\(title)')"

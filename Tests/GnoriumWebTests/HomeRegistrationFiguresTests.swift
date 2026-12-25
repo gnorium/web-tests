@@ -6,7 +6,7 @@ import WebTestsTesting
 struct HomeRegistrationFiguresTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func weeklyCardsAndChartsShareTwoColumnsAndDates(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated("/")
       let region = page.locator(".watchtower-visitors-view")

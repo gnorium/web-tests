@@ -47,7 +47,7 @@ struct ArbitrationTests {
   @Test(arguments: [BrowserEngine.chrome])
   func contributorSubmitsAdminCommitsAndTheReplyEmbedsASession(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     // This suite exercises the real Commit route, with the worker stopped,
     // then supplies the recorded result. It never enables a worker or model.
     let stopped = try TestAdmin.query("""
@@ -1359,7 +1359,7 @@ struct ArbitrationTests {
   @Test(arguments: [BrowserEngine.chrome])
   func attachModeTicksUpToTenProcessedItemsInRosterOrder(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
@@ -1466,7 +1466,7 @@ struct ArbitrationTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aCallTicksLocutionsAndNoMetadata(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
@@ -1569,7 +1569,7 @@ struct ArbitrationTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aCropBoxDrawnOnAnAttachedImageRidesWithTheCall(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
@@ -1653,7 +1653,7 @@ struct ArbitrationTests {
   @Test(arguments: [BrowserEngine.chrome])
   func arbitrationPromptsLeadBothProcessesAndAreNotRevisedOnObjects(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
@@ -1737,7 +1737,7 @@ struct ArbitrationTests {
   @Test(arguments: [BrowserEngine.chrome])
   func evaluateRevisionToolRefreshesTheThreadLive(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let scratch: ScratchCommit
     do { scratch = try ScratchCommit(owner: admin) } catch { try await admin.remove(after: error) }

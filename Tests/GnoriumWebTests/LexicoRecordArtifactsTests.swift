@@ -67,7 +67,7 @@ struct LexicoRecordArtifactsTests {
   @Test(arguments: [BrowserEngine.chrome], Width.allCases)
   func aLeafReadsItsQuoteAsATestamentArtifact(engine: BrowserEngine, width: Width) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     var testament: ScratchTestament?
     var word: ScratchWord?

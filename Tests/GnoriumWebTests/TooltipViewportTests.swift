@@ -11,7 +11,7 @@ struct TooltipViewportTests {
 
   @Test(arguments: [BrowserEngine.chrome], widths)
   func endPlacedIdentifierBubbleStaysInsideTheViewport(engine: BrowserEngine, width: Int) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let vignettes = try ScratchVignettes()
     defer { try? vignettes.remove() }
@@ -75,7 +75,7 @@ struct TooltipViewportTests {
   /// for its link to be clicked; Escape dismisses it.
   @Test(arguments: [BrowserEngine.chrome])
   func bubbleStaysWhileThePointerTravelsOntoIt(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let vignettes = try ScratchVignettes()
     defer { try? vignettes.remove() }

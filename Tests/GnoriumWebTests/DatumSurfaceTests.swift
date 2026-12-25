@@ -11,7 +11,7 @@ import WebTestsTesting
 struct DatumSurfaceTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func valuesKeepTheReadOnlyFieldBoxAndGround(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await ScratchFirstPass.withSubmittedForm { pass in
       let enriched = #"{"title":"\#(pass.title)","languageCode":"eng","class":"noun","grammar":{"gender":["masculine"],"animacy":"inanimate","countability":"countable","inflectionClass":"regular"},"origin":{"etymons":[],"citations":[],"derivation":""}}"#
       _ = try TestAdmin.query("UPDATE lexicographic_overtures SET title_form_json = '\(enriched)' WHERE id = '\(pass.overtureID)';")

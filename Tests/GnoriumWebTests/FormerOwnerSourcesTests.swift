@@ -19,7 +19,7 @@ struct FormerOwnerSourcesTests {
 
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aCopyCitesItsOwner(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated(Self.form)
       try await page.clearActionGateDraft()
@@ -194,7 +194,7 @@ struct FormerOwnerSourcesTests {
   /// place with its surface as selected.
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aTypedFormIsWhatWasSelected(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated(Self.form)
       try await page.clearActionGateDraft()
@@ -242,7 +242,7 @@ struct FormerOwnerSourcesTests {
   /// Source asks no Accessed; the URL cleared, the refusal goes with it.
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func aWebPageIsNoSource(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let html = Data("<!doctype html><html lang=\"en\"><head><title>Shakespeare Census</title></head><body><p>Found by Sir H. E. Bunbury at Barton, 1823.</p></body></html>".utf8)
     let fixture = try await FixtureServer(files: ["/sc/29/": .init(contentType: "text/html; charset=utf-8", body: html)])

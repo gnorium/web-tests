@@ -57,7 +57,7 @@ struct ArtifactLeafOverlayTests {
   @Test(arguments: [BrowserEngine.chrome])
   func aCoversFrameLandsOnItsZoneOnTheImage(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let server = try await FixtureServer(files: [:])
     defer { server.stop() }
     let base = server.baseURL

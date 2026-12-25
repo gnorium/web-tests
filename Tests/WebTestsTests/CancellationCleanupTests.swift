@@ -7,7 +7,7 @@ import WebTestsTesting
 struct CancellationCleanupTests {
   @Test
   func cancellingWithPageDisposesChromeContextAndTab() async throws {
-    guard configuration.engines.contains(.chrome) else { return }
+    try configuration.requireEngine(.chrome)
     let browser: Browser
     do {
       browser = try await BrowserPool.shared.browser(.chrome)
@@ -55,7 +55,7 @@ struct CancellationCleanupTests {
 
   @Test
   func closingChromeContextInsideAlreadyCancelledTaskStillDisposesContextAndTab() async throws {
-    guard configuration.engines.contains(.chrome) else { return }
+    try configuration.requireEngine(.chrome)
     let browser: Browser
     do {
       browser = try await BrowserPool.shared.browser(.chrome)
@@ -90,7 +90,7 @@ struct CancellationCleanupTests {
 
   @Test
   func cancellingWithMultipleTabsDisposesAllTabsAndContext() async throws {
-    guard configuration.engines.contains(.chrome) else { return }
+    try configuration.requireEngine(.chrome)
     let browser: Browser
     do {
       browser = try await BrowserPool.shared.browser(.chrome)

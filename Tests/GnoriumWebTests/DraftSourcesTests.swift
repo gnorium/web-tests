@@ -42,7 +42,7 @@ struct DraftSourcesTests {
 
   @Test(arguments: [BrowserEngine.chrome])
   func aSentimentsSourcesAndQuotesComeBack(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.sentimentForm)
       try await page.clearActionGateDraft()
@@ -108,7 +108,7 @@ struct DraftSourcesTests {
 
   @Test(arguments: [BrowserEngine.chrome])
   func aCopysAndAStepsCitationsComeBack(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.testamentForm)
       try await page.clearActionGateDraft()

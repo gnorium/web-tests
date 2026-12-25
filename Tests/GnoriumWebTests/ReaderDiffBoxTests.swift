@@ -58,7 +58,7 @@ struct ReaderDiffBoxTests {
   @Test(arguments: ReaderDiffBoxTests.sizes)
   func theDiffBoxScrollsAndWrapsAsItsPane(size: Size) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(.chrome) else { return }
+    try gnorium.requireEngine(.chrome)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
     let json = String(decoding: try JSONSerialization.data(withJSONObject: ["teiXml": Self.page]), as: UTF8.self)

@@ -25,7 +25,7 @@ struct SpreadLayoutTests {
   @Test(arguments: [BrowserEngine.chrome], [false, true])
   func aSpreadIsSetAsItsTwoPages(engine: BrowserEngine, rightToLeft: Bool) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let verso = rightToLeft ? "שמאל" : "Leftward"
     let recto = rightToLeft ? "ימין" : "Rightward"

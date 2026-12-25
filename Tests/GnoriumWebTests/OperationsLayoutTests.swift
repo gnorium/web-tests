@@ -9,7 +9,7 @@ import WebTestsTesting
 struct OperationsLayoutTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func disclosureAttachmentsRosterAndTimeline(engine: BrowserEngine, layout: Layout) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     guard let path = ProcessInfo.processInfo.environment["GNORIUM_OPERATIONS_FIXTURE_PATH"],
       FileManager.default.fileExists(atPath: path) else {
       try Test.cancel("Export the actual operations fixture with GNORIUM_OPERATIONS_FIXTURE_PATH first.")

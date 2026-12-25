@@ -21,7 +21,7 @@ struct ElevationShadowsTests {
 
   @Test(arguments: [BrowserEngine.chrome])
   func onlyFloatingLayersCastShadows(engine: BrowserEngine) async throws {
-    guard gnorium.engines.contains(engine) else { return }
+    try gnorium.requireEngine(engine)
     try await withPage(engine, gnorium, viewport: .desktop) { page in
       for path in ["/", "/lexico-records", "/biblio-records", "/auth/sign-in", "/mission-control/overtures/bibliographic", "/mission-control/figurants/bibliographic"] {
         try await page.openHydrated(path)

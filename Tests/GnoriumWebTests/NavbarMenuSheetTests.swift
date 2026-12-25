@@ -85,7 +85,7 @@ struct NavbarMenuSheetTests {
   /// the buttons, and the logo stays twice the wordmark's size.
   @Test
   func theBrandAndThreeButtonsFitAt320() async throws {
-    guard gnorium.engines.contains(.chrome) else { return }
+    try gnorium.requireEngine(.chrome)
     try await withPage(.chrome, gnorium, viewport: .init(width: 320, height: 640)) { page in
       try await page.openHydrated("/biblio-records")
       for width in [1400, 768, 414, 375, 360, 320] {
