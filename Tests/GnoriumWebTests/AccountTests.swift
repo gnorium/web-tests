@@ -4,9 +4,9 @@ import WebTests
 import WebTestsTesting
 
 /// The account page (`/account`), which the navbar's menu links to and
-/// which holds everything about the account: Profile,
-/// Password, Authentication and Admin Console (admins only), and Delete
-/// Account. The menu
+/// which holds everything about the account: User Profile,
+/// Password, Authentication (for all signed-in users), Admin Console (admins
+/// only), and Delete Account. The menu
 /// itself keeps one account link and Sign Out (a POST form). And changing
 /// the email address: the new one's verification reminder, a warning alert
 /// at the top of the page's content, whose Resend Email sends a new link and
@@ -47,20 +47,22 @@ struct AccountTests {
         try await expect(page.locator(".account-core-title")).toHaveText("Account")
         try await expect(page.locator(".account-core-subtitle")).toContainText("@\(account.username)")
         let links = page.locator("nav.account-links")
-        try await expect(links.locator("a[href='/users/\(account.username)']")).toContainText("Profile")
+        try await expect(links.locator("a[href='/users/\(account.username)']")).toHaveText("User Profile")
         try await expect(links.locator("a[href='/account/profile']")).toHaveCount(0)
         try await expect(links.locator("a[href='/account/password']")).toHaveText("Password")
-        try await expect(links.locator("a[href='/account/delete']")).toContainText("Delete Account")
-        try await expect(links.locator("a[href='/admin-console/authentication/setup']")).toHaveCount(asAdmin ? 1 : 0)
-        if asAdmin {
-          try await expect(links.locator("a[href='/admin-console/authentication/setup']")).toHaveText("Authentication")
-        }
+        try await expect(links.locator("a[href='/account/authentication/setup']")).toHaveCount(1)
+        try await expect(links.locator("a[href='/account/authentication/setup']")).toHaveText("Authentication")
+        try await expect(links.locator("a[href='/admin-console/authentication/setup']")).toHaveCount(0)
         try await expect(links.locator("a[href='/admin-console']")).toHaveCount(asAdmin ? 1 : 0)
+        if asAdmin {
+          try await expect(links.locator("a[href='/admin-console']")).toHaveText("Admin Console")
+        }
+        try await expect(links.locator("a[href='/account/delete']")).toHaveText("Delete Account")
         try await expect(links.locator("form[action='/auth/sign-out']")).toHaveCount(0)
         try await expect(page.locator("a[href='/auth/sign-out']")).toHaveCount(0)
-        // Every row is a plain link, one per row, with no icon (user,
-        // 2026-10-11): plain weight, base color at rest (Delete Account too: red on hover; the red button is on
-        // its page), no button background.
+        // Every row is a plain link with a leading 16px icon label, one per
+        // row: plain weight, base color at rest (Delete Account turns red on
+        // hover; the red button lives on its page), no button background.
         let rows = try await page.evaluate(
           """
           [...document.querySelectorAll('nav.account-links > *')].map(a => {
@@ -76,10 +78,10 @@ struct AccountTests {
             }
           })
           """, as: [Row].self)
-        #expect(rows.count == (asAdmin ? 5 : 3))
+        #expect(rows.count == (asAdmin ? 5 : 4))
         for (index, row) in rows.enumerated() {
           #expect(row.link, "\(row.label) is not a plain link")
-          #expect(row.iconSize == 0, "\(row.label) has an icon")
+          #expect(row.iconSize == 16, "\(row.label) icon size is \(row.iconSize), expected 16")
           #expect(row.fontSize == 16, "\(row.label): text \(row.fontSize)")
           #expect(row.color == rows[0].color, "\(row.label) is \(row.color)")
           #expect(row.background == "rgba(0, 0, 0, 0)", "\(row.label) has background \(row.background)")

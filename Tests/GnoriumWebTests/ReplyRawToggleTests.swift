@@ -122,7 +122,7 @@ struct ReplyRawToggleTests {
     guard gnorium.engines.contains(engine) else { return }
     let stopped = try TestAdmin.query("""
       SELECT (NOT p.enabled OR NOT c.enabled)::text FROM computorium_worker_pool p
-        CROSS JOIN computorium_services c WHERE p.singleton = true AND c.service = 'arbitration'
+        CROSS JOIN computorium_services c WHERE p.singleton = true AND c.service = 'bibliographic_arbitration'
       """)
     guard stopped == "true" else {
       throw WebTestError("The reply fixture requires stopped dev workers so Commit cannot call a provider.")
@@ -187,8 +187,15 @@ struct ReplyRawToggleTests {
           COMMIT;
           """)
         try await page.addInitScript(Self.mock(replyID: replyID))
-        try await page.openHydrated(reading.path + "#reply-raw-test")
+        // Force a real document load (not same-document hash navigation) so `addInitScript` runs.
+        try await page.openHydrated(reading.path + "?rawtest=1#reply-raw-test")
         let reply = "#locution-\(replyID)"
+        let replyLocator = page.locator(reply)
+        if try await replyLocator.getAttribute("data-collapsed") == "true" {
+          try await replyLocator.locator(".locution-collapse").click()
+        }
+        try await expect(replyLocator).toHaveAttribute("data-collapsed", "false")
+        try await expect(replyLocator).toHaveAttribute("data-motion", "idle")
         // Mid-stream: the watch a third through its frames.
         #expect(try await page.evaluate("""
           (async () => {
@@ -210,7 +217,7 @@ struct ReplyRawToggleTests {
             }
             const start = performance.now()
             button.click()
-            while (!shown() && performance.now() - start < 30000) await new Promise(r => setTimeout(r, 20))
+            while (!shown() && performance.now() - start < 20000) await new Promise(r => setTimeout(r, 20))
             const ms = performance.now() - start
             // The Raw on screen colored, the rest in idle time: a while
             // longer for any task that would run long after it shows.

@@ -25,7 +25,7 @@ struct ClaimLinksTests {
     guard gnorium.engines.contains(engine) else { return }
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated(Self.form)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(Self.form)
 
       let view = page.locator(".supported-by-view:has(#supported-by-5)")
@@ -161,7 +161,7 @@ struct ClaimLinksTests {
       try await expect(legend.locator("a.claim-link")).toHaveCount(0)
       try await expect(legend).toHaveText("Former owner")
       try await page.expectNoHorizontalOverflow()
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.expectNoErrors()
     }
   }

@@ -63,7 +63,7 @@ struct QuoteXMLNumbersTests {
     try await withPage(engine, gnorium) { page in
       let form = "/mission-control/submit/testament"
       try await page.openHydrated(form)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(form)
 
       // Supported by › + Support, on the work.
@@ -97,7 +97,7 @@ struct QuoteXMLNumbersTests {
       try await expect(card.locator(".tei-page-raw[data-layer='markup'] .code-code")).toContainText("A numbered quote.")
       Self.expectNumbered(try await Self.lines(card), "typed")
 
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.expectNoErrors()
     }
   }

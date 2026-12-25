@@ -3,11 +3,10 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// Explication is one session, on the first of the title's ranked clusters
-/// (user, 2026-09-29; one sentiment per object, 2026-10-10): the antiphon's
-/// page lists that one session ("Quotes"), never its
-/// title's other candidates, shows its trace—each quote read and
-/// assigned, its last words—and no processes.
+/// Explication runs per calibrated range followed by serial Integration
+/// (`LexicographicExplicationController.sessionLabels`): the antiphon's page
+/// lists its ranges and Integration (`data-item-order`), shows the focused
+/// range's trace—each quote read and assigned, its last words—and no processes.
 @Suite("Lexicographic explication sessions", .serialized)
 struct LexicographicExplicationSessionsTests {
   /// The session's trace, its blocks as received (`SessionTrace`).
@@ -35,8 +34,6 @@ struct LexicographicExplicationSessionsTests {
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let word = try ScratchWord(owner: admin)
     let antiphon = UUID().uuidString
-    let clustering = UUID().uuidString
-    let clusters = [UUID().uuidString, UUID().uuidString]
     let nocturne = UUID().uuidString
     do {
       let user = try admin.column("id")
@@ -48,17 +45,11 @@ struct LexicographicExplicationSessionsTests {
           processing_status, processing_error, language, sentence, created_at, updated_at)
           VALUES ('\(antiphon)', (SELECT lexicographic_figurant_id FROM lexicographic_overtures WHERE id = '\(word.overtureID)'),
             '\(word.madrigalID)', '\(user)', 'failed', 'Needs a person: web tests', 'eng', '\(word.title)', now(), now());
-        INSERT INTO quote_clusterings (id, lexicographic_antiphon_id, method, threshold, model, model_version,
-          dimensions, recipe, quote_ids_json)
-          VALUES ('\(clustering)', '\(antiphon)', 'agglomerative-average-cosine-v1', 0.35, 'test/embedding',
-            'Test via Stub', 3, 'quote-v1', '["u-1","u-2","u-3"]');
-        INSERT INTO quote_clusters (id, quote_clustering_id, position, quote_ids_json)
-          VALUES ('\(clusters[0])', '\(clustering)', 0, '["u-1","u-2"]'), ('\(clusters[1])', '\(clustering)', 1, '["u-3"]');
-        INSERT INTO lexicographic_explication_nocturnes (id, lexicographic_antiphon_id, process, instance_count)
-         VALUES (md5('head:' || ('\(antiphon)'):: text || ':' || coalesce((NULL)::text, ''))::uuid, '\(antiphon)', 'explication', 1)
+        INSERT INTO lexicographic_explication_nocturnes (id, lexicographic_antiphon_id, process, range_number, instance_count)
+         VALUES (md5('head:' || ('\(antiphon)'):: text || ':' || coalesce(('1')::text, ''))::uuid, '\(antiphon)', 'explication', 1, 1)
          ON CONFLICT (id) DO UPDATE SET instance_count = lexicographic_explication_nocturnes.instance_count + 1;
-        INSERT INTO lexicographic_explication_nocturne_instances (id, nocturne_id, instance, provider, model, result, duration_ms, quote_cluster_id, created_at)
-        VALUES ('\(nocturne)', md5('head:' || ('\(antiphon)'):: text || ':' || coalesce((NULL)::text, ''))::uuid, 1, 'openrouter', 'qwen/qwen3.8-max-0902', 'passed', 1200, '\(clusters[0])', now());
+        INSERT INTO lexicographic_explication_nocturne_instances (id, nocturne_id, instance, provider, model, result, duration_ms, created_at)
+        VALUES ('\(nocturne)', md5('head:' || ('\(antiphon)'):: text || ':' || coalesce(('1')::text, ''))::uuid, 1, 'openrouter', 'qwen/qwen3.8-max-0902', 'passed', 1200, now());
         \(try SessionTrace.append(Self.trace, table: "lexicographic_explication_nocturne_instances", id: nocturne))
         COMMIT;
         """)
@@ -69,7 +60,7 @@ struct LexicographicExplicationSessionsTests {
         try await expect(page.locator("a[href*='process=']")).toHaveCount(0)
         let process = page.locator(".process-container")
         try await expect(process).toHaveAttribute(
-          "data-item-order", "Quotes")
+          "data-item-order", "Range 1,Integration")
         let session = page.locator(".computorium-session-view")
         try await expect(session.getByText("read_quote").first).toBeAttached()
         try await expect(session.getByText("assign", exact: true).first).toBeAttached()
@@ -89,7 +80,6 @@ struct LexicographicExplicationSessionsTests {
       BEGIN;
       \(SessionTrace.delete(table: "lexicographic_explication_nocturne_instances", where: "nocturne_id IN (SELECT id FROM lexicographic_explication_nocturnes WHERE lexicographic_antiphon_id = '\(antiphon)')"))
       DELETE FROM lexicographic_explication_nocturnes WHERE lexicographic_antiphon_id = '\(antiphon)';
-      DELETE FROM quote_clusterings WHERE lexicographic_antiphon_id = '\(antiphon)';
       DELETE FROM lexicographic_antiphons WHERE id = '\(antiphon)';
       COMMIT;
       """)

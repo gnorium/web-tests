@@ -163,7 +163,7 @@ struct PromptOvertureTests {
         try await expect(page.locator(".mission-control-object-header-view h1, .palinode-title").first)
           .toHaveText("Bibliographic Palinode")
         try await expect(page.locator(".pedigree-view")).toContainText(palinode)
-        try await expect(page.locator(".submitted-notice a[href='\(path)']")).toHaveCount(1)
+        try await expect(page.locator(".submitted-notice-view a[href='\(path)']")).toHaveCount(1)
         try await expect(page.locator(".palinode-submission a[href='/mission-control/prompts/bibliographic/translation']"))
           .toHaveCount(1)
         try await expect(page.locator("button[form='prompt-overture-commit']")).toHaveCount(0)

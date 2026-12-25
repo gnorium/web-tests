@@ -26,6 +26,10 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
   let gate = AsyncGate()
   private let closed = Locked(false)
 
+  public var isHealthy: Bool {
+    !closed.current && process.isRunning
+  }
+
   /// The one-time setup Safari needs before it can be automated.
   public static let setupHelp = """
     Safari's remote automation is off. Once, as an administrator: run `sudo safaridriver --enable`, \
@@ -200,7 +204,9 @@ final class SafariContext: ContextDriver, @unchecked Sendable {
       defer { closed = true }
       return !closed
     }) else { return }
-    _ = try? await command("DELETE", "", timeout: 30)
-    await browser.gate.release()
+    await Task.detached { [self] in
+      _ = try? await self.command("DELETE", "", timeout: 10)
+      await self.browser.gate.release()
+    }.value
   }
 }

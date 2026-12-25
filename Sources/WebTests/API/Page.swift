@@ -108,6 +108,12 @@ public final class Page: @unchecked Sendable {
     try await driver.evaluate(expression)
   }
 
+  /// Evaluates a JavaScript expression bounded by `timeout`.
+  @discardableResult
+  public func evaluate(_ expression: String, timeout: Duration) async throws -> JSONValue {
+    try await driver.evaluate(expression, timeout: timeout)
+  }
+
   /// Evaluates a JavaScript expression and decodes its value.
   public func evaluate<T: Decodable>(_ expression: String, as type: T.Type) async throws -> T {
     try await driver.evaluate(expression).decode(as: T.self)

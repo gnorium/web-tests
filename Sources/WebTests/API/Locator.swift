@@ -117,26 +117,44 @@ public struct Locator: Sendable, CustomStringConvertible {
   }
 
   /// Retries `operation` until it reports "ok" or the timeout passes.
+  /// One monotonic remaining-time budget bounds every evaluation and retry.
   private func waitUntilOK(
-    _ action: String, timeout: Duration?, location: CodeLocation?, operation: () async throws -> JSONValue
+    _ action: String, timeout: Duration?, location: CodeLocation?, operation: (Duration) async throws -> JSONValue
   ) async throws -> JSONValue {
     let timeout = timeout ?? page.defaultTimeout
     let deadline = Deadline(timeout)
     var backoff = Backoff()
     var last = "it was never checked"
     while true {
-      do {
-        let result = try await operation()
-        if result["status"].string == "ok" { return result }
-        last = Self.explain(result)
-      } catch let error as JavaScriptError where error.isTransient {
-        last = "the page was navigating (\(error.message))"
-      }
-      if deadline.hasPassed {
+      let remaining = deadline.remaining
+      if remaining <= .zero {
         throw WebTestError(
           "\(action) on \(self) timed out after \(timeout.secondsText): \(last).", location: location)
       }
-      try await Task.sleep(for: backoff.next())
+      do {
+        let result = try await operation(remaining)
+        if result["status"].string == "ok" {
+          if deadline.hasPassed {
+            throw WebTestError(
+              "\(action) on \(self) timed out after \(timeout.secondsText): completed after deadline.", location: location)
+          }
+          return result
+        }
+        last = Self.explain(result)
+      } catch let error as JavaScriptError where error.isTransient {
+        last = "the page was navigating (\(error.message))"
+      } catch let error as WebTestError where deadline.hasPassed || deadline.remaining <= .milliseconds(25) {
+        last = error.message
+      }
+      let sleepBudget = deadline.remaining
+      if sleepBudget <= .zero {
+        throw WebTestError(
+          "\(action) on \(self) timed out after \(timeout.secondsText): \(last).", location: location)
+      }
+      let delay = min(backoff.next(), sleepBudget)
+      if delay > .zero {
+        try await Task.sleep(for: delay)
+      }
     }
   }
 
@@ -152,8 +170,8 @@ public struct Locator: Sendable, CustomStringConvertible {
   private func actionPoint(
     _ action: String, options: ActionOptions, timeout: Duration?, location: CodeLocation
   ) async throws -> (x: Double, y: Double) {
-    let result = try await waitUntilOK(action, timeout: timeout, location: location) {
-      try await page.evaluate(InjectedScript.call("actionPoint", stepsJSON, options.json))
+    let result = try await waitUntilOK(action, timeout: timeout, location: location) { remaining in
+      try await page.evaluate(InjectedScript.call("actionPoint", stepsJSON, options.json), timeout: remaining)
     }
     return (result["x"].double ?? 0, result["y"].double ?? 0)
   }
@@ -208,9 +226,11 @@ public struct Locator: Sendable, CustomStringConvertible {
     fileID: String = #fileID, filePath: String = #filePath, line: Int = #line, column: Int = #column
   ) async throws {
     let here = location(fileID, filePath, line, column)
-    _ = try await actionPoint("fill", options: ActionOptions(editable: true, hitTest: false), timeout: timeout, location: here)
-    let selected = try await waitUntilOK("fill", timeout: timeout, location: here) {
-      try await page.evaluate(InjectedScript.call("selectContents", stepsJSON))
+    let deadline = Deadline(timeout ?? page.defaultTimeout)
+    _ = try await actionPoint(
+      "fill", options: ActionOptions(editable: true, hitTest: false), timeout: deadline.remaining, location: here)
+    let selected = try await waitUntilOK("fill", timeout: deadline.remaining, location: here) { remaining in
+      try await page.evaluate(InjectedScript.call("selectContents", stepsJSON), timeout: remaining)
     }
     if text.isEmpty {
       if selected["empty"].bool != true { try await page.keyboard.press("Delete") }
@@ -260,8 +280,8 @@ public struct Locator: Sendable, CustomStringConvertible {
     timeout: Duration? = nil,
     fileID: String = #fileID, filePath: String = #filePath, line: Int = #line, column: Int = #column
   ) async throws {
-    _ = try await waitUntilOK("focus", timeout: timeout, location: location(fileID, filePath, line, column)) {
-      try await page.evaluate(InjectedScript.call("focus", stepsJSON))
+    _ = try await waitUntilOK("focus", timeout: timeout, location: location(fileID, filePath, line, column)) { remaining in
+      try await page.evaluate(InjectedScript.call("focus", stepsJSON), timeout: remaining)
     }
   }
 
@@ -283,8 +303,8 @@ public struct Locator: Sendable, CustomStringConvertible {
 
   private func setChecked(_ checked: Bool, timeout: Duration?, location: CodeLocation) async throws {
     let deadline = Deadline(timeout ?? page.defaultTimeout)
-    let current = try await waitUntilOK(checked ? "check" : "uncheck", timeout: deadline.remaining, location: location) {
-      let result = try await inspect()
+    let current = try await waitUntilOK(checked ? "check" : "uncheck", timeout: deadline.remaining, location: location) { remaining in
+      let result = try await inspect(timeout: remaining)
       switch result["count"].int ?? 0 {
       case 0: return ["status": "notAttached"]
       case 1:
@@ -299,18 +319,33 @@ public struct Locator: Sendable, CustomStringConvertible {
     let point = try await actionPoint(
       checked ? "check" : "uncheck", options: ActionOptions(), timeout: deadline.remaining, location: location)
     try await page.mouse.click(x: point.x, y: point.y)
-    while try await inspect()["checked"].bool != checked {
-      if deadline.hasPassed {
+    while true {
+      let remaining = deadline.remaining
+      if remaining <= .zero {
         throw WebTestError("\(checked ? "check" : "uncheck") on \(self): clicking did not change its state.", location: location)
       }
-      try await Task.sleep(for: .milliseconds(50))
+      if try await inspect(timeout: remaining)["checked"].bool == checked {
+        if deadline.hasPassed {
+          throw WebTestError("\(checked ? "check" : "uncheck") on \(self): clicking did not change its state.", location: location)
+        }
+        return
+      }
+      let sleepBudget = deadline.remaining
+      if sleepBudget <= .zero {
+        throw WebTestError("\(checked ? "check" : "uncheck") on \(self): clicking did not change its state.", location: location)
+      }
+      try await Task.sleep(for: min(.milliseconds(50), sleepBudget))
     }
   }
 
   // MARK: - Reading (no waiting)
 
-  func inspect(_ options: JSONValue = [:]) async throws -> JSONValue {
-    try await page.evaluate(InjectedScript.call("inspect", stepsJSON, options))
+  func inspect(_ options: JSONValue = [:], timeout: Duration? = nil) async throws -> JSONValue {
+    let script = InjectedScript.call("inspect", stepsJSON, options)
+    if let timeout {
+      return try await page.evaluate(script, timeout: timeout)
+    }
+    return try await page.evaluate(script)
   }
 
   /// How many elements match now.
@@ -367,7 +402,8 @@ public struct Locator: Sendable, CustomStringConvertible {
   /// Evaluates `function` (a JavaScript function source taking the element)
   /// on the one match: `"el => el.scrollHeight"`.
   public func evaluate(_ function: String, timeout: Duration? = nil) async throws -> JSONValue {
-    _ = try await attached(timeout: timeout)
+    let deadline = Deadline(timeout ?? page.defaultTimeout)
+    _ = try await attached(timeout: deadline.remaining)
     let expression = """
       (async () => {
         const WT = (\(InjectedScript.source))();
@@ -375,14 +411,14 @@ public struct Locator: Sendable, CustomStringConvertible {
         return await (\(function))(el);
       })()
       """
-    return try await page.evaluate(expression)
+    return try await page.evaluate(expression, timeout: max(.milliseconds(1), deadline.remaining))
   }
 
   /// Waits until exactly one element matches and returns what `inspect`
   /// read of it.
   private func attached(options: JSONValue = [:], timeout: Duration?) async throws -> JSONValue {
-    try await waitUntilOK("read", timeout: timeout, location: nil) {
-      let result = try await inspect(options)
+    try await waitUntilOK("read", timeout: timeout, location: nil) { remaining in
+      let result = try await inspect(options, timeout: remaining)
       switch result["count"].int ?? 0 {
       case 0: return ["status": "notAttached"]
       case 1:
@@ -399,8 +435,8 @@ public struct Locator: Sendable, CustomStringConvertible {
     _ state: ElementState = .visible, timeout: Duration? = nil,
     fileID: String = #fileID, filePath: String = #filePath, line: Int = #line, column: Int = #column
   ) async throws {
-    _ = try await waitUntilOK("waitFor(.\(state))", timeout: timeout, location: location(fileID, filePath, line, column)) {
-      let result = try await inspect()
+    _ = try await waitUntilOK("waitFor(.\(state))", timeout: timeout, location: location(fileID, filePath, line, column)) { remaining in
+      let result = try await inspect(timeout: remaining)
       let count = result["count"].int ?? 0
       let visible = result["visible"].bool ?? false
       let ok: Bool

@@ -48,14 +48,30 @@ struct LocutionNullifyTests {
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [reader.cookie]) { page in
         try await page.openHydrated(scratch.madrigalPath)
         let locution = page.locator("#locution-\(id)")
+        let moreActions = locution.locator(".reactions-actions-trigger")
+        let menu = locution.locator(".reactions-actions-menu")
         let nullify = locution.locator(".locution-nullify")
         let dialog = locution.locator(".locution-nullify-dialog")
+        try await expect(moreActions).toHaveAttribute("aria-controls", "actions-\(id)-menu")
+        try await moreActions.click()
+        try await expect(menu).toBeVisible()
+        try await expect(moreActions).toHaveAttribute("aria-expanded", "true")
+        let menuInTopLayer = try await menu.evaluate(
+          "el => typeof el.showPopover !== 'function' || el.matches(':popover-open')").bool == true
+        #expect(menuInTopLayer, "[⋯] menu opens in the top layer")
         try await expect(nullify).toHaveText("Nullify")
         try await expect(dialog).toBeHidden()
 
-        // Asked: no title, the one sentence, Cancel and a red solid Nullify.
+        // Asked: menu hands off cleanly to top-layer `:modal` confirmation dialog
+        // (no title, the one sentence, Cancel and a red solid Nullify).
         try await nullify.click()
+        try await expect(menu).toBeHidden()
+        try await expect(moreActions).toHaveAttribute("aria-expanded", "false")
+        let menuClosedTopLayer = try await menu.evaluate(
+          "el => typeof el.showPopover !== 'function' || !el.matches(':popover-open')").bool == true
+        #expect(menuClosedTopLayer, "[⋯] menu leaves the top layer when confirmation dialog opens")
         try await expect(dialog).toBeVisible()
+        try await expect(locution.locator(".locution-nullify-dialog:modal")).toHaveCount(1)
         try await expect(dialog.locator(".dialog-header")).toHaveCount(0)
         try await expect(dialog.locator(".dialog-body")).toHaveText(Self.sentence)
         let cancel = dialog.locator(".dialog-default-button button")
@@ -68,15 +84,19 @@ struct LocutionNullifyTests {
         try await expect(confirm).toHaveAttribute("data-color", "red")
         try await expect(confirm).toHaveAttribute("data-weight", "solid")
 
-        // Cancelled: nothing nullified.
+        // Cancelled: nothing nullified and modal leaves top layer.
         try await cancel.click()
         try await expect(dialog).toBeHidden()
+        try await expect(locution.locator(".locution-nullify-dialog:modal")).toHaveCount(0)
         #expect(try TestAdmin.query("SELECT (nullified_at IS NULL)::text FROM locutions WHERE id = '\(locutionID)'") == "true")
         try await expect(locution.locator(".locution-page:not([hidden]) .locution-body-rendered")).toHaveText(Self.words[1])
 
         // Confirmed: nullified, as it now reads.
+        try await moreActions.click()
+        try await expect(menu).toBeVisible()
         try await nullify.click()
-        try await expect(dialog).toBeVisible()
+        try await expect(menu).toBeHidden()
+        try await expect(locution.locator(".locution-nullify-dialog:modal")).toHaveCount(1)
         try await confirm.click()
         let body = page.locator("#locution-\(id) .locution-body")
         try await expect(body, timeout: .seconds(15)).toHaveAttribute("data-nullified", "true")

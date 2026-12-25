@@ -15,6 +15,10 @@ public final class ChromeBrowser: BrowserDriver, @unchecked Sendable {
   let userAgent: String
   private let closed = Locked(false)
 
+  public var isHealthy: Bool {
+    !closed.current && process.isRunning && !connection.isClosed
+  }
+
   /// The places Chrome is installed, in the order they are tried.
   public static let defaultExecutablePaths = [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -105,8 +109,10 @@ public final class ChromeBrowser: BrowserDriver, @unchecked Sendable {
       try? fileManager.removeItem(at: profile)
       throw BrowserUnavailable(engine: .chrome, reason: "Chrome would not start: \(error.localizedDescription)")
     }
+    let launchCleanupToken = ExitCleanup.registerLaunch(process: process, profileDirectory: profile)
 
     func cleanupLaunch(_ connection: CDPConnection? = nil) {
+      ExitCleanup.unregisterLaunch(launchCleanupToken)
       connection?.close()
       if process.isRunning {
         process.terminate()
@@ -149,9 +155,12 @@ public final class ChromeBrowser: BrowserDriver, @unchecked Sendable {
       cleanupLaunch(connection)
       throw error
     }
-    return ChromeBrowser(
+    let browser = ChromeBrowser(
       connection: connection, process: process, profileDirectory: profile,
       userAgent: version["userAgent"].string ?? "")
+    ExitCleanup.register(browser)
+    ExitCleanup.unregisterLaunch(launchCleanupToken)
+    return browser
   }
 
   private init(connection: CDPConnection, process: Process, profileDirectory: URL, userAgent: String) {
@@ -162,25 +171,75 @@ public final class ChromeBrowser: BrowserDriver, @unchecked Sendable {
   }
 
   public func newContext() async throws -> any ContextDriver {
-    let result = try await connection.send("Target.createBrowserContext", ["disposeOnDetach": true])
+    try Task.checkCancellation()
+    let connection = self.connection
+    let result = try await connection.sendUncanceled(
+      "Target.createBrowserContext", ["disposeOnDetach": true], timeout: .seconds(30),
+      onLateSuccess: { value in
+        guard let lateID = value["browserContextId"].string, !connection.isClosed else { return }
+        Task.detached {
+          _ = try? await connection.send(
+            "Target.disposeBrowserContext", ["browserContextId": .string(lateID)], timeout: .seconds(5))
+        }
+      })
     guard let id = result["browserContextId"].string else {
       throw WebTestError("Chrome created a browser context without an id.")
     }
-    return ChromeContext(browser: self, contextID: id)
+    let context = ChromeContext(browser: self, contextID: id)
+    if Task.isCancelled {
+      await context.close()
+      throw CancellationError()
+    }
+    return context
+  }
+
+  /// Active browser context IDs reported by Chrome (`Target.getBrowserContexts`).
+  public func browserContextIDs() async throws -> [String] {
+    let result = try await connection.send("Target.getBrowserContexts", timeout: .seconds(5))
+    return (result["browserContextIds"].array ?? []).compactMap(\.string)
+  }
+
+  /// Active target IDs belonging to `browserContextID` (or all targets when nil).
+  public func targetIDs(inContext browserContextID: String? = nil) async throws -> [String] {
+    let result = try await connection.send("Target.getTargets", timeout: .seconds(5))
+    let infos = result["targetInfos"].array ?? []
+    return infos.compactMap { info in
+      if let browserContextID, info["browserContextId"].string != browserContextID { return nil }
+      return info["targetId"].string
+    }
+  }
+
+  /// The Chrome `browserContextId` backing `context`, when driven by Chrome.
+  public func contextID(of context: BrowserContext) -> String? {
+    (context.driver as? ChromeContext)?.contextID
+  }
+
+  /// The Chrome `targetId` backing `page`, when driven by Chrome.
+  public func targetID(of page: Page) -> String? {
+    (page.driver as? ChromePage)?.targetID
   }
 
   public func close() async {
-    guard closed.withLock({ closed in
+    let shouldClose = closed.withLock { closed in
       defer { closed = true }
       return !closed
-    }) else { return }
-    _ = try? await connection.send("Browser.close", timeout: .seconds(5))
-    connection.close()
-    let deadline = Deadline(.seconds(5))
-    while process.isRunning && !deadline.hasPassed {
-      try? await Task.sleep(for: .milliseconds(50))
     }
-    closeSynchronously()
+    ExitCleanup.unregister(self)
+    guard shouldClose else {
+      connection.close()
+      return
+    }
+    await Task.detached { [self] in
+      if self.process.isRunning && !self.connection.isClosed {
+        _ = try? await self.connection.send("Browser.close", timeout: .seconds(5))
+      }
+      self.connection.close()
+      let deadline = Deadline(.seconds(5))
+      while self.process.isRunning && !deadline.hasPassed {
+        try? await Task.sleep(for: .milliseconds(50))
+      }
+      self.terminateProcessAndRemoveProfile()
+    }.value
   }
 
   /// Ends the process and removes the profile, blocking: what an exit
@@ -192,17 +251,25 @@ public final class ChromeBrowser: BrowserDriver, @unchecked Sendable {
       defer { closed = true }
       return !closed
     }
-    if unclosed && process.isRunning {
+    ExitCleanup.unregister(self)
+    if unclosed && process.isRunning && !connection.isClosed {
       let asked = DispatchSemaphore(value: 0)
       Task.detached { [connection] in
         _ = try? await connection.send("Browser.close", timeout: .seconds(3))
         asked.signal()
       }
       _ = asked.wait(timeout: .now() + 4)
-      connection.close()
+    }
+    // Always invalidate the WebSocket and URLSession, even if Chrome already crashed.
+    connection.close()
+    if unclosed && process.isRunning {
       let deadline = Date().addingTimeInterval(5)
       while process.isRunning && Date() < deadline { usleep(20_000) }
     }
+    terminateProcessAndRemoveProfile()
+  }
+
+  private func terminateProcessAndRemoveProfile() {
     if process.isRunning {
       process.terminate()
       let deadline = Date().addingTimeInterval(3)
@@ -221,6 +288,7 @@ final class ChromeContext: ContextDriver, @unchecked Sendable {
   let browser: ChromeBrowser
   let contextID: String
   private let pages = Locked<[ChromePage]>([])
+  private let closed = Locked(false)
 
   init(browser: ChromeBrowser, contextID: String) {
     self.browser = browser
@@ -228,28 +296,49 @@ final class ChromeContext: ContextDriver, @unchecked Sendable {
   }
 
   func newPage() async throws -> any PageDriver {
+    try Task.checkCancellation()
     let connection = browser.connection
-    let target = try await connection.send(
-      "Target.createTarget", ["url": "about:blank", "browserContextId": .string(contextID)])
+    let target = try await connection.sendUncanceled(
+      "Target.createTarget", ["url": "about:blank", "browserContextId": .string(contextID)], timeout: .seconds(30),
+      onLateSuccess: { value in
+        guard let lateTargetID = value["targetId"].string, !connection.isClosed else { return }
+        Task.detached {
+          _ = try? await connection.send(
+            "Target.closeTarget", ["targetId": .string(lateTargetID)], timeout: .seconds(5))
+        }
+      })
     guard let targetID = target["targetId"].string else {
       throw WebTestError("Chrome opened a tab without a target id.")
     }
+    var page: ChromePage?
     do {
+      try Task.checkCancellation()
       let attached = try await connection.send("Target.attachToTarget", ["targetId": .string(targetID), "flatten": true])
       guard let sessionID = attached["sessionId"].string else {
         throw WebTestError("Chrome attached to a tab without a session id.")
       }
-      let page = ChromePage(browser: browser, targetID: targetID, sessionID: sessionID)
-      do {
-        try await page.initialize()
-      } catch {
-        await page.close()
-        throw error
-      }
-      pages.withLock { $0.append(page) }
-      return page
+      let created = ChromePage(browser: browser, targetID: targetID, sessionID: sessionID)
+      page = created
+      try await created.initialize()
+      try Task.checkCancellation()
+      pages.withLock { $0.append(created) }
+      return created
     } catch {
-      _ = try? await connection.send("Target.closeTarget", ["targetId": .string(targetID)], timeout: .seconds(5))
+      if let page {
+        await page.close()
+      } else {
+        do {
+          _ = try await connection.sendUncanceled(
+            "Target.closeTarget", ["targetId": .string(targetID)], timeout: .seconds(5))
+        } catch let closeError as CDPError where closeError.message.contains("No target with given id") {
+          // Already gone.
+        } catch {
+          if !connection.isClosed {
+            FileHandle.standardError.write(
+              Data("web-tests: failed to close Chrome target \(targetID): \(error)\n".utf8))
+          }
+        }
+      }
       throw error
     }
   }
@@ -269,7 +358,42 @@ final class ChromeContext: ContextDriver, @unchecked Sendable {
   }
 
   func close() async {
-    for page in pages.withLock({ $0 }) { await page.close() }
-    _ = try? await browser.connection.send("Target.disposeBrowserContext", ["browserContextId": .string(contextID)])
+    let shouldClose = closed.withLock { closed -> Bool in
+      if closed { return false }
+      closed = true
+      return true
+    }
+    guard shouldClose else { return }
+    let openPages = pages.withLock { list -> [ChromePage] in
+      defer { list.removeAll() }
+      return list
+    }
+    let pageBudget = Deadline(.seconds(5))
+    await withTaskGroup(of: Void.self) { group in
+      for page in openPages {
+        let remaining = max(.milliseconds(200), pageBudget.remaining)
+        group.addTask { await page.close(timeout: remaining) }
+      }
+      await group.waitForAll()
+    }
+    guard browser.isHealthy else { return }
+    for attempt in 0..<2 {
+      do {
+        _ = try await browser.connection.sendUncanceled(
+          "Target.disposeBrowserContext", ["browserContextId": .string(contextID)], timeout: .seconds(5))
+        return
+      } catch let error as CDPError where error.message.contains("Failed to find context") {
+        return
+      } catch {
+        guard browser.isHealthy else { return }
+        if attempt == 0 {
+          try? await Task.sleep(for: .milliseconds(100))
+          continue
+        }
+        closed.withLock { $0 = false }
+        FileHandle.standardError.write(
+          Data("web-tests: failed to dispose Chrome browser context \(contextID): \(error)\n".utf8))
+      }
+    }
   }
 }

@@ -20,7 +20,15 @@ struct AdminConsoleTests {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let viewport = layout.viewport(for: engine)
+    let assignmentID = UUID().uuidString
+    func removeAssignment() {
+      _ = try? TestAdmin.query("DELETE FROM computorium_worker_assignments WHERE id = '\(assignmentID)';")
+    }
     do {
+      _ = try TestAdmin.query("""
+        INSERT INTO computorium_worker_assignments (id, worker_number, task_id, owner, process, kind, started_at, finished_at, outcome)
+          VALUES ('\(assignmentID)', 1, gen_random_uuid(), '\(admin.username)', 'explication', 'bibliographic', now() - interval '1 minute', now(), 'finished');
+        """)
       try await withPage(engine, gnorium, viewport: viewport, cookies: [admin.cookie]) { page in
         // Setup: the page, then the code from its secret; the recovery codes after.
         _ = try await Self.enableMFA(page, username: admin.username, layout: layout)
@@ -35,29 +43,46 @@ struct AdminConsoleTests {
         // Its own sidebar sheet, apart from the shared sidebar's.
         try await expect(page.locator(".admin-sidebar-view.admin-console-sidebar-view").first).toBeAttached()
         try await Self.expectLinked(page, sheet: "admin-sidebar-view", name: "database")
-        // A table of the schema's own, not people's.
+        // Protected schema table: readable, strictly read-only (no edit/delete controls).
         try await page.locator("a[href='/admin-console/database/_fluent_migrations']").click()
         try await expect(page).toHaveURL("/admin-console/database/_fluent_migrations")
         try await Self.check(page, sheet: "table-browser-view", layout: layout, name: "table")
+        try await expect(page.locator(".table-action-toolbar")).toHaveCount(0)
+        try await expect(page.locator(".action-edit")).toHaveCount(0)
+        try await expect(page.locator(".action-delete")).toHaveCount(0)
+        try await expect(page.locator("form.table-browser-delete-form")).toHaveCount(0)
+        try await expect(page.locator("input[name='row-selection']")).toHaveCount(0)
         let rowID = try #require(
           try await page.locator(".table-browser-data tbody tr").first.getAttribute("data-row-id"))
         try await Self.open(
           page, "/admin-console/database/_fluent_migrations/\(rowID)", sheet: "table-row-details-view",
           layout: layout, name: "row")
+        try await expect(page.locator(".row-detail-actions")).toHaveCount(0)
+        try await expect(page.locator(".btn-edit-row")).toHaveCount(0)
+        try await expect(page.locator(".btn-delete-row")).toHaveCount(0)
+        let editStatus = try await page.evaluate(
+          "fetch('/admin-console/database/_fluent_migrations/\(rowID)/edit', { credentials: 'same-origin' }).then(r => r.status)",
+          as: Int.self)
+        #expect(editStatus == 403, "protected table _fluent_migrations edit must return 403, got \(editStatus)")
+        try await page.clearDiagnostics()
+
+        // Editable operational table: row editor renders and is styled.
         try await Self.open(
-          page, "/admin-console/database/_fluent_migrations/\(rowID)/edit", sheet: "table-row-editor-view",
-          layout: layout, name: "row-edit")
-        try await Self.open(page, "/admin-console/authentication/manage", sheet: "manage-mfa-view", layout: layout, name: "mfa-manage")
+          page, "/admin-console/database/computorium_worker_assignments/\(assignmentID)/edit",
+          sheet: "table-row-editor-view", layout: layout, name: "row-edit")
+        try await Self.open(page, "/account/authentication/manage", sheet: "manage-mfa-view", layout: layout, name: "mfa-manage")
         // Verify: the step after a password sign-in.
-        try await Self.open(page, "/admin-console/authentication/verify", sheet: "verify-mfa-view", layout: layout, name: "mfa-verify")
+        try await Self.open(page, "/account/authentication/verify", sheet: "verify-mfa-view", layout: layout, name: "mfa-verify")
         let verify = page.locator("form.verify-mfa-form")
         try await expect(verify.getByLabel("Code")).toHaveAttribute("inputmode", "numeric")
         try await expect(verify.getByLabel("Code")).toHaveAttribute("maxlength", "6")
         try await expect(page.locator("form.verify-mfa-recovery-form #verify-mfa-recovery-code")).toBeVisible()
       }
     } catch {
+      removeAssignment()
       try await admin.remove(after: error)
     }
+    removeAssignment()
     try await admin.remove()
   }
 
@@ -80,10 +105,10 @@ struct AdminConsoleTests {
         // never shows a code.
         try await page.locator("a.recovery-codes-continue").click()
         try await expect(page).toHaveURL("/admin-console")
-        try await expect(page.locator(".admin-console-sidebar-view a[href='/admin-console/authentication/manage']").first)
+        try await expect(page.locator(".admin-console-sidebar-view a[href='/account/authentication/manage']").first)
           .toBeAttached()
-        try await page.openHydrated("/admin-console/authentication/setup")
-        try await expect(page).toHaveURL("/admin-console/authentication/manage")
+        try await page.openHydrated("/account/authentication/setup")
+        try await expect(page).toHaveURL("/account/authentication/manage")
         try await Self.check(page, sheet: "manage-mfa-view", layout: layout, name: "mfa-manage")
         try await expect(page.locator(".recovery-codes-list")).toHaveCount(0)
         let shownAgain = try await page.evaluate(
@@ -112,21 +137,21 @@ struct AdminConsoleTests {
         try await expect(page).toHaveURL("/admin-console")
 
         // It worked once.
-        try await page.openHydrated("/admin-console/authentication/verify")
+        try await page.openHydrated("/account/authentication/verify")
         try await page.locator("#verify-mfa-recovery-code").fill(codes[0])
         try await page.getByRole(.button, name: "Use Recovery Code").click()
-        try await expect(page).toHaveURL("/admin-console/authentication/verify?error=invalid-recovery-code")
+        try await expect(page).toHaveURL("/account/authentication/verify?error=invalid-recovery-code")
         try await expect(page.locator(".page-alerts .alert-view")).toContainText("used already")
-        try await page.openHydrated("/admin-console/authentication/manage")
+        try await page.openHydrated("/account/authentication/manage")
         try await expect(page.locator(".manage-mfa-view")).toContainText("7 of 8 unused")
 
         // New codes take a current code: a wrong one changes nothing and
         // says so under its field.
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
         let codesBefore = try admin.column("recovery_codes_hash")
-        try await page.locator("#manage-mfa-regenerate-code").fill("000000")
+        try await page.locator("#manage-mfa-regenerate-code").fill(try Self.invalidCode(secret: secret))
         try await page.getByRole(.button, name: "Regenerate Recovery Codes").click()
-        try await expect(page).toHaveURL("/admin-console/authentication/manage?error=invalid-regenerate")
+        try await expect(page).toHaveURL("/account/authentication/manage?error=invalid-regenerate")
         try await expect(page.locator("#manage-mfa-regenerate-code-validation-message")).toContainText("didn't match")
         #expect(try admin.column("recovery_codes_hash") == codesBefore)
 
@@ -141,26 +166,26 @@ struct AdminConsoleTests {
         #expect(Set(fresh).isDisjoint(with: codes))
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
         try await page.locator("a.recovery-codes-continue").click()
-        try await expect(page).toHaveURL("/admin-console/authentication/manage")
+        try await expect(page).toHaveURL("/account/authentication/manage")
         try await expect(page.locator(".manage-mfa-view")).toContainText("8 of 8 unused")
 
         // Off, with a current code: a wrong one changes nothing.
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
-        try await page.locator("#manage-mfa-code").fill("000000")
+        try await page.locator("#manage-mfa-code").fill(try Self.invalidCode(secret: secret))
         try await page.getByRole(.button, name: "Turn Off MFA").click()
-        try await expect(page).toHaveURL("/admin-console/authentication/manage?error=invalid-disable")
+        try await expect(page).toHaveURL("/account/authentication/manage?error=invalid-disable")
         try await expect(page.locator("#manage-mfa-code-validation-message")).toContainText("didn't match")
         #expect(try admin.column("totp_enabled") == "true")
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
         try await page.locator("#manage-mfa-code").fill(try await Self.code(secret: secret, offset: 1))
         try await page.getByRole(.button, name: "Turn Off MFA").click()
-        try await expect(page).toHaveURL("/admin-console/authentication/setup?notice=disabled")
+        try await expect(page).toHaveURL("/account/authentication/setup?notice=disabled")
         try await expect(page.locator(".page-alerts .alert-view")).toContainText("is off")
         #expect(try admin.column("totp_enabled") == "false")
         #expect(try admin.column("totp_secret") == "")
         #expect(try admin.column("recovery_codes_hash") == "")
         try await page.openHydrated("/admin-console")
-        try await expect(page.locator(".admin-console-sidebar-view a[href='/admin-console/authentication/setup']").first)
+        try await expect(page.locator(".admin-console-sidebar-view a[href='/account/authentication/setup']").first)
           .toBeAttached()
       }
       let actions = try TestAdmin.query(
@@ -173,22 +198,58 @@ struct AdminConsoleTests {
     try await admin.remove()
   }
 
-  /// Bulk delete in the table browser: a dialog asks, and its Delete posts a
-  /// form (never a GET). The row is one of the test admin's own sessions.
+  /// Protected tables (`sessions`, `_fluent_migrations`) are strictly
+  /// read-only under `AdminDatabasePolicy` (no edit/delete controls and 403 on
+  /// direct mutation requests). Editable operational tables
+  /// (`computorium_worker_assignments`) support bulk delete via POST behind a
+  /// confirmation dialog.
   @Test(arguments: gnorium.engines, Layout.allCases)
-  func bulkDeleteIsAPostAfterADialog(engine: BrowserEngine, layout: Layout) async throws {
+  func protectedTablesAreReadOnlyAndOperationalBulkDeletePostsAfterDialog(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     let viewport = layout.viewport(for: engine)
+    let throwawayRow = UUID().uuidString
+    func removeThrowawayRow() {
+      _ = try? TestAdmin.query("DELETE FROM computorium_worker_assignments WHERE id = '\(throwawayRow)';")
+    }
     do {
       try await admin.signIn()
-      let throwaway = try admin.newestSessionID()
-      let before = try admin.sessionCount()
+      let throwawaySession = try admin.newestSessionID()
+      let sessionsBefore = try admin.sessionCount()
+      _ = try TestAdmin.query("""
+        INSERT INTO computorium_worker_assignments (id, worker_number, task_id, owner, process, kind, started_at, finished_at, outcome)
+          VALUES ('\(throwawayRow)', 1, gen_random_uuid(), '\(admin.username)', 'explication', 'bibliographic', now() - interval '1 minute', now(), 'finished');
+        """)
       try await withPage(engine, gnorium, viewport: viewport, cookies: [admin.cookie]) { page in
+        // 1. Protected confidential table (`sessions`): read-only, no selection/delete controls, POST refused with 403.
         try await Self.open(page, "/admin-console/database/sessions", sheet: "table-browser-view", layout: layout, name: "sessions")
-        try await expect(page.locator("form.table-browser-delete-form[method='post'][action='/admin-console/database/sessions/delete']"))
-          .toHaveCount(1)
-        let throwawayBox = page.locator("input[name='row-selection'][value='\(throwaway)']")
+        try await expect(page.locator("form.table-browser-delete-form")).toHaveCount(0)
+        try await expect(page.locator(".table-action-toolbar")).toHaveCount(0)
+        try await expect(page.locator(".action-delete")).toHaveCount(0)
+        try await expect(page.locator("input[name='row-selection']")).toHaveCount(0)
+        let deleteProtectedStatus = try await page.evaluate(
+          """
+          fetch('/admin-console/database/sessions/delete', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'ids=' + encodeURIComponent(JSON.stringify(['\(throwawaySession)']))
+          }).then(r => r.status)
+          """, as: Int.self)
+        #expect(deleteProtectedStatus == 403, "protected table sessions delete must return 403, got \(deleteProtectedStatus)")
+        try await page.clearDiagnostics()
+        #expect(try admin.sessionCount() == sessionsBefore, "protected sessions row must remain untouched")
+
+        // 2. Editable operational table (`computorium_worker_assignments`): bulk delete is a POST after a dialog.
+        try await Self.open(
+          page, "/admin-console/database/computorium_worker_assignments", sheet: "table-browser-view",
+          layout: layout, name: "worker-assignments")
+        try await expect(
+          page.locator(
+            "form.table-browser-delete-form[method='post'][action='/admin-console/database/computorium_worker_assignments/delete']"
+          )
+        ).toHaveCount(1)
+        let throwawayBox = page.locator("input[name='row-selection'][value='\(throwawayRow)']")
         try await throwawayBox.check()
         try await expect(page.locator(".selection-count")).toHaveText("1 selected")
 
@@ -206,29 +267,31 @@ struct AdminConsoleTests {
         try await expect(dialog.locator(".dialog-header-title")).toHaveText("Delete 1 row?")
         try await dialog.locator(".dialog-default-button button").click()
         try await expect(dialog).not.toBeVisible()
-        #expect(try admin.sessionCount() == before)
+        #expect(
+          try TestAdmin.query("SELECT COUNT(*) FROM computorium_worker_assignments WHERE id = '\(throwawayRow)';") == "1")
 
         try await page.locator(".action-delete").click()
         try await dialog.locator(".dialog-primary-button button").click()
         // The answer is the table again, without the row.
         try await expect(throwawayBox).toHaveCount(0)
-        try await expect(page).toHaveURL("/admin-console/database/sessions")
+        try await expect(page).toHaveURL("/admin-console/database/computorium_worker_assignments")
         try await expect(page.locator(".table-browser-view")).toBeVisible()
       }
-      #expect(try admin.sessionCount() == before - 1, "the one row is deleted")
       #expect(
-        try TestAdmin.query("SELECT COUNT(*) FROM sessions WHERE id = '\(throwaway)';") == "0",
-        "and it is the throwaway session")
+        try TestAdmin.query("SELECT COUNT(*) FROM computorium_worker_assignments WHERE id = '\(throwawayRow)';") == "0",
+        "the throwaway operational row is deleted")
     } catch {
+      removeThrowawayRow()
       try await admin.remove(after: error)
     }
+    removeThrowawayRow()
     try await admin.remove()
   }
 
   /// Sets up MFA from the setup page and returns its secret and the
   /// recovery codes the next page shows.
   static func enableMFA(_ page: Page, username: String, layout: Layout) async throws -> (secret: String, codes: [String]) {
-    try await Self.open(page, "/admin-console/authentication/setup", sheet: "setup-mfa-view", layout: layout, name: "mfa-setup")
+    try await Self.open(page, "/account/authentication/setup", sheet: "setup-mfa-view", layout: layout, name: "mfa-setup")
     let form = page.locator("form.setup-mfa-form")
     try await expect(form.getByLabel("Code")).toHaveAttribute("inputmode", "numeric")
     try await expect(form.getByLabel("Code")).toHaveAttribute("autocomplete", "one-time-code")
@@ -278,12 +341,13 @@ struct AdminConsoleTests {
     try await check(page, sheet: sheet, layout: layout, name: name)
   }
 
-  /// The page's view is there and its stylesheet is linked (a view the
-  /// stylesheet emitter never built is drawn bare), and the page fits and is
-  /// quiet.
+  /// The page's view is there, `all.css` is linked, AND representative
+  /// component styles actually took effect (catching missing component rules
+  /// even when `all.css` is linked).
   static func check(_ page: Page, sheet: String, layout: Layout, name: String) async throws {
     try await expect(page.locator(".\(sheet)").first).toBeAttached()
     try await expectLinked(page, sheet: sheet, name: name)
+    try await expectComponentStyled(page, sheet: sheet, name: name)
     if let directory = ProcessInfo.processInfo.environment["GNORIUM_SCREENSHOT_DIR"] {
       try await page.screenshot(to: URL(fileURLWithPath: directory).appendingPathComponent("admin-\(layout)-\(name).png"))
     }
@@ -295,6 +359,96 @@ struct AdminConsoleTests {
     let linked = try await page.evaluate(
       "[...document.querySelectorAll('link[rel=stylesheet]')].map(l => new URL(l.href).pathname)", as: [String].self)
     #expect(linked.contains { $0 == "/style-sheets/all.css" }, "\(name): all.css is not linked: \(linked)")
+    if sheet == "admin-sidebar-view" {
+      let styled = try await page.evaluate(
+        """
+        (() => {
+          const list = document.querySelector('.admin-sidebar-view .admin-sidebar-list');
+          if (!list) return false;
+          const s = getComputedStyle(list);
+          return s.display === 'flex' && s.flexDirection === 'column' && s.listStyleType === 'none';
+        })()
+        """, as: Bool.self)
+      #expect(styled, "\(name): admin-sidebar-view component rules did not apply")
+    }
+  }
+
+  static func expectComponentStyled(_ page: Page, sheet: String, name: String) async throws {
+    let checkJS: String? = switch sheet {
+    case "admin-console-dashboard-view":
+      """
+      (() => {
+        const c = document.querySelector('.console-container');
+        if (!c) return false;
+        const s = getComputedStyle(c);
+        return s.display === 'flex' && s.flexDirection === 'column' && parseFloat(s.rowGap) >= 24;
+      })()
+      """
+    case "users-view":
+      """
+      (() => {
+        const el = document.querySelector('.users-view');
+        if (!el) return false;
+        const s = getComputedStyle(el);
+        return s.display === 'flex' && s.flexDirection === 'column' && parseFloat(s.rowGap) >= 24;
+      })()
+      """
+    case "admin-console-user-view":
+      """
+      (() => {
+        const el = document.querySelector('.admin-console-user');
+        const dl = document.querySelector('.admin-console-user-details');
+        if (!el || !dl) return false;
+        const es = getComputedStyle(el), ds = getComputedStyle(dl);
+        return es.display === 'flex' && es.flexDirection === 'column' && ds.display === 'grid';
+      })()
+      """
+    case "database-view", "table-browser-view", "table-row-details-view", "table-row-editor-view",
+      "manage-mfa-view", "verify-mfa-view":
+      """
+      (() => {
+        const el = document.querySelector('.\(sheet)');
+        if (!el) return false;
+        const s = getComputedStyle(el);
+        return s.display === 'flex' && s.flexDirection === 'column' && parseFloat(s.rowGap) >= 16;
+      })()
+      """
+    case "setup-mfa-view":
+      """
+      (() => {
+        const el = document.querySelector('.setup-mfa-view');
+        const qr = document.querySelector('.setup-mfa-qr-code');
+        if (!el || !qr) return false;
+        const es = getComputedStyle(el), qs = getComputedStyle(qr);
+        return es.display === 'flex' && es.flexDirection === 'column' && qs.display === 'flex' && parseFloat(qs.paddingTop) >= 12;
+      })()
+      """
+    case "recovery-codes-view":
+      """
+      (() => {
+        const el = document.querySelector('.recovery-codes-view');
+        const actions = document.querySelector('.recovery-codes-actions');
+        if (!el || !actions) return false;
+        const es = getComputedStyle(el), as_ = getComputedStyle(actions);
+        return es.display === 'flex' && es.flexDirection === 'column' && as_.display === 'flex' && as_.flexDirection === 'column';
+      })()
+      """
+    default:
+      nil
+    }
+    if let checkJS {
+      let styled = try await page.evaluate(checkJS, as: Bool.self)
+      #expect(styled, "\(name): component stylesheet rules for .\(sheet) did not apply")
+    }
+  }
+
+  /// Generates a 6-digit code guaranteed not to match `secret` in the ±2 step window.
+  static func invalidCode(secret: String) throws -> String {
+    let valid = Set(try (-2...2).map { try Self.totpCode(secret: secret, offset: Int64($0)) })
+    for candidate in ["000000", "111111", "222222", "333333", "444444", "555555", "666666"] {
+      if !valid.contains(candidate) { return candidate }
+    }
+    return "999999"
   }
 
   /// An RFC 6238 code (SHA-1, 30 seconds, 6 digits) for a base32 secret at
@@ -308,6 +462,10 @@ struct AdminConsoleTests {
         try await Task.sleep(for: .milliseconds(Int((30.2 - rem) * 1000)))
       }
     }
+    return try totpCode(secret: secret, offset: offset)
+  }
+
+  private static func totpCode(secret: String, offset: Int64) throws -> String {
     let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
     var bits = 0
     var value = 0

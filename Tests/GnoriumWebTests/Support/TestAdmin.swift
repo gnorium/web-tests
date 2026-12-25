@@ -13,11 +13,13 @@ import WebTests
 ///
 /// `remove()` never touches the event log, which is history: its rows name
 /// their user, and `event_logs.user_id` is ON DELETE RESTRICT (server
-/// migration 0385). Submitted input is history too: a submission's user is
-/// frozen, so an account that submitted can't lose its row either. An
-/// account neither names is deleted outright (one DELETE of its row, as the
-/// run's database's owner; its sessions go by cascade). An account either
-/// names is deleted the way its owner deletes it, through Delete account
+/// migration 0385). Submitted input, palinodes, committed prompt vignettes, and
+/// locutions are history too, so an account any of those name cannot lose its
+/// row either. One shared contribution predicate (`hasContributionsSQL`) drives
+/// both ordinary removal and the stale-account sweep: an account none of those
+/// tables name is deleted outright (one DELETE verified to remove 1 row, as
+/// the run's database's owner; its sessions go by cascade); an account any of
+/// them names is deleted the way its owner deletes it, through Delete account
 /// with its password (`AccountDeletion`: private data erased, the row kept
 /// for the username, as for every deleted account). Either way a failure
 /// throws; nothing is left behind silently. The leftovers of killed runs are swept in `create` by the same rule.
@@ -52,15 +54,47 @@ struct TestAdmin: Sendable {
     return Cookie(name: "registration_proof", value: proof, url: baseURL)
   }
 
+  /// References to `users.id` that mark an account as holding immutable
+  /// history or public contributions. Shared by ordinary removal, direct-delete
+  /// guarding, and the stale sweep so the paths can never diverge.
+  static let contributionReferences: [(table: String, column: String)] = [
+    ("event_logs", "user_id"),
+    ("submissions", "user_id"),
+    ("prompt_vignettes", "committed_by_user_id"),
+    ("locutions", "author_id"),
+    ("locutions", "instance_by"),
+    ("vignette_palinodes", "submitted_by_user_id"),
+    ("bibliographic_palinodes", "submitted_by_user_id"),
+    ("lexicographic_palinodes", "submitted_by_user_id"),
+  ]
+
+  /// SQL predicate over `users` that is true when any contribution or history
+  /// row references `users.id`.
+  static var hasContributionsSQL: String {
+    "("
+      + contributionReferences.map {
+        "EXISTS (SELECT 1 FROM \($0.table) WHERE \($0.table).\($0.column) = users.id)"
+      }.joined(separator: " OR ")
+      + ")"
+  }
+
+  /// SQL sweeping stale uncontributed throwaway accounts left by killed runs.
+  static var staleSweepSQL: String {
+    "DELETE FROM users WHERE username LIKE 'web\\_tests\\_%' AND email LIKE 'web\\_tests\\_%@gnorium.test' AND created_at < now() - interval '1 hour' AND NOT \(hasContributionsSQL);"
+  }
+
+  /// SQL checking whether `username` is already soft-deleted and whether it has
+  /// any contribution/history references (using the same predicate as sweep).
+  static func removalStateQuery(_ username: String) -> String {
+    "SELECT (deleted_at IS NOT NULL)::text || ' ' || (\(hasContributionsSQL))::text FROM users WHERE username = '\(username)';"
+  }
+
   static func create(baseURL: URL, admin: Bool = true) async throws -> TestAdmin {
     // A run killed mid-test leaves its account behind; sweep those (and only
     // those: web_tests_ accounts on the reserved .test domain, an hour old,
-    // that the event log doesn't name; one it names is history, and without
-    // its password can't be deleted through the site, so it stays; so does
-    // one with a locution, which can't stand without its author).
-    try runSQL(
-      "DELETE FROM users WHERE username LIKE 'web\\_tests\\_%' AND email LIKE 'web\\_tests\\_%@gnorium.test' AND created_at < now() - interval '1 hour' AND NOT EXISTS (SELECT 1 FROM event_logs WHERE event_logs.user_id = users.id) AND NOT EXISTS (SELECT 1 FROM submissions WHERE submissions.user_id = users.id) AND NOT EXISTS (SELECT 1 FROM prompt_vignettes WHERE prompt_vignettes.committed_by_user_id = users.id) AND NOT EXISTS (SELECT 1 FROM locutions WHERE locutions.author_id = users.id) AND NOT EXISTS (SELECT 1 FROM vignette_palinodes WHERE vignette_palinodes.submitted_by_user_id = users.id);"
-    )
+    // with no contributions or history references; one that is referenced is
+    // history and without its password can't be deleted through the site).
+    try runSQL(staleSweepSQL)
     let suffix = randomHex(bytes: 5)
     // The username rule: 3–20 lowercase letters, digits and underscores.
     let username = "web_tests_\(suffix)"
@@ -104,25 +138,26 @@ struct TestAdmin: Sendable {
   }
 
   /// Deletes this account and only this one (see the type's note): its row
-  /// when neither the event log, a submission nor a prompt vignette names it, otherwise through
-  /// Delete account.
+  /// directly when no contribution/history table (`hasContributionsSQL`) names
+  /// it, otherwise through Delete account (`AccountDeletion`).
   /// An account a test already deleted through the site is left as it is.
-  /// Throws when the account isn't gone.
+  /// Throws when the account isn't gone (never succeeds on a 0-row delete).
   func remove() async throws {
-    let state = try Self.query(
-      "SELECT (deleted_at IS NOT NULL)::text || ' ' || (EXISTS (SELECT 1 FROM event_logs WHERE event_logs.user_id = users.id) OR EXISTS (SELECT 1 FROM submissions WHERE submissions.user_id = users.id) OR EXISTS (SELECT 1 FROM prompt_vignettes WHERE prompt_vignettes.committed_by_user_id = users.id))::text FROM users WHERE username = '\(username)';"
-    )
+    let state = try Self.query(Self.removalStateQuery(username))
     switch state {
     case "":
       return  // no row: already gone
     case "false false":
-      try Self.runSQL(Self.deleteStatement(username))
+      let deleted = try Self.query(Self.deleteStatement(username))
+      guard deleted == "1" else {
+        throw WebTestError(
+          "Direct delete of throwaway account \(username) removed \(deleted.isEmpty ? "0" : deleted) rows.")
+      }
     case "false true":
       // A fresh sign-in: the test may have signed its own session out or left
-      // MFA enabled on this throwaway account.
-      try Self.runSQL(
-        "UPDATE users SET totp_enabled = FALSE, totp_secret = NULL WHERE username = '\(username)' AND email = '\(username)@gnorium.test';"
-      )
+      // MFA enabled on this throwaway account. Clear every MFA column
+      // (including `totp_enabled_at`) so re-sign-in never hits pending-MFA.
+      try Self.runSQL(Self.clearMFAForRemovalSQL(username))
       let (deleted, _) = try await Self.post(
         baseURL.appendingPathComponent("account/delete"), ["password": password, "confirm": "on"],
         cookie: try await signIn())
@@ -146,11 +181,17 @@ struct TestAdmin: Sendable {
     throw error
   }
 
-  /// This throwaway account's own row, while it is live (it has its email).
-  /// An account that submitted a palinode stays: a palinode is frozen and
-  /// can't stand without its submitter.
-  private static func deleteStatement(_ username: String) -> String {
-    "DELETE FROM users WHERE username = '\(username)' AND email = '\(username)@gnorium.test' AND NOT EXISTS (SELECT 1 FROM vignette_palinodes WHERE vignette_palinodes.submitted_by_user_id = users.id);"
+  /// Clears all MFA state on a throwaway account before its cleanup re-sign-in
+  /// so `AuthenticationService` (`totpEnabled || totpEnabledAt != nil`) never
+  /// diverts cleanup into a pending-MFA challenge.
+  static func clearMFAForRemovalSQL(_ username: String) -> String {
+    "UPDATE users SET totp_enabled = FALSE, totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL, recovery_codes_hash = NULL WHERE username = '\(username)' AND email = '\(username)@gnorium.test';"
+  }
+
+  /// Deletes this throwaway account's own uncontributed live row and returns
+  /// the number of deleted rows so a 0-row delete can never succeed silently.
+  static func deleteStatement(_ username: String) -> String {
+    "WITH deleted AS (DELETE FROM users WHERE username = '\(username)' AND email = '\(username)@gnorium.test' AND NOT \(hasContributionsSQL) RETURNING 1) SELECT count(*) FROM deleted;"
   }
 
   /// A new sign-in over HTTP, as its cookie: another session row of this
@@ -245,11 +286,37 @@ struct TestAdmin: Sendable {
     _ = try query(sql)
   }
 
+  /// Validates SQL and target database before `psql` executes anything.
+  /// External targets are strictly forbidden from deleting historical trace
+  /// batches, and non-disposable or non-local databases are always refused.
+  static func sqlRejectionReason(_ sql: String, databaseURL: String, isManagedEphemeral: Bool) -> String? {
+    let dbName = WebTestServer.databaseName(of: databaseURL)
+    if dbName.isEmpty || dbName.lowercased() == WebTestServer.devDatabase || !dbName.hasPrefix("gnorium_webtests_") {
+      return "Refusing SQL against non-isolated database '\(dbName.isEmpty ? "<empty>" : dbName)'."
+    }
+    if let clusterError = WebTestServer.Harness.clusterValidationError(for: databaseURL) {
+      return "Refusing SQL against unverified cluster: \(clusterError)"
+    }
+    if !isManagedEphemeral {
+      let pattern = #"(?i)\bdelete\s+from\s+(?:"?public"?\.)?"?session_trace_batches"?\b"#
+      if sql.range(of: pattern, options: .regularExpression) != nil {
+        return "Refusing to execute DELETE FROM session_trace_batches against an external target."
+      }
+    }
+    return nil
+  }
+
   /// Runs `sql` against the run's database and returns what psql prints,
   /// unaligned and without headers. A test's own fixtures only: rows it
   /// makes under its throwaway account and removes after.
   static func query(_ sql: String) throws -> String {
     guard let psqlPath else { throw WebTestError(unavailableReason() ?? "psql is missing.") }
+    let target = WebTestServer.target
+    if let rejection = sqlRejectionReason(
+      sql, databaseURL: target.databaseURL, isManagedEphemeral: target.isManagedEphemeral)
+    {
+      throw WebTestError(rejection)
+    }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: psqlPath)
     // A large seed (a long trace) goes by a file: an argument that long is
@@ -267,7 +334,7 @@ struct TestAdmin: Sendable {
       file = written
     }
     defer { if let file { try? FileManager.default.removeItem(at: file) } }
-    process.arguments = [databaseURL, "-v", "ON_ERROR_STOP=1", "-q", "-At"] + (file.map { ["-f", $0.path] } ?? ["-c", sql])
+    process.arguments = [target.databaseURL, "-v", "ON_ERROR_STOP=1", "-q", "-At"] + (file.map { ["-f", $0.path] } ?? ["-c", sql])
     let output = Pipe()
     process.standardOutput = output
     let errors = Pipe()

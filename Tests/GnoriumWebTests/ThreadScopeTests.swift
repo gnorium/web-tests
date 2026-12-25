@@ -183,6 +183,7 @@ struct ThreadScopeTests {
             .observe({type: 'layout-shift', buffered: true}); setTimeout(() => done(sum), 500); })
           """).double ?? -1
         #expect(shifted == 0, "No layout shift in the thread: \(shifted)")
+        try await page.locator("\(quoted) .reactions-actions-trigger").click()
         let replyButton = page.locator("\(quoted) .locution-reply-button")
         try await expect(replyButton).toBeVisible()
         try await expect(replyButton).toHaveAttribute("href", "?reply=\(quotedID)#thread-form")

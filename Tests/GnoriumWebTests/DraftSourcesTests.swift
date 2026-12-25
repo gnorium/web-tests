@@ -19,7 +19,7 @@ struct DraftSourcesTests {
   static func kept(_ page: Page, holding text: String) async throws -> String {
     var kept = ""
     for _ in 0..<24 {
-      kept = try await page.evaluate("localStorage.getItem('gnorium:draft:' + location.pathname) || ''", as: String.self)
+      kept = try await page.readActionGateDraft()
       if kept.contains(text) { break }
       try await Task.sleep(for: .milliseconds(250))
     }
@@ -45,7 +45,7 @@ struct DraftSourcesTests {
     guard gnorium.engines.contains(engine) else { return }
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.sentimentForm)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(Self.sentimentForm)
 
       let sources = page.locator(".submit-sentiment-form .quote-sources-view")
@@ -101,7 +101,7 @@ struct DraftSourcesTests {
       try await expect(first.locator("input[name='quote-s1-forms']"))
         .toHaveValue(#"[[],[[{"surface":"second","word":2}]]]"#)
 
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.expectNoErrors()
     }
   }
@@ -111,7 +111,7 @@ struct DraftSourcesTests {
     guard gnorium.engines.contains(engine) else { return }
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.testamentForm)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(Self.testamentForm)
 
       // A former owner, its row's id what a claim names it by.
@@ -195,7 +195,7 @@ struct DraftSourcesTests {
       let origins = try await Self.posted(page, "input[name='origins-json']", holding: "Translated from the Latin.")
       #expect(origins.contains("Translated from the Latin."), "the step posts its support: \(origins)")
 
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.expectNoErrors()
     }
   }

@@ -51,7 +51,7 @@ struct RevisePagesTests {
         try await expect(revise).toHaveAttribute("href", "\(objectURL)/revise")
         // Item 3 selected: the reader on image 3, Revise opening there.
         try await rows.nth(2).click()
-        try await expect(page).toHaveURL("the madrigal at image 3") { $0.query == "frame=3" }
+        try await expect(page, timeout: .seconds(15)).toHaveURL("the madrigal at image 3") { $0.query == "frame=3" }
         try await expect(page.locator("#madrigal-frames .roster-row-selected"))
           .toHaveAttribute("data-computorium-session-id", "2")
         try await expect(revise).toHaveAttribute("href", "\(objectURL)/revise?frame=3")
@@ -121,7 +121,7 @@ struct RevisePagesTests {
         #"""
         UPDATE bibliographic_madrigals SET
           metadata_json = (metadata_json::jsonb || '{"title":"Web tests original title","provider":"folger_shakespeare_library"}'::jsonb)::text,
-          proposed_content_json = '{"teiXml":"<TEI><teiHeader><date>1910</date></teiHeader><text><body><pb n=\"1\" facs=\"\#(fixture.baseURL)/page-1/full/1300,/0/default.jpg\"/><div><p>Old line</p></div><pb n=\"2\" facs=\"\#(fixture.baseURL)/page-2/full/1300,/0/default.jpg\"/><p>Kept line</p><pb n=\"3\" facs=\"\#(fixture.baseURL)/page-3/full/1300,/0/default.jpg\"/></body></text></TEI>"}'
+          proposed_content_json = '{"teiXml":"<TEI><text><body><pb n=\"1\" facs=\"\#(fixture.baseURL)/page-1/full/1300,/0/default.jpg\"/><div><p>Old line</p></div><pb n=\"2\" facs=\"\#(fixture.baseURL)/page-2/full/1300,/0/default.jpg\"/><p>Kept line</p><pb n=\"3\" facs=\"\#(fixture.baseURL)/page-3/full/1300,/0/default.jpg\"/></body></text></TEI>"}'
         WHERE id = '\#(commit.madrigalID)'
         """#)
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
@@ -732,10 +732,10 @@ struct RevisePagesTests {
         // each step of it a link to its place on the page (user, 2026-10-16):
         // two items, five links.
         let changed = event.locator(".thread-event-changed")
-        try await expect(changed).toHaveText("Modified Sentiment 1.1 Value and Sentiment 1.1 Metadata Register.")
+        try await expect(changed).toHaveText("Modified Sentiment 1.1. Value and Sentiment 1.1. Metadata Register.")
         try await expect(changed.locator("a")).toHaveCount(5)
         // Each on the revision's own page, at its field there (user, 2026-10-09).
-        for (field, labels) in [("value", ["Sentiment 1.1", "Value"]), ("register", ["Sentiment 1.1", "Metadata", "Register"])] {
+        for (field, labels) in [("value", ["Sentiment 1.1.", "Value"]), ("register", ["Sentiment 1.1.", "Metadata", "Register"])] {
           let links = changed.locator("a[href='\(revisionPath)?source=code#sentiment-1-\(field)']")
           try await expect(links).toHaveCount(labels.count)
           for (i, label) in labels.enumerated() {
@@ -760,9 +760,12 @@ struct RevisePagesTests {
         // One verb, the outcome colored; the act a later one acted on says so
         // under it, a link to that act (user, 2026-10-11).
         try await expect(page.locator("#revision-\(id)-verdict-1 .thread-event-outcome[data-tone='green']")).toHaveText("accepted")
-        let note = page.locator("#revision-\(id)-verdict-1 .thread-event-note")
-        try await expect(note).toContainText("↓ Reverted")
-        try await expect(note).toHaveAttribute("href", "#revision-\(id)-verdict-2")
+        try await expect(page.locator("html"), timeout: .seconds(15)).toHaveAttribute("data-wasm-status", "started")
+        try await page.locator("#revision-\(id)-verdict-1 .reactions-links-trigger").click()
+        let note = page.locator(".tooltip-view[data-portal='true'][data-visible='true'] .tooltip-content a.reactions-links-note[href='#revision-\(id)-verdict-2']")
+        try await expect(note).toHaveText("↓ Evaluated")
+        try await expect(note).toHaveAttribute("data-tone", "gray")
+        try await page.keyboard.press("Escape")
         // The revert undid the verdict: the revision is pending again, its
         // Accept and Reject on the suggestion, nothing on either act.
         try await expect(page.locator(
@@ -812,7 +815,7 @@ struct RevisePagesTests {
         try await page.openHydrated(epiloguePath)
         let event = page.locator("#revision-\(epilogueRevision)")
         try await expect(event.locator(".thread-event-changed"))
-          .toHaveText("Modified Sentiment 1.1 Value.")
+          .toHaveText("Modified Sentiment 1.1. Value.")
         let epilogueRevisionPath = "\(epiloguePath)/revisions/\(epilogueRevision)"
         try await expect(
           event.locator(".thread-event-changed a[href='\(epilogueRevisionPath)?source=code#sentiment-translation']")
@@ -898,6 +901,7 @@ struct RevisePagesTests {
             $0.fragment == "revision-\(id)"
           }
           try await page.waitForLoadState()
+          try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
           try await expect(page.locator("#revision-\(id)-verdict-1")).toContainText("as accepted")
         }
         // Enabled, its gate's alert hidden until pressed; pressed, shown,

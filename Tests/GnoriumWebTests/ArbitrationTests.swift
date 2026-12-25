@@ -52,7 +52,7 @@ struct ArbitrationTests {
     // then supplies the recorded result. It never enables a worker or model.
     let stopped = try TestAdmin.query("""
       SELECT (NOT p.enabled OR NOT c.enabled)::text FROM computorium_worker_pool p
-        CROSS JOIN computorium_services c WHERE p.singleton = true AND c.service = 'arbitration'
+        CROSS JOIN computorium_services c WHERE p.singleton = true AND c.service = 'bibliographic_arbitration'
       """)
     guard stopped == "true" else {
       throw WebTestError("The arbitration browser fixture requires stopped dev workers so Commit cannot call a provider.")
@@ -73,6 +73,9 @@ struct ArbitrationTests {
         BEGIN;
         UPDATE prompt_vignettes SET committed_object_type = NULL, committed_object_id = NULL, committed_by_user_id = NULL,
           committed_at = NULL WHERE committed_by_user_id = '\(adminID)';
+        DELETE FROM model_calls WHERE bibliographic_arbitration_session_id IN (
+          SELECT id FROM bibliographic_arbitration_sessions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)'
+        );
         DELETE FROM locutions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)' AND kind = 'reply';
         UPDATE locutions SET arbitration_session_id = NULL WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)';
         \(SessionTrace.delete(table: Self.sessions, where: "locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)'"))
@@ -155,19 +158,23 @@ struct ArbitrationTests {
             return ['.roster-marker', '.roster-status', '.roster-label'].every(s => x(rows[0], s) === x(rows[1], s)) })()
           """, as: Bool.self), "Explicated and blank rows align")
         let call = page.locator("#locution-\(callID)")
-        // No status chip; its Commit stands inline in `.reactions-row` right
-        // after `.reactions-lead`, under its words.
+        // No status chip; its Commit stands on the bottommost `.reactions-decisions`
+        // row underneath `.reactions-row`, under its words.
         try await expect(call.locator(".locution-call-status")).toHaveCount(0)
         try await expect(call.locator(".locution-header .locution-commit")).toHaveCount(0)
         #expect(try await call.evaluate("""
           el => {
-            const commit = el.querySelector('.locution-call-actions'), said = el.querySelector('.locution-said'),
-              lead = el.querySelector('.reactions-row > .reactions-lead'),
+            const row = el.querySelector('.reactions-row'),
+              decisions = el.querySelector('.reactions-decisions'),
+              commit = decisions?.querySelector(':scope > .locution-call-actions'),
+              said = el.querySelector('.locution-said'),
+              lead = row?.querySelector(':scope > .reactions-lead'),
               controls = lead?.querySelector(':scope > .reactions-controls');
-            return !!commit && !!lead && !!controls && lead.nextElementSibling === commit
-              && said.getBoundingClientRect().bottom <= commit.getBoundingClientRect().top;
+            return !!row && !!decisions && !!commit && !!lead && !!controls
+              && said.getBoundingClientRect().bottom <= row.getBoundingClientRect().top
+              && row.getBoundingClientRect().bottom <= decisions.getBoundingClientRect().top;
           }
-          """).bool == true, "Commit sits in the controls row right after .reactions-lead, under the call's words")
+          """).bool == true, "Commit sits on the bottommost .reactions-decisions row under .reactions-row")
         // Its byline names the page its writer was on, and nothing else,
         // linked to the page turned to it (user, 2026-10-17): "… submitted
         // locution ‹id› on Frame 3", not the page it ticked.
@@ -182,8 +189,16 @@ struct ArbitrationTests {
         try await expect(call.locator(".locution-body-rendered")).toHaveText("@gnorium What does the selected evidence support?")
         let attachments = call.locator(".list-sentence-view.locution-attachments")
         try await expect(attachments).toHaveCount(1)
-        let words = try await attachments.evaluate(
-          "e => e.querySelector('.list-sentence-lead').textContent + '|' + [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('|') + '|' + e.querySelector('.locution-attachments-item a').textContent").string
+        let words = try await attachments.evaluate("""
+          e => {
+            const item = e.querySelector('.locution-attachments-item')
+            const prefix = [...item.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).filter(Boolean).join(' ')
+            const label = item.querySelector('a').textContent.trim()
+            return e.querySelector('.list-sentence-lead').textContent + '|'
+              + [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('|') + '|'
+              + (prefix ? prefix + ' ' + label : label)
+          }
+          """).string
         #expect(words == "Attached| |.|Frame 1", Comment(rawValue: words ?? "—"))
         try await expect(attachments).toHaveCSS("border-top-style", "solid")
         let attached = attachments.locator(".locution-attachment")
@@ -221,23 +236,27 @@ struct ArbitrationTests {
           BEGIN;
           UPDATE bibliographic_arbitration_sessions SET result = 'running',
             error_message = NULL, held_by = 'web_tests', held_until = NOW() + interval '1 hour' WHERE id = '\(sessionID)';
+          INSERT INTO model_calls (id, process, purpose, provider, model, input_tokens, output_tokens, latency_ms,
+            started_at, finished_at, bibliographic_arbitration_session_id)
+          VALUES (gen_random_uuid(), 'bibliographic_arbitration', 'arbitration', 'deepseek', 'deepseek-flash',
+            300, 200, 1000, NOW(), NOW(), '\(sessionID)');
           \(try SessionTrace.append(Array(Self.trace.prefix(4)), table: Self.sessions, id: sessionID, start: began, stepMs: 100))
           UPDATE locutions SET call_status = 'running' WHERE id = '\(callID)';
           COMMIT;
           """)
         // Mission Control counts the running session as claimed work, its
-        // count opening the running calls (user, 2026-10-15); the panel is
-        // brought up to date in place, so its spinner is never re-created and
-        // its turn never restarts.
+        // count opening active bibliographic worker tasks (`WorkerTasksView.url`);
+        // the panel is brought up to date in place, so its spoked spinner is
+        // never re-created and its turn never restarts.
         try await page.openHydrated("/mission-control/bibliographic")
         let worker = page.locator("#live-region-live-telemetry .mission-control-dashboard-live-telemetry-worker")
         try await expect(worker).toContainText("claimed")
-        try await expect(worker.locator("a").first).toHaveAttribute("href", "/mission-control/locutions/bibliographic?status=running")
-        try await expect(worker.locator(".rotating-sector-view")).toHaveCount(1)
+        try await expect(worker.locator("a").first).toHaveAttribute("href", "/mission-control/workers/tasks?status=active&kind=bibliographic")
+        try await expect(worker.locator(".rotating-spoked-ring-sector-view")).toHaveCount(1)
         let inPlace = try await page.evaluate("""
           (async () => {
             const region = document.querySelector('#live-region-live-telemetry')
-            const spinner = () => region.querySelector('.mission-control-dashboard-live-telemetry-worker .rotating-sector-view')
+            const spinner = () => region.querySelector('.mission-control-dashboard-live-telemetry-worker .rotating-spoked-ring-sector-view')
             const first = spinner(), shape = () => first.querySelector('*') || first
             const time = () => (shape().getAnimations({ subtree: true })[0] || first.getAnimations({ subtree: true })[0])?.currentTime ?? null
             const text = region.textContent, before = time()
@@ -247,21 +266,20 @@ struct ArbitrationTests {
           })()
           """, as: String.self)
         #expect(inPlace == "true true true", "The panel updates in place (pushed, same spinner, its turn running on): \(inPlace)")
-        // Each figure the machines and arbitration both have is split
-        // (user, 2026-10-16): the machines' part opens the Nocturnes list,
-        // which holds no arbitration; arbitration's opens the Locutions list,
-        // gnorium's replies of the hour, this session's among them.
-        let figures = page.locator("#live-region-live-telemetry .mission-control-dashboard-live-telemetry-figures")
+        // Per-process telemetry (including Arbitration's active count and its
+        // Calls / min and Tokens / min links) lives in the Process telemetry
+        // table; Arbitration's rates open gnorium's replies of the hour.
+        let telemetryTable = page.locator(
+          "#live-region-live-telemetry .mission-control-dashboard-live-telemetry-table:has(th[data-table-column-id='callsPerMinute'])")
         let hour = "/mission-control/locutions/bibliographic?fashionedBy=gnorium&fashionedOn=-1h.."
-        for label in ["Calls / min", "Tokens / min"] {
-          let links = figures.locator(".datum-view").filter(hasText: label).locator("a")
-          try await expect(links).toHaveCount(2)
-          let machines = try #require(try await links.nth(0).getAttribute("href"))
-          #expect(machines.hasPrefix("/mission-control/nocturnes/") && !machines.contains("arbitration"),
-            "\(label)'s machines open the nocturnes: \(machines)")
-          try await expect(links.nth(1)).toHaveAttribute("href", hour)
-          try await expect(links.nth(1)).toContainText("arbitration")
-        }
+        try await expect(telemetryTable.locator("th[data-table-column-id='callsPerMinute']")).toHaveText("Calls / min")
+        try await expect(telemetryTable.locator("th[data-table-column-id='tokensPerMinute']")).toHaveText("Tokens / min")
+        let arbitrationRow = telemetryTable.locator("tr[data-row-id='arbitration-main']")
+        try await expect(arbitrationRow).toHaveCount(1)
+        try await expect(arbitrationRow.locator("td").nth(2).locator("a"))
+          .toHaveAttribute("href", "/mission-control/workers/tasks?status=active&kind=bibliographic&process=Arbitration&subprocess=none")
+        try await expect(arbitrationRow.locator("td").nth(4).locator("a")).toHaveAttribute("href", hour)
+        try await expect(arbitrationRow.locator("td").nth(5).locator("a")).toHaveAttribute("href", hour)
         try await page.openHydrated(hour)
         // Its row by its id: its trace holds no text block yet and its words
         // are filled as it ends, so its Locution reads "—", unlinked
@@ -298,17 +316,13 @@ struct ArbitrationTests {
           """, as: Bool.self), "Call, its commit, then gnorium's reply")
         let live = slot.locator(".computorium-session-view")
         try await expect(live, timeout: .seconds(15)).toContainText("Reading the selected evidence carefully.")
-        // While the session runs, the page's status chip says so (user,
-        // 2026-10-17): "Arbitrating", with arbitration's own mark, the
-        // mark of the highest level its object has fully reached (user,
-        // 2026-10-21): this madrigal has one page of three explicated, so it
-        // is calibrated, the turning ring sector; an overture's the dotted
-        // ring sector, a fully explicated madrigal's the disc sector. Its
-        // Thinking card's running mark the same.
+        // Outer Disputorium object chip reflects only the madrigal's own state
+        // ("Pending", commit 987a59d7); the reply's session and Thinking card
+        // wear arbitration's own running mark (`calibrated` -> turning ring sector).
         let chip = page.locator(".disputorium-core-header-status-chip")
-        try await expect(chip.locator(".info-chip-text")).toHaveText("Arbitrating")
-        try await expect(chip.locator(".rotating-ring-sector-view")).toHaveCount(1)
-        try await expect(chip.locator(".rotating-dotted-ring-sector-view, .rotating-sector-view")).toHaveCount(0)
+        try await expect(chip.locator(".info-chip-text")).toHaveText("Pending")
+        try await expect(chip.locator(".rotating-ring-sector-view")).toHaveCount(0)
+        try await expect(live).toHaveAttribute("data-computorium-session-status", "running")
         try await ComputoriumMarks.checkThinking(
           page, process: "arbitration", arbitrated: "calibrated", scope: "#locution-\(replyID)")
         try await expect(live).not.toContainText(Self.reply)
@@ -342,7 +356,8 @@ struct ArbitrationTests {
         try await expect(paused, timeout: .seconds(15)).toHaveText("Paused: no answer in round 6; carrying on.")
         _ = try TestAdmin.query("UPDATE bibliographic_arbitration_sessions SET result = 'running', error_message = NULL WHERE id = '\(sessionID)'")
         try await expect(paused, timeout: .seconds(15)).toHaveCount(0)
-        try await expect(chip.locator(".info-chip-text")).toHaveText("Arbitrating")
+        try await expect(live).toHaveAttribute("data-computorium-session-status", "running")
+        try await expect(chip.locator(".info-chip-text")).toHaveText("Pending")
         // The session ends and fills its reply: the same element, no second
         // reply drawn.
         _ = try await slot.evaluate("el => { window.__slot = el; return true }")
@@ -416,7 +431,8 @@ struct ArbitrationTests {
         try await expect(session.locator(".computorium-session-page-nav, .computorium-session-rerun, .computorium-session-header"))
           .toHaveCount(0)
         try await expect(reply.locator(".reactions-when")).toHaveCount(1)
-        try await expect(reply.locator(".reactions-when")).toHaveAttribute("data-local-time-prefix", "By deepseek-flash on ")
+        try await expect(reply.locator(".reactions-when"))
+          .toHaveAttribute("data-local-time-prefix", "By DeepSeek-V4.1-Flash-1214 (deepseek-flash) on ")
         try await expect(reply.locator(".locution-markdown-toggle")).toHaveCount(0)
         try await expect(reply.locator(".reactions-raw-info > .replay-btn")).toHaveText("Replay")
         let row = try await reply.evaluate("""
@@ -426,6 +442,7 @@ struct ArbitrationTests {
             const kinds = parts.map(e => e.classList.contains('reaction-picker-view') ? 'picker'
               : e.classList.contains('computorium-session-raw-toggle') ? 'raw'
               : e.classList.contains('replay-btn') ? 'replay'
+              : e.classList.contains('reactions-links') ? 'links'
               : e.classList.contains('reactions-when') ? 'info' : 'other').join(' ')
             // One flex row: every control's middle on one line.
             // The picker draws as its contents (display: contents): its button's box.
@@ -434,7 +451,7 @@ struct ArbitrationTests {
             const oneLine = middles.every(m => Math.abs(m - middles[0]) <= 1)
             return kinds + (getComputedStyle(row).display === 'flex' && oneLine ? ' one-row' : ' split ' + JSON.stringify(middles)) }
           """).string
-        #expect(row == "picker raw replay info one-row", Comment(rawValue: row ?? "—"))
+        #expect(row == "picker raw replay links info one-row", Comment(rawValue: row ?? "—"))
         // Replay brings the page to the stream's end, where its tokens
         // appear, and follows it there (user, 2026-10-17): the reader starts
         // where the reply's transcript end is out of view.
@@ -475,10 +492,10 @@ struct ArbitrationTests {
         let after = try await page.evaluate(tailInView, as: Bool.self)
         #expect(during && after, "Replay scrolled to the stream's end and follows it: \(during) → \(after)")
         try await expect(reply.locator(".locution-anchor")).toHaveCount(0)
-        // Its replay says "Arbitrating" on the page's chip while it plays,
-        // the madrigal's status once it ends, as an explication's replay does.
-        #expect(try await page.evaluate("window.__chipTexts.includes('Arbitrating')", as: Bool.self),
-          "The chip said Arbitrating during the replay")
+        // Outer Disputorium object chip stays on the madrigal's own status ("Pending")
+        // throughout a reply's replay (commit 987a59d7).
+        #expect(try await page.evaluate("window.__chipTexts.every(t => t === 'Pending')", as: Bool.self),
+          "The outer chip stayed Pending during the reply's replay")
         try await expect(chip.locator(".info-chip-text"), timeout: .seconds(15)).toHaveText("Pending")
         try await expect(chip.locator(".rotating-ring-sector-view")).toHaveCount(0)
         // Replay's speed (user, 2026-10-21): the recorded waits divided by
@@ -765,7 +782,8 @@ struct ArbitrationTests {
       (async () => { for (let i = 0; i < 50 && !window.__stream; i++) await new Promise(r => setTimeout(r, 100)); return !!window.__stream })()
       """, as: Bool.self), "The reply's watch is attached")
     _ = try await page.evaluate("(() => { window.__status('running'); return true })()", as: Bool.self)
-    try await expect(chip).toHaveText("Arbitrating")
+    try await expect(session).toHaveAttribute("data-computorium-session-status", "running")
+    try await expect(chip).toHaveText("Pending")
     // The stream's time is up: a new watch, nothing painted as ended.
     _ = try await page.evaluate("(() => { window.__stream.emit('done', '{\"status\":\"renew\"}'); return true })()", as: Bool.self)
     #expect(try await page.evaluate("""
@@ -773,16 +791,16 @@ struct ArbitrationTests {
         for (let i = 0; i < 50 && window.__stream !== window.__streams[1]; i++) await new Promise(r => setTimeout(r, 100))
         return window.__streams.length === 2 && window.__stream === window.__streams[1] })()
       """, as: Bool.self), "Renew attaches the watch again")
-    try await expect(chip).toHaveText("Arbitrating")
-    try await expect(page.locator(".disputorium-core-header-status-chip .rotating-ring-sector-view")).toHaveCount(1)
+    try await expect(chip).toHaveText("Pending")
+    try await expect(session).toHaveAttribute("data-computorium-session-status", "running")
     try await expect(session).not.toHaveAttribute("data-computorium-session-status", "succeeded")
     // The new stream's status, the session's own: still running, then done.
     _ = try await page.evaluate("(() => { window.__status('running'); return true })()", as: Bool.self)
-    try await expect(chip).toHaveText("Arbitrating")
+    try await expect(session).toHaveAttribute("data-computorium-session-status", "running")
     _ = try await page.evaluate("""
       (() => { window.__status('succeeded'); window.__stream.emit('done', '{"status":"passed","error":""}'); return true })()
       """, as: Bool.self)
-    // The madrigal's own state again: Pending, its verdict to come.
+    try await expect(session).toHaveAttribute("data-computorium-session-status", "succeeded")
     try await expect(chip).toHaveText("Pending")
     try await expect(page.locator(".disputorium-core-header-status-chip .rotating-ring-sector-view")).toHaveCount(0)
   }
@@ -838,6 +856,7 @@ struct ArbitrationTests {
     try await expect(buttons.nth(0)).toHaveAttribute("aria-pressed", "true")
     // When each frame shows; 2× pressed the moment the first does, 4× the
     // moment the second does.
+    try await expect(page.locator("\(reply) .computorium-session-view")).toHaveCount(1)
     _ = try await page.evaluate("""
       (() => { const content = document.querySelector('\(reply) .computorium-session-view')
         window.__paced = {}
@@ -1206,6 +1225,7 @@ struct ArbitrationTests {
     try await page.keyboard.press("Home")
     for _ in 0..<2 { try await page.keyboard.press("ArrowRight") }
     try await expect(toggle).toHaveAttribute("aria-label", "Pause")
+    _ = try await page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))", as: Bool.self)
     let track = try await slider.evaluate("""
       el => { el.scrollIntoView({ block: 'center' }); const r = el.querySelector('.slider-track').getBoundingClientRect()
         return [r.left, r.width, r.top + r.height / 2] }
@@ -1403,7 +1423,9 @@ struct ArbitrationTests {
         try await rows.nth(0).locator("input").click()
         try await page.locator(".thread-submit").click()
         // Pending: no status chip; an admin's Commit stands under the call's words.
-        try await expect(page.locator(".reactions-row > .reactions-lead + .locution-call-actions .locution-commit"), timeout: .seconds(15))
+        try await expect(page.locator(".reactions-decisions > .locution-call-actions").first, timeout: .seconds(15))
+          .toBeAttached()
+        try await expect(page.locator(".reactions-decisions > .locution-call-actions .locution-commit"), timeout: .seconds(15))
           .toHaveText("Commit")
         try await expect(page.locator(".locution-call-status")).toHaveCount(0)
         let stored = try TestAdmin.query(
@@ -1494,7 +1516,9 @@ struct ArbitrationTests {
         try await page2.click()
         try await expect(page2).toBeChecked()
         try await page.locator(".thread-submit").click()
-        try await expect(page.locator(".reactions-row > .reactions-lead + .locution-call-actions .locution-commit"), timeout: .seconds(15))
+        try await expect(page.locator(".reactions-decisions > .locution-call-actions").first, timeout: .seconds(15))
+          .toBeAttached()
+        try await expect(page.locator(".reactions-decisions > .locution-call-actions .locution-commit"), timeout: .seconds(15))
           .toHaveText("Commit")
         let stored = try TestAdmin.query("""
           SELECT coalesce(evidence_id, '—') || '|' || coalesce(metadata_ids, '') || '|' || coalesce(locution_ids, '')
@@ -1513,9 +1537,11 @@ struct ArbitrationTests {
         try await expect(attachments).toContainText("Attached ")
         let crumbs = try await attachments.evaluate("""
           el => [...el.querySelectorAll('.locution-attachments-item')].map(item => {
+            const prefix = [...item.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).filter(Boolean).join(' ')
             const path = item.querySelector('.thread-path')
-            return path ? [...path.children].filter(c => !c.classList.contains('breadcrumb-separator-view'))
-              .map(c => c.textContent.trim()).join(' › ') : item.querySelector('a').textContent.trim() }).join(' | ')
+            const label = path ? [...path.children].filter(c => !c.classList.contains('breadcrumb-separator-view'))
+              .map(c => c.textContent.trim()).join(' › ') : item.querySelector('a').textContent.trim()
+            return prefix ? prefix + ' ' + label : label }).join(' | ')
           """).string
         let joined = try await attachments.evaluate(
           "e => e.querySelector('.list-sentence-lead').textContent + '|' + [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('|')").string
@@ -1560,8 +1586,8 @@ struct ArbitrationTests {
         try await expect(viewer).toHaveAttribute("data-artifact-hydrated", "true")
         let roster = page.locator("#madrigal-frames")
         let body = page.locator("#thread-locution-body")
-        // Submit at the right, under the box's right edge (user, 2026-10-10).
-        let field = try #require(try await body.boundingBox())
+        // Submit at the right, under the composer fieldset's right edge (user, 2026-10-10).
+        let field = try #require(try await page.locator("#thread-form .prompt-text-view").boundingBox())
         let submit = try #require(try await page.locator(".thread-submit").boundingBox())
         #expect(abs((submit.x + submit.width) - (field.x + field.width)) < 1, "Submit under the box's right edge")
         #expect(submit.x > field.x + 1, "Submit is not at the left")
@@ -1587,7 +1613,9 @@ struct ArbitrationTests {
         try await expect(roster).toHaveAttribute("data-mode", "attach")
         try await page.locator(".thread-submit").click()
         // Pending: no status chip; an admin's Commit stands under the call's words.
-        try await expect(page.locator(".reactions-row > .reactions-lead + .locution-call-actions .locution-commit"), timeout: .seconds(15))
+        try await expect(page.locator(".reactions-decisions > .locution-call-actions").first, timeout: .seconds(15))
+          .toBeAttached()
+        try await expect(page.locator(".reactions-decisions > .locution-call-actions .locution-commit"), timeout: .seconds(15))
           .toHaveText("Commit")
         try await expect(page.locator(".locution-call-status")).toHaveCount(0)
         let stored = try TestAdmin.query(
@@ -1606,9 +1634,10 @@ struct ArbitrationTests {
           [...document.querySelector('.locution-view .reactions-raw-info').children]
             .map(e => e.classList.contains('locution-markdown-toggle') ? 'raw'
               : e.classList.contains('reaction-picker-view') ? 'picker'
+              : e.classList.contains('reactions-actions') ? 'actions'
               : e.classList.contains('reactions-when') ? 'when' : 'other').slice(0, 3).join(' ')
           """, as: String.self)
-        #expect(order == "raw when", Comment(rawValue: order))
+        #expect(order == "raw actions when", Comment(rawValue: order))
         try await expect(page.locator(".locution-view .reactions-lead > .reaction-picker-view + .reactions-controls").first)
           .toBeAttached()
         try await page.expectNoErrors()
@@ -1668,14 +1697,14 @@ struct ArbitrationTests {
             // One accordion a process, its three nested (user, 2026-10-10).
             try await expect(sections.nth(index).locator("#\(id) .prompt-preview-title-words").first).toHaveText(name)
             try await expect(sections.nth(index).locator("#\(id)")).toHaveAttribute("data-expanded", "false")
-            // Its own prompts; a process with an Integration (Calibration)
-            // nests the Integration's System and Task Prompt in their own
-            // accordion (user, 2026-10-30), read apart from these.
+            // Its own prompts; a process with an Integration (Calibration,
+            // Translation) nests the Integration's System and Task Prompt in
+            // their own accordion (user, 2026-10-30), read apart from these.
             let own = ":not(.prompt-preview-integration *)"
             let titles = sections.nth(index).locator(".prompt-preview-title-words\(own)")
             try await expect(titles.filter(hasText: "System Prompt")).toHaveCount(1)
             try await expect(sections.nth(index).locator("[id^='prompt-preview-integration-system'] .prompt-preview-title-words"))
-              .toHaveCount(name == "Calibration" ? 1 : 0)
+              .toHaveCount(name == "Arbitration" ? 0 : 1)
             // Its task filled as sent, or its template where none can be,
             // and its autocompaction prompt, one text with no variables
             // (user, 2026-10-24); a template lists its variables.
@@ -1698,5 +1727,136 @@ struct ArbitrationTests {
     }
     remove()
     try await contributor.remove()
+  }
+
+  /// When a watched arbitration session executes `evaluate_revision`,
+  /// `ComputoriumCoreView` triggers `ThreadEvents.refresh()` (`?part=thread`)
+  /// so the new verdict drumroll is grafted at the end of `.thread-timeline`
+  /// and the existing revision entry syncs in place (pending verdict buttons
+  /// and Sharpen removed, `↓ Evaluated` note added) without reloading the page.
+  @Test(arguments: [BrowserEngine.chrome])
+  func evaluateRevisionToolRefreshesTheThreadLive(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    guard gnorium.engines.contains(engine) else { return }
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let scratch: ScratchCommit
+    do { scratch = try ScratchCommit(owner: admin) } catch { try await admin.remove(after: error) }
+    let madrigalID = scratch.madrigalID
+    let callID = UUID().uuidString
+    let sessionID = UUID().uuidString
+    let replyID = UUID().uuidString
+    func remove() {
+      _ = try? TestAdmin.query("""
+        BEGIN;
+        DELETE FROM locutions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)' AND kind = 'reply';
+        UPDATE locutions SET arbitration_session_id = NULL WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)';
+        \(SessionTrace.delete(table: Self.sessions, where: "locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)'"))
+        DELETE FROM bibliographic_arbitration_sessions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)';
+        DELETE FROM locutions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)';
+        COMMIT;
+        """)
+      scratch.remove()
+    }
+    do {
+      let adminID = try admin.column("id")
+      let revisionID = try scratch.addOpenRevision()
+      _ = try TestAdmin.query("""
+        BEGIN;
+        INSERT INTO locutions (id, locutable_type, locutable_id, author_id, content, kind, call_status, query, created_at)
+          VALUES ('\(callID)', 'bibliographic_madrigal', '\(madrigalID)', '\(adminID)',
+                  '@gnorium Evaluate the open revision.', 'call', 'running', 'Evaluate the open revision.', now() - interval '2 minutes');
+        INSERT INTO bibliographic_arbitration_sessions (id, call_locution_id, locutable_type, locutable_id,
+          instance, provider, model, result, committed_by_user_id, held_by, held_until, created_at)
+          VALUES ('\(sessionID)', '\(callID)', 'bibliographic_madrigal', '\(madrigalID)',
+                  1, 'deepseek', 'deepseek-flash', 'running', '\(adminID)', 'web_tests', now() + interval '1 hour', now() - interval '1 minute');
+        UPDATE locutions SET arbitration_session_id = '\(sessionID)' WHERE id = '\(callID)';
+        INSERT INTO locutions (id, locutable_type, locutable_id, author_id, parent_id, content, kind, arbitration_session_id, created_at)
+          VALUES ('\(replyID)', 'bibliographic_madrigal', '\(madrigalID)',
+                  (SELECT id FROM users WHERE username = 'gnorium'), '\(callID)', '', 'reply', '\(sessionID)', now() - interval '1 minute');
+        COMMIT;
+        """)
+      try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
+        try await page.addInitScript("""
+          if (location.hash === '#evaluate-test') {
+            const Real = window.EventSource
+            window.EventSource = class {
+              constructor(url, options) {
+                if (!String(url).includes('/arbitration/stream')) return new Real(url, options)
+                this.url = url; this.handlers = {}
+                setTimeout(() => { this.emit('start', '{"watch":true,"process":"arbitration"}'); window.__evaluateStream = this }, 0)
+              }
+              addEventListener(name, fn) { (this.handlers[name] ??= []).push(fn) }
+              emit(name, data) { for (const fn of this.handlers[name] ?? []) fn({ data }) }
+              close() {}
+            }
+          }
+          """)
+        try await page.openHydrated(scratch.madrigalPath + "#evaluate-test")
+        #expect(try await page.evaluate("""
+          (async () => { for (let i = 0; i < 50 && !window.__evaluateStream; i++) await new Promise(r => setTimeout(r, 100)); return !!window.__evaluateStream })()
+          """, as: Bool.self), "The reply's watch is attached")
+
+        let suggestion = page.locator(".thread-timeline #revision-\(revisionID)")
+        let verdict = page.locator(".thread-timeline #revision-\(revisionID)-verdict-1")
+        try await expect(suggestion).toHaveCount(1)
+        try await expect(suggestion.locator("form.thread-verdict[action$='/accept']")).toHaveCount(1)
+        try await expect(suggestion.locator("form.thread-verdict[action$='/reject']")).toHaveCount(1)
+        try await expect(suggestion.locator(".thread-event-sharpen")).toHaveCount(1)
+        try await expect(verdict).toHaveCount(0)
+
+        _ = try await page.evaluate("(() => { window.__notReloaded = true; return true })()", as: Bool.self)
+        // Settle the revision server-side out of band (as `evaluate_revision` does),
+        // leaving the live DOM untouched until the SSE tool chunk triggers refresh.
+        let status = try await page.evaluate(
+          "fetch(location.pathname + '/revisions/\(revisionID)/reject', { method: 'POST', headers: { 'X-Verdict-Fragment': '1' } }).then(r => r.status)",
+          as: Int.self)
+        #expect(status == 200, "Out-of-band reject returned HTTP \(status)")
+        try await expect(verdict).toHaveCount(0)
+        try await expect(suggestion.locator("form.thread-verdict[action$='/reject']")).toHaveCount(1)
+
+        // Emit the `evaluate_revision` tool result on the watched arbitration stream.
+        _ = try await page.evaluate("""
+          (() => {
+            const label = document.querySelector('#locution-\(replyID) .computorium-session-view')
+              ?.dataset.computoriumSessionImage ?? ''
+            window.__evaluateStream.emit('chunk', JSON.stringify({
+              type: 'tool', name: 'evaluate_revision',
+              arguments: '{"object":"madrigal","id":"\(madrigalID)","revision_id":"\(revisionID)","verdict":"reject"}',
+              status: 'ok', call_id: 'web_tests_evaluate',
+              result: '{"ok":true,"revision":"\(revisionID)","verdict":"reject","status":"rejected"}',
+              image: label
+            }))
+            return true
+          })()
+          """, as: Bool.self)
+
+        // Verdict drumroll joins the timeline in place and the original suggestion syncs.
+        try await expect(verdict, timeout: .seconds(15)).toHaveCount(1)
+        try await expect(verdict.locator(".thread-event-line")).toContainText("evaluated revision \(revisionID) as rejected", useInnerText: true)
+        try await expect(verdict.locator(".thread-event-outcome[data-tone='red']")).toHaveText("rejected")
+        try await expect(verdict.locator(".thread-event-notes")).toHaveCount(0)
+        let shownBubble = page.locator(".tooltip-view[data-portal='true'][data-visible='true'] .tooltip-content")
+        try await verdict.locator(".reactions-links-trigger").hover()
+        try await expect(shownBubble.locator("a.reactions-links-note[href='#revision-\(revisionID)']")).toHaveText("↑ Suggested")
+        try await expect(suggestion.locator("form.thread-verdict")).toHaveCount(0)
+        try await expect(suggestion.locator(".thread-event-sharpen")).toHaveCount(0)
+        try await suggestion.locator(".reactions-links-trigger").hover()
+        try await expect(shownBubble.locator("a.reactions-links-note[href='#revision-\(revisionID)-verdict-1']"))
+          .toHaveText("↓ Evaluated")
+        try await expect(shownBubble.locator("a.reactions-links-note[href='#revision-\(revisionID)-verdict-1']"))
+          .toHaveAttribute("data-tone", "red")
+        #expect(try await page.evaluate("""
+          (() => { const entries = [...document.querySelectorAll('.thread-timeline > *')]
+            return entries[entries.length - 1]?.id === 'revision-\(revisionID)-verdict-1' })()
+          """, as: Bool.self), "The verdict drumroll is the thread's last entry")
+        #expect(try await page.evaluate("window.__notReloaded === true", as: Bool.self), "Thread refreshed without reloading")
+        try await page.expectNoErrors()
+      }
+    } catch {
+      remove()
+      try await admin.remove(after: error)
+    }
+    remove()
+    try await admin.remove()
   }
 }

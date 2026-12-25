@@ -121,9 +121,7 @@ struct FirstPassPermitTests {
   /// The figurant's Pedigree: the antiphon (linked), its page (linked to
   /// the antiphon open on it) and its session, under the figurant, whose
   /// submission is gnorium's.
-  @Test(
-    .disabled("gnorium-server does not yet pass LexicographicFigurantView(firstPass:): the antiphon, page and nocturne"),
-    arguments: [BrowserEngine.chrome])
+  @Test(arguments: [BrowserEngine.chrome])
   func theFigurantsPedigreeNamesTheAntiphonAndItsPage(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     guard gnorium.engines.contains(engine) else { return }
@@ -147,6 +145,48 @@ struct FirstPassPermitTests {
           as: String.self)
         #expect(groups == "Figurant ID Antiphon ID", "Newest first: \(groups)")
         try await expect(pedigree.locator(".pedigree-group").first).toContainText("By gnorium")
+        try await tab.expectNoHorizontalOverflow()
+      }
+    } catch {
+      do { try await cleanUp() } catch let removal {
+        throw WebTestError("\(error)\n…and cleaning up failed too: \(removal)")
+      }
+      throw error
+    }
+    try await cleanUp()
+  }
+
+  /// When no `explication_frames` row exists for the reading, the Pedigree
+  /// renders an em dash (`—`) for Page instead of a broken frame link.
+  @Test(arguments: [BrowserEngine.chrome])
+  func theFigurantsPedigreeShowsEmDashWhenNoFrameLabelIsStored(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    guard gnorium.engines.contains(engine) else { return }
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let pass = try ScratchFirstPass(owner: admin, frameLabel: nil)
+    func cleanUp() async throws {
+      pass.remove()
+      try await admin.remove()
+    }
+    do {
+      try await withPage(engine, gnorium, viewport: .phone, cookies: [admin.cookie]) { tab in
+        try await tab.openHydrated("/mission-control/figurants/lexicographic/\(pass.figurantID)")
+        let pedigree = tab.locator(".pedigree-view")
+        try await pedigree.locator(".accordion-summary").first.click()
+        let antiphon = "/mission-control/antiphons/bibliographic/\(pass.antiphonID)"
+        try await expect(pedigree.locator("a[href='\(antiphon)']")).toHaveText(pass.antiphonID)
+        try await expect(pedigree.locator("a[href^='\(antiphon)?frame=']")).toHaveCount(0)
+        let pageValue = try await tab.evaluate(
+          """
+          (() => {
+            const datums = [...document.querySelectorAll('.pedigree-view .datum-view')];
+            const page = datums.find(d => d.querySelector('.datum-label')?.textContent.trim() === 'Page');
+            return page?.querySelector('.datum-value')?.textContent.trim() ?? '';
+          })()
+          """,
+          as: String.self)
+        #expect(pageValue == "—", "Missing frame label should render em dash: \(pageValue)")
+        try await expect(pedigree).toContainText(pass.nocturneID)
         try await tab.expectNoHorizontalOverflow()
       }
     } catch {

@@ -22,7 +22,7 @@ struct FormerOwnerSourcesTests {
     guard gnorium.engines.contains(engine) else { return }
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated(Self.form)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(Self.form)
 
       try await page.locator("input[name='former-owner-item1-text-input']").fill("Sir Henry Bunbury")
@@ -57,19 +57,20 @@ struct FormerOwnerSourcesTests {
       try await claim.locator(".dropdown-trigger").click()
       try await claim.locator(".dropdown-option[data-value^='formerOwners:']").filter(visible: true).first.click()
 
-      // Its Source: a sourceless work, its quote typed in its card.
+      // Its Citation: a sourceless work, its quote typed in its card.
       let source = card.locator(".evidence-source-view")
-      try await expect(source.locator(".source-accordion-view .accordion-title").first).toHaveText("Source")
+      try await expect(source.locator(".source-accordion-view .accordion-title").first).toHaveText("Citation")
       try await source.locator("input[name$='-source-url-title']").fill("A Catalogue of the Library")
       let quotes = source.locator(".quote-passage-quotes > .quote-passage-quote")
       try await expect(quotes).toHaveCount(1)
-      // Inside its Source accordion (user, 2026-11-11: "quotes go back
-      // inside the source accordions"), then its own row: "+ Quote", then
-      // "− Source", its card holding "+ Source" and "− Support".
+      // Inside its Citation accordion (user, 2026-11-11: "quotes go back
+      // inside the source accordions"; titled "Citation" inside a support,
+      // user 2026-11-16), then its own row: "+ Quote", "− Quote", then
+      // "− Citation", its card holding "+ Citation" and "− Support".
       try await expect(source.locator(".source-accordion-view .quote-passage-quote")).toHaveCount(1)
       try await expect(source.locator(".quote-passage-body > .quote-passage-quotes > .quote-passage-quote")).toHaveCount(1)
       try await expect(source.locator(".quote-passage-body .quote-passage-actions .button-label"))
-        .toHaveTexts(["Quote", "Quote", "Source"])
+        .toHaveTexts(["Quote", "Quote", "Citation"])
       let pane = quotes.first.locator(".quote-passage-text .tei-page-text")
       try await expect(pane, timeout: .seconds(15)).toBeAttached()
       // The I-beam over the text alone (user, 2026-11-05): its text and its
@@ -119,16 +120,30 @@ struct FormerOwnerSourcesTests {
       try await expect(quotes.first.locator(".quote-typed-space.tei-highlight")).toHaveCount(4)
       try await expect(quotes.first.locator("[data-highlight='title']")).toHaveCount(0)
       // Drawn violet, a ground, Reflow off and on (user, 2026-11-05).
-      let ground = "(w) => getComputedStyle(w).backgroundColor"
+      // In facsimile (non-reflow) mode, `.tei-highlight` paints its ground on
+      // `::before` at `z-index: -1` so it never clips descenders on the line above.
+      let ground = """
+        (w) => {
+          const own = getComputedStyle(w).backgroundColor;
+          if (own && own !== 'rgba(0, 0, 0, 0)' && own !== 'transparent') return own;
+          return getComputedStyle(w, '::before').backgroundColor;
+        }
+        """
       let unflowed = try await typedWords.first.evaluate(ground).string ?? ""
       #expect(!unflowed.isEmpty && unflowed != "rgba(0, 0, 0, 0)", "violet: \(unflowed)")
       let reflow = quotes.first.locator(".artifact-reflow-toggle button")
+      if layout == .phone {
+        try await quotes.first.locator(".artifact-footer-overflow-btn").click()
+      }
       try await reflow.click()
       try await expect(quotes.first.locator(".artifact-view")).toHaveAttribute("data-reflow", "true")
       let reflowed = try await typedWords.first.evaluate(ground).string ?? ""
       #expect(reflowed == unflowed, "violet with Reflow on: \(reflowed)")
       try await reflow.click()
       try await expect(quotes.first.locator(".artifact-view")).toHaveAttribute("data-reflow", "false")
+      if layout == .phone {
+        try await page.keyboard.press("Escape")
+      }
       try await page.addForm(
         in: source, from: ".quote-typed-word[data-typed-word='3']", to: ".quote-typed-word[data-typed-word='5']")
       try await expect(quotes.first.locator(".quote-typed-word[data-highlight='title']")).toHaveTexts(
@@ -167,7 +182,7 @@ struct FormerOwnerSourcesTests {
       try await expect(cards).toHaveCount(0)
       try await expect(json).toHaveValue("")
       try await page.expectNoHorizontalOverflow()
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.expectNoErrors()
     }
   }
@@ -182,7 +197,7 @@ struct FormerOwnerSourcesTests {
     guard gnorium.engines.contains(engine) else { return }
     try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
       try await page.openHydrated(Self.form)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(Self.form)
 
       try await page.locator("input[name='former-owner-item1-text-input']").fill("Sir Henry Cavendish")
@@ -215,7 +230,7 @@ struct FormerOwnerSourcesTests {
       #expect(
         posted.contains(#""forms":[[[{"surface":"Cavendish","word":3}],[{"surface":"'tis","word":4}]]]"#),
         "each form as selected, by place: \(posted)")
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.expectNoErrors()
     }
   }
@@ -237,7 +252,7 @@ struct FormerOwnerSourcesTests {
     do {
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [account.cookie]) { page in
         try await page.openHydrated(Self.form)
-        _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+        try await page.clearActionGateDraft()
         try await page.openHydrated(Self.form)
 
         try await page.locator("input[name='former-owner-item1-text-input']").fill("Sir Henry Bunbury")
@@ -250,7 +265,7 @@ struct FormerOwnerSourcesTests {
         let url = source.locator(".quote-passage-url input[type='url']")
         try await url.fill(fixture.baseURL + "/sc/29/")
         let message = source.locator(".quote-passage-url .field-validation-message-text")
-        try await expect(message, timeout: .seconds(15)).toHaveText("This URL can't be read.")
+        try await expect(message, timeout: .seconds(15)).toHaveText("The source URL can't be read.")
         try await expect(url).toHaveAttribute("aria-invalid", "true")
         try await expect(source.locator(".quote-passage-reader[data-shown='true']")).toHaveCount(0)
         // Its Title, Language and Class as typed: nothing filled from the page.
@@ -261,7 +276,7 @@ struct FormerOwnerSourcesTests {
         try await url.fill("")
         try await expect(message, timeout: .seconds(15)).toHaveCount(0)
         try await page.expectNoHorizontalOverflow()
-        _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+        try await page.clearActionGateDraft()
         try await page.expectNoErrors()
       }
     } catch {

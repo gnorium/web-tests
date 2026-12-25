@@ -73,7 +73,7 @@ public func withPage(
     try Test.cancel("\(engine) is not in the configured engines.", sourceLocation: sourceLocation)
   }
 
-  let browser: Browser
+  var browser: Browser
   do {
     browser = try await BrowserPool.shared.browser(engine)
   } catch let error as BrowserUnavailable {
@@ -85,6 +85,18 @@ public func withPage(
     context = try await browser.newContext(baseURL: configuration.baseURL)
   } catch let error as BrowserUnavailable {
     try Test.cancel("\(error)", sourceLocation: sourceLocation)
+  } catch {
+    if !browser.driver.isHealthy {
+      await BrowserPool.shared.evict(engine, browser: browser)
+      do {
+        browser = try await BrowserPool.shared.browser(engine)
+        context = try await browser.newContext(baseURL: configuration.baseURL)
+      } catch let retryError as BrowserUnavailable {
+        try Test.cancel("\(retryError)", sourceLocation: sourceLocation)
+      }
+    } else {
+      throw error
+    }
   }
 
   var page: Page?
@@ -96,19 +108,25 @@ public func withPage(
     try await opened.setViewport(viewport)
     try await opened.clearDiagnostics()
     try await body(opened)
-    await context.close()
+    await closeUncanceled(context, browser: browser, engine: engine)
+  } catch is CancellationError {
+    await closeUncanceled(context, browser: browser, engine: engine)
+    throw CancellationError()
   } catch let limitation as EngineLimitation {
-    await context.close()
+    await closeUncanceled(context, browser: browser, engine: engine)
     try Test.cancel("\(limitation)", sourceLocation: sourceLocation)
   } catch {
     var message = "\(error)"
-    if let page {
+    if let page, !Task.isCancelled {
       if let artifacts = await saveArtifacts(page: page, error: error, configuration: configuration) {
         message += "\nArtifacts: \(artifacts.path)"
         print("web-tests: artifacts for the failure are in \(artifacts.path)")
       }
     }
-    await context.close()
+    await closeUncanceled(context, browser: browser, engine: engine)
+    if !browser.driver.isHealthy {
+      await BrowserPool.shared.evict(engine, browser: browser)
+    }
     // A failed #require has recorded its own issue already.
     if error is ExpectationFailedError {
       if message != "\(error)" { Issue.record(Comment(rawValue: message), severity: .warning, sourceLocation: sourceLocation) }
@@ -118,6 +136,40 @@ public func withPage(
       SourceLocation(fileID: $0.fileID, filePath: $0.filePath, line: $0.line, column: $0.column)
     }
     Issue.record(Comment(rawValue: message), sourceLocation: location ?? sourceLocation)
+  }
+}
+
+/// Closes `context` in a detached, uncanceled task with a hard `timeout`
+/// boundary so cancelling a test task never leaves Chrome tabs or browser
+/// contexts stranded, and a wedged browser cannot hang teardown indefinitely.
+private func closeUncanceled(
+  _ context: BrowserContext, browser: Browser, engine: BrowserEngine, timeout: Duration = .seconds(10)
+) async {
+  final class OneShot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var resumed = false
+    func claim() -> Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      guard !resumed else { return false }
+      resumed = true
+      return true
+    }
+  }
+  let finishedInTime = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+    let once = OneShot()
+    let watchdog = Task.detached {
+      try? await Task.sleep(for: timeout)
+      if once.claim() { continuation.resume(returning: false) }
+    }
+    Task.detached {
+      await context.close()
+      watchdog.cancel()
+      if once.claim() { continuation.resume(returning: true) }
+    }
+  }
+  if !finishedInTime || !browser.driver.isHealthy {
+    await BrowserPool.shared.evict(engine, browser: browser)
   }
 }
 

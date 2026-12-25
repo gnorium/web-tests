@@ -16,48 +16,94 @@ final class FixtureServer: @unchecked Sendable {
   }
 
   private let listener: NWListener
-  private var files: [String: File]
   private let queue = DispatchQueue(label: "web-tests.fixture-server")
+  private let stateLock = NSLock()
+  private var files: [String: File]
+  private var connections: [ObjectIdentifier: NWConnection] = [:]
+  private var idleTimers: [ObjectIdentifier: DispatchWorkItem] = [:]
+  private var stopped = false
+  private let idleTimeout: TimeInterval
+  /// Maximum HTTP header block size accepted before returning 431.
+  private static let maxHeaderBytes = 64 * 1024
+  private static let headerDelimiter = Data("\r\n\r\n".utf8)
   /// The port the system picked.
   private(set) var port: UInt16 = 0
 
   /// `http://127.0.0.1:<port>`.
   var baseURL: String { "http://127.0.0.1:\(port)" }
 
-  init(files: [String: File]) async throws {
+  /// Number of currently tracked active client connections (for lifecycle tests).
+  var activeConnectionCount: Int {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return connections.count
+  }
+
+  init(files: [String: File], idleTimeout: TimeInterval = 10) async throws {
     self.files = files
+    self.idleTimeout = idleTimeout
     let parameters = NWParameters.tcp
     parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
     listener = try NWListener(using: parameters)
     listener.newConnectionHandler = { [weak self] connection in self?.serve(connection) }
     let listener = self.listener
-    port = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<UInt16, any Error>) in
-      let resumed = Resumed()
-      listener.stateUpdateHandler = { state in
-        switch state {
-        case .ready:
-          if resumed.claim() { continuation.resume(returning: listener.port?.rawValue ?? 0) }
-        case .failed(let error):
-          if resumed.claim() { continuation.resume(throwing: error) }
-        default: break
+    port = try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<UInt16, any Error>) in
+        let resumed = Resumed()
+        listener.stateUpdateHandler = { state in
+          switch state {
+          case .ready:
+            if resumed.claim() { continuation.resume(returning: listener.port?.rawValue ?? 0) }
+          case .failed(let error):
+            if resumed.claim() { continuation.resume(throwing: error) }
+          case .cancelled:
+            if resumed.claim() { continuation.resume(throwing: CancellationError()) }
+          default: break
+          }
         }
+        listener.start(queue: queue)
       }
-      listener.start(queue: queue)
+    } onCancel: {
+      listener.cancel()
     }
   }
 
-  deinit { listener.cancel() }
+  deinit { stop() }
 
-  func stop() { listener.cancel() }
+  func stop() {
+    let (activeConnections, activeTimers): ([NWConnection], [DispatchWorkItem]) = {
+      stateLock.lock()
+      defer { stateLock.unlock() }
+      stopped = true
+      let conns = Array(connections.values)
+      let timers = Array(idleTimers.values)
+      connections.removeAll()
+      idleTimers.removeAll()
+      return (conns, timers)
+    }()
+    for timer in activeTimers { timer.cancel() }
+    for connection in activeConnections { connection.cancel() }
+    listener.cancel()
+  }
 
-  /// Replaces the full served file table safely on the listener queue.
+  /// Replaces the full served file table safely.
   private func setFiles(_ next: [String: File]) {
-    queue.sync { files = next }
+    stateLock.lock()
+    files = next
+    stateLock.unlock()
   }
 
   /// Serve `file` at `path` too, from the next request on.
   func serve(_ file: File, at path: String) {
-    queue.sync { files[path] = file }
+    stateLock.lock()
+    files[path] = file
+    stateLock.unlock()
+  }
+
+  private func snapshotFiles() -> [String: File] {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return files
   }
 
   /// A one-page IIIF v3 manifest at `path`, for a form whose Source URL the
@@ -189,23 +235,146 @@ final class FixtureServer: @unchecked Sendable {
   }
 
   private func serve(_ connection: NWConnection) {
-    connection.start(queue: queue)
-    let files = self.files
-    connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, _, _ in
-      let request = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
-      let target = request.split(separator: " ", maxSplits: 2).dropFirst().first.map(String.init) ?? "/"
-      let path = String(target.split(separator: "?", maxSplits: 1).first ?? "/")
-      let file = files[path] ?? files.first { key, _ in key.hasSuffix("*") && path.hasPrefix(String(key.dropLast())) }?.value
-      let status = file == nil ? "404 Not Found" : "200 OK"
-      let body = file?.body ?? Data("Not found".utf8)
-      var head = "HTTP/1.1 \(status)\r\n"
-      head += "Content-Type: \(file?.contentType ?? "text/plain")\r\n"
-      head += "Access-Control-Allow-Origin: *\r\n"
-      head += "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
-      connection.send(
-        content: Data(head.utf8) + body,
-        completion: .contentProcessed { _ in connection.cancel() })
+    let id = ObjectIdentifier(connection)
+    let accepted: Bool = {
+      stateLock.lock()
+      defer { stateLock.unlock() }
+      if stopped { return false }
+      connections[id] = connection
+      return true
+    }()
+    guard accepted else {
+      connection.cancel()
+      return
     }
+    connection.stateUpdateHandler = { [weak self] state in
+      switch state {
+      case .failed, .cancelled:
+        self?.finishConnection(id: id)
+      default:
+        break
+      }
+    }
+    let timer = DispatchWorkItem { [weak self, weak connection] in
+      self?.finishConnection(id: id)
+      connection?.cancel()
+    }
+    stateLock.lock()
+    if !stopped {
+      idleTimers[id] = timer
+      queue.asyncAfter(deadline: .now() + idleTimeout, execute: timer)
+    }
+    stateLock.unlock()
+    connection.start(queue: queue)
+    receiveHeaders(on: connection, id: id, buffer: Data())
+  }
+
+  private func finishConnection(id: ObjectIdentifier) {
+    let timer: DispatchWorkItem? = {
+      stateLock.lock()
+      defer { stateLock.unlock() }
+      connections.removeValue(forKey: id)
+      return idleTimers.removeValue(forKey: id)
+    }()
+    timer?.cancel()
+  }
+
+  private func cancelIdleTimer(id: ObjectIdentifier) {
+    let timer: DispatchWorkItem? = {
+      stateLock.lock()
+      defer { stateLock.unlock() }
+      return idleTimers.removeValue(forKey: id)
+    }()
+    timer?.cancel()
+  }
+
+  /// Accumulates TCP chunks until the full HTTP header terminator (`\r\n\r\n`)
+  /// arrives or the bounded header limit is exceeded.
+  private func receiveHeaders(on connection: NWConnection, id: ObjectIdentifier, buffer: Data) {
+    let remaining = Self.maxHeaderBytes - buffer.count + 1
+    connection.receive(minimumIncompleteLength: 1, maximumLength: max(1, remaining)) { [weak self] data, _, isComplete, error in
+      guard let self else {
+        connection.cancel()
+        return
+      }
+      if error != nil {
+        self.finishConnection(id: id)
+        connection.cancel()
+        return
+      }
+      var accumulated = buffer
+      if let data, !data.isEmpty {
+        accumulated.append(data)
+      }
+      if let delimiterRange = accumulated.range(of: Self.headerDelimiter) {
+        self.cancelIdleTimer(id: id)
+        let headerData = accumulated.subdata(in: 0..<delimiterRange.lowerBound)
+        self.respond(to: headerData, on: connection, id: id)
+        return
+      }
+      if accumulated.count > Self.maxHeaderBytes {
+        self.cancelIdleTimer(id: id)
+        self.sendRawResponse(
+          status: "431 Request Header Fields Too Large",
+          contentType: "text/plain",
+          body: Data("Request headers too large".utf8),
+          on: connection,
+          id: id)
+        return
+      }
+      if isComplete {
+        self.cancelIdleTimer(id: id)
+        if accumulated.isEmpty {
+          self.finishConnection(id: id)
+          connection.cancel()
+        } else {
+          self.sendRawResponse(
+            status: "400 Bad Request",
+            contentType: "text/plain",
+            body: Data("Incomplete HTTP request".utf8),
+            on: connection,
+            id: id)
+        }
+        return
+      }
+      self.receiveHeaders(on: connection, id: id, buffer: accumulated)
+    }
+  }
+
+  private func respond(to headerData: Data, on connection: NWConnection, id: ObjectIdentifier) {
+    let request = String(decoding: headerData, as: UTF8.self)
+    let firstLine = request.components(separatedBy: "\r\n").first ?? request
+    let parts = firstLine.split(separator: " ", maxSplits: 2)
+    guard parts.count >= 2 else {
+      sendRawResponse(
+        status: "400 Bad Request", contentType: "text/plain", body: Data("Bad request".utf8),
+        on: connection, id: id)
+      return
+    }
+    let target = String(parts[1])
+    let path = String(target.split(separator: "?", maxSplits: 1).first ?? "/")
+    let files = snapshotFiles()
+    let file = files[path] ?? files.first { key, _ in key.hasSuffix("*") && path.hasPrefix(String(key.dropLast())) }?.value
+    let status = file == nil ? "404 Not Found" : "200 OK"
+    let body = file?.body ?? Data("Not found".utf8)
+    sendRawResponse(
+      status: status, contentType: file?.contentType ?? "text/plain", body: body,
+      on: connection, id: id)
+  }
+
+  private func sendRawResponse(
+    status: String, contentType: String, body: Data, on connection: NWConnection, id: ObjectIdentifier
+  ) {
+    var head = "HTTP/1.1 \(status)\r\n"
+    head += "Content-Type: \(contentType)\r\n"
+    head += "Access-Control-Allow-Origin: *\r\n"
+    head += "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+    connection.send(
+      content: Data(head.utf8) + body,
+      completion: .contentProcessed { [weak self] _ in
+        self?.finishConnection(id: id)
+        connection.cancel()
+      })
   }
 
   /// Resumes a continuation once, whatever states follow.

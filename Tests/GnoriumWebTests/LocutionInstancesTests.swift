@@ -69,22 +69,25 @@ struct LocutionInstancesTests {
         try await expect(shown).toHaveText(Self.words[2])
         try await expect(locution.locator(".locution-page").first).toHaveAttribute("data-page", "3")
         let picker = locution.locator(".reaction-picker-trigger")
+        let moreActions = locution.locator(".reactions-actions-trigger")
         let replyLink = locution.locator(".locution-reply-button")
         let editLink = locution.locator(".locution-edit-button")
         try await expect(picker).toBeEnabled()
 
         // Paged back: instance 2's words, as they were; what acts on the
-        // locution disabled, still shown.
+        // locution disabled, still shown inside `[⋯]`.
         try await pager.locator(".pagination-prev").click()
         try await expect(shown).toHaveText(Self.words[1])
         try await expect(pager.locator(".page-box")).toHaveValue("2")
         try await expect(locution.locator(".locution-page").first).toHaveAttribute("data-page", "2")
         try await expect(picker).toBeDisabled()
         try await expect(picker).toBeVisible()
+        try await moreActions.click()
         try await expect(replyLink).toHaveAttribute("aria-disabled", "true")
         try await expect(editLink).toHaveAttribute("aria-disabled", "true")
         try await expect(replyLink).toBeVisible()
         #expect(try await replyLink.evaluate("el => getComputedStyle(el).pointerEvents").string == "none")
+        try await page.keyboard.press("Escape")
         // Its number typed: instance 1.
         try await pager.locator(".page-box").fill("1")
         try await pager.locator(".page-box").press("Enter")
@@ -129,6 +132,7 @@ struct LocutionInstancesTests {
         #expect(try TestAdmin.query("SELECT instance FROM reactions WHERE reactable_id = '\(locutionID)'") == "3")
 
         // A reply, to the current instance, records it and quotes its words.
+        try await moreActions.click()
         try await replyLink.click()
         try await expect(page.locator(".thread-replying .locution-quote-text")).toHaveText(Self.words[2])
         try await page.locator("#thread-locution-body").fill("Agreed, on this reading.")

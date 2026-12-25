@@ -46,6 +46,8 @@ enum WebTestServer {
     let databaseURL: String
     let publicDirectory: URL
     let quotes: Quotes?
+    /// `true` only when `Harness.start()` created and owns this ephemeral DB.
+    let isManagedEphemeral: Bool
   }
 
   struct Quotes: Sendable {
@@ -68,6 +70,8 @@ enum WebTestServer {
 
   static var baseURL: URL { target.baseURL }
   static var databaseURL: String { target.databaseURL }
+  /// Whether the active target is a harness-created ephemeral database (never an external target).
+  static var isManagedEphemeralTarget: Bool { target.isManagedEphemeral }
   /// The run's isolated `Public/` directory served by the run's server (never
   /// live `gnorium-web/Public` when the harness starts its own server).
   static var publicDirectory: URL { target.publicDirectory }
@@ -85,10 +89,13 @@ enum WebTestServer {
     switch (base, database) {
     case (let base?, let database?):
       guard let url = URL(string: base) else { refuse("GNORIUM_BASE_URL is not a URL: \(base)") }
-      refuseDev(baseURL: url, databaseURL: database)
+      let allowExternal = environment["GNORIUM_WEB_TESTS_ALLOW_EXTERNAL_TARGET"] == "1"
+      refuseDev(baseURL: url, databaseURL: database, allowExternal: allowExternal)
+      verifyExternalTarget(baseURL: url, databaseURL: database)
       return Target(
         baseURL: url, databaseURL: database,
-        publicDirectory: Harness.webDirectory.appendingPathComponent("Public"), quotes: nil)
+        publicDirectory: Harness.webDirectory.appendingPathComponent("Public"), quotes: nil,
+        isManagedEphemeral: false)
     case (_?, nil):
       refuse(
         "GNORIUM_BASE_URL is set without GNORIUM_DATABASE_URL: the tests seed and read the database their server "
@@ -100,22 +107,139 @@ enum WebTestServer {
     }
   }
 
-  /// Stops the run before any test reaches the dev server or its database.
-  static func refuseDev(baseURL: URL, databaseURL: String) {
-    if databaseName(of: databaseURL) == devDatabase {
-      refuse("GNORIUM_DATABASE_URL names gnorium_dev, the dev database. Web tests never write it.")
-    }
-    let host = baseURL.host ?? ""
-    if ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host), baseURL.port == 8080 {
-      refuse("GNORIUM_BASE_URL is the dev server (port 8080), which serves gnorium_dev. Web tests never write it.")
+  /// Stops the run before any test reaches the dev server or an unverified external target.
+  static func refuseDev(baseURL: URL, databaseURL: String, allowExternal: Bool = false) {
+    if let reason = externalTargetRejectionReason(
+      baseURL: baseURL, databaseURL: databaseURL, allowExternal: allowExternal)
+    {
+      refuse(reason)
     }
   }
 
-  /// A connection URL's database name ("" for none).
+  /// Why an external target (`GNORIUM_BASE_URL` / `GNORIUM_DATABASE_URL`) is
+  /// refused, or nil when it is explicitly verified and safe to target.
+  static func externalTargetRejectionReason(
+    baseURL: URL, databaseURL: String, allowExternal: Bool = false
+  ) -> String? {
+    if !allowExternal {
+      return "External targets (GNORIUM_BASE_URL + GNORIUM_DATABASE_URL) are disabled unless "
+        + "GNORIUM_WEB_TESTS_ALLOW_EXTERNAL_TARGET=1 is explicitly set for a disposable test target."
+    }
+    let database = databaseName(of: databaseURL)
+    if database.isEmpty {
+      return "GNORIUM_DATABASE_URL does not name a database. Web tests require an explicit disposable database."
+    }
+    if database.lowercased() == devDatabase {
+      return "GNORIUM_DATABASE_URL names gnorium_dev, the dev database. Web tests never write it."
+    }
+    if !database.hasPrefix("gnorium_webtests_") {
+      return "GNORIUM_DATABASE_URL names '\(database)', which does not carry the disposable gnorium_webtests_ prefix."
+    }
+    if let clusterError = Harness.clusterValidationError(for: databaseURL) {
+      return "GNORIUM_DATABASE_URL rejected: \(clusterError)"
+    }
+    guard let scheme = baseURL.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+      return "GNORIUM_BASE_URL must use http or https."
+    }
+    guard let host = baseURL.host, Harness.isLoopbackHost(host) else {
+      return "GNORIUM_BASE_URL must target a loopback host (localhost, 127.0.0.1, or ::1)."
+    }
+    guard let port = baseURL.port, port != 0 else {
+      return "GNORIUM_BASE_URL must specify an explicit non-default port."
+    }
+    if port == 8080 {
+      return "GNORIUM_BASE_URL uses the dev server port (8080), which serves gnorium_dev. Web tests never write it."
+    }
+    return nil
+  }
+
+  /// Verifies the live external database matches the expected disposable name
+  /// before any test runs against it.
+  private static func verifyExternalTarget(baseURL: URL, databaseURL: String) {
+    let expected = databaseName(of: databaseURL)
+    do {
+      let actual = try Harness.psql(databaseURL, "SELECT current_database();")
+      guard actual == expected, actual.hasPrefix("gnorium_webtests_"), actual.lowercased() != devDatabase else {
+        refuse("external database reported '\(actual)', expected disposable database '\(expected)'.")
+      }
+    } catch {
+      refuse("could not verify external target database \(Harness.sanitizedURL(databaseURL)): \(error)")
+    }
+  }
+
+  /// A connection URL or libpq conninfo string's database name ("" for none).
   static func databaseName(of url: String) -> String {
-    let path = url.split(separator: "?", maxSplits: 1).first.map(String.init) ?? url
-    guard let slash = path.lastIndex(of: "/") else { return "" }
-    return String(path[path.index(after: slash)...])
+    let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return "" }
+    if let components = URLComponents(string: trimmed), components.scheme != nil {
+      if let dbname = components.queryItems?.first(where: { $0.name == "dbname" })?.value, !dbname.isEmpty {
+        return dbname
+      }
+      let path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+      if !path.isEmpty {
+        return path.split(separator: "/").last.map(String.init) ?? ""
+      }
+      return ""
+    }
+    // libpq keyword/value conninfo (e.g. `host=localhost dbname=gnorium_dev`).
+    if let conninfoDB = conninfoDatabaseName(in: trimmed) {
+      return conninfoDB
+    }
+    let withoutFragment = trimmed.split(separator: "#", maxSplits: 1).first.map(String.init) ?? trimmed
+    let withoutQuery = withoutFragment.split(separator: "?", maxSplits: 1).first.map(String.init) ?? withoutFragment
+    let stripped = withoutQuery.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    guard let slash = stripped.lastIndex(of: "/") else { return "" }
+    let raw = String(stripped[stripped.index(after: slash)...])
+    return raw.removingPercentEncoding ?? raw
+  }
+
+  private static func conninfoDatabaseName(in conninfo: String) -> String? {
+    let prefix = "dbname="
+    var index = conninfo.startIndex
+    while index < conninfo.endIndex {
+      while index < conninfo.endIndex, conninfo[index].isWhitespace {
+        index = conninfo.index(after: index)
+      }
+      let remaining = conninfo[index...]
+      if remaining.hasPrefix(prefix) {
+        var valueStart = conninfo.index(index, offsetBy: prefix.count)
+        guard valueStart < conninfo.endIndex else { return "" }
+        if conninfo[valueStart] == "'" {
+          valueStart = conninfo.index(after: valueStart)
+          var out = ""
+          var cursor = valueStart
+          while cursor < conninfo.endIndex {
+            let ch = conninfo[cursor]
+            if ch == "\\", conninfo.index(after: cursor) < conninfo.endIndex {
+              cursor = conninfo.index(after: cursor)
+              out.append(conninfo[cursor])
+            } else if ch == "'" {
+              return out
+            } else {
+              out.append(ch)
+            }
+            cursor = conninfo.index(after: cursor)
+          }
+          return out
+        }
+        let end = conninfo[valueStart...].firstIndex(where: \.isWhitespace) ?? conninfo.endIndex
+        return String(conninfo[valueStart..<end])
+      }
+      // Advance past the current key=value token (handling single quotes).
+      var inQuotes = false
+      while index < conninfo.endIndex {
+        let ch = conninfo[index]
+        if ch == "\\" && inQuotes {
+          index = conninfo.index(after: index)
+          if index < conninfo.endIndex { index = conninfo.index(after: index) }
+          continue
+        }
+        if ch == "'" { inQuotes.toggle() }
+        if !inQuotes && ch.isWhitespace { break }
+        index = conninfo.index(after: index)
+      }
+    }
+    return nil
   }
 
   static func refuse(_ message: String) -> Never {
@@ -136,30 +260,235 @@ enum WebTestServer {
     /// run sweeps by.
     static let stateDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("gnorium-web-tests")
 
+    /// Verified local PostgreSQL cluster endpoint from which admin, owner, and
+    /// application connections are ALL derived so DDL, migrations, and serving
+    /// can never split across clusters or target an external host.
+    struct ClusterConfig: Equatable, Sendable {
+      let scheme: String
+      let host: String
+      let port: Int?
+      let socketDirectory: String?
+      let queryItems: [URLQueryItem]
+      let endpointFingerprint: String
+
+      static func parse(_ urlString: String) -> Result<ClusterConfig, WebTestError> {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+          return .failure(WebTestError("Database cluster URL is empty."))
+        }
+        guard let components = URLComponents(string: trimmed),
+          let rawScheme = components.scheme?.lowercased(),
+          rawScheme == "postgresql" || rawScheme == "postgres"
+        else {
+          return .failure(WebTestError("Database cluster URL must use the postgresql:// or postgres:// URI scheme."))
+        }
+        let hostParam = components.queryItems?.first(where: { $0.name == "host" })?.value
+        let uriHost = components.host ?? ""
+        var socketDirectory: String? = nil
+        if let hostParam, !hostParam.isEmpty {
+          if hostParam.hasPrefix("/") {
+            socketDirectory = hostParam
+          } else if !isLoopbackHost(hostParam) {
+            return .failure(WebTestError("Refusing non-local PostgreSQL host parameter '\(hostParam)'."))
+          }
+          if !uriHost.isEmpty && !isLoopbackHost(uriHost) {
+            return .failure(WebTestError("Refusing non-local PostgreSQL host '\(uriHost)'."))
+          }
+        } else {
+          guard !uriHost.isEmpty, isLoopbackHost(uriHost) else {
+            return .failure(WebTestError("Refusing non-local PostgreSQL cluster host '\(uriHost.isEmpty ? "<empty>" : uriHost)'."))
+          }
+        }
+        let effectivePort = components.port
+          ?? components.queryItems?.first(where: { $0.name == "port" })?.value.flatMap(Int.init)
+          ?? 5432
+        let keptQuery = (components.queryItems ?? []).filter { $0.name != "dbname" }
+        let fingerprint: String
+        if let socketDirectory {
+          fingerprint = "unix:\(socketDirectory):\(effectivePort)"
+        } else {
+          let resolvedHost = (hostParam?.isEmpty == false ? hostParam! : uriHost).lowercased()
+          fingerprint = "\(resolvedHost):\(effectivePort)"
+        }
+        return .success(
+          ClusterConfig(
+            scheme: rawScheme,
+            host: uriHost,
+            port: components.port,
+            socketDirectory: socketDirectory,
+            queryItems: keptQuery,
+            endpointFingerprint: fingerprint))
+      }
+
+      func connectionURL(user: String, password: String?, database: String) -> String {
+        var components = URLComponents()
+        components.scheme = scheme
+        components.user = user
+        components.password = password
+        if !host.isEmpty { components.host = host }
+        components.port = port
+        components.path = "/\(database)"
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
+        return components.string ?? "\(scheme)://\(user)@localhost:5432/\(database)"
+      }
+    }
+
+    enum AppRolePasswordAction: Equatable, Sendable {
+      /// `gnorium_app` does not exist yet on this cluster: grant-app-role may
+      /// create it with the configured password.
+      case setPasswordForNewRole
+      /// `gnorium_app` already exists and can log in: grant DB privileges
+      /// WITHOUT passing `APP_ROLE_PASSWORD` so shared cluster credentials are
+      /// never overwritten.
+      case preserveExistingRolePassword
+      /// `gnorium_app` already exists with `NOLOGIN`: refuse rather than
+      /// mutating a pre-existing shared role's login attribute.
+      case refuseDisabledExistingRole
+    }
+
+    static func appRolePasswordAction(roleExists: Bool, roleCanLogin: Bool) -> AppRolePasswordAction {
+      if !roleExists { return .setPasswordForNewRole }
+      if !roleCanLogin { return .refuseDisabledExistingRole }
+      return .preserveExistingRolePassword
+    }
+
+    static func isLoopbackHost(_ host: String) -> Bool {
+      let normalized = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+      return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1"
+    }
+
+    static func clusterValidationError(for urlString: String) -> String? {
+      switch ClusterConfig.parse(urlString) {
+      case .success: return nil
+      case .failure(let error): return error.message
+      }
+    }
+
+    static func sanitizedURL(_ urlString: String) -> String {
+      guard var components = URLComponents(string: urlString) else { return "<invalid-url>" }
+      if components.password != nil { components.password = "[redacted]" }
+      return components.string ?? "<invalid-url>"
+    }
+
     static let adminURL =
       ProcessInfo.processInfo.environment["GNORIUM_WEB_TESTS_ADMIN_URL"].flatMap { $0.isEmpty ? nil : $0 }
       ?? "postgresql://localhost:5432/postgres"
-    /// The roles dev uses (gnorium-web Makefile, `.env.dev`): the owner
-    /// migrates and seeds, the app's role serves.
-    static func ownerURL(_ database: String) -> String { "postgresql://gnorium:password@localhost:5432/\(database)" }
-    static func appURL(_ database: String) -> String { "postgresql://gnorium_app:password@localhost:5432/\(database)" }
+    private static let ownerRolePassword =
+      ProcessInfo.processInfo.environment["GNORIUM_WEB_TESTS_OWNER_PASSWORD"].flatMap { $0.isEmpty ? nil : $0 }
+      ?? "password"
+    private static let appRolePassword =
+      ProcessInfo.processInfo.environment["GNORIUM_WEB_TESTS_APP_PASSWORD"].flatMap { $0.isEmpty ? nil : $0 }
+      ?? "password"
+
+    static var defaultClusterConfig: ClusterConfig {
+      switch ClusterConfig.parse(adminURL) {
+      case .success(let config): return config
+      case .failure:
+        return ClusterConfig(
+          scheme: "postgresql", host: "localhost", port: 5432, socketDirectory: nil, queryItems: [],
+          endpointFingerprint: "localhost:5432")
+      }
+    }
+
+    /// The roles dev uses (gnorium-web Makefile, `.env.dev`), derived from the
+    /// same verified cluster configuration as `adminURL`.
+    static func ownerURL(_ database: String, cluster: ClusterConfig? = nil) -> String {
+      (cluster ?? defaultClusterConfig).connectionURL(user: "gnorium", password: ownerRolePassword, database: database)
+    }
+
+    static func appURL(_ database: String, cluster: ClusterConfig? = nil) -> String {
+      (cluster ?? defaultClusterConfig).connectionURL(user: "gnorium_app", password: appRolePassword, database: database)
+    }
 
     /// What the stop at exit needs.
     nonisolated(unsafe) private static var server: Process?
     nonisolated(unsafe) private static var quotesServer: Process?
     nonisolated(unsafe) private static var database: String?
+    nonisolated(unsafe) private static var currentMarker: RunMarker?
     nonisolated(unsafe) private static var stopped = false
     nonisolated(unsafe) private static var served = false
     nonisolated(unsafe) private static var signalSources: [any DispatchSourceSignal] = []
     private static let lock = NSLock()
 
+    /// Ownership metadata for one spawned child process in a run marker file.
+    struct ProcessRecord: Codable, Equatable, Sendable {
+      let pid: Int32
+      let startTime: String
+      let runDirectory: String
+      let runID: String
+      let commandTokens: [String]
+    }
+
+    /// Stale-run ownership record persisted in `<runDirectory>/run.json`.
+    struct RunMarker: Codable, Equatable, Sendable {
+      let runID: String
+      let databaseName: String
+      let databaseCreated: Bool
+      let hostName: String
+      let clusterEndpoint: String
+      let runDirectory: String
+      let ownerPID: Int32
+      let ownerStartTime: String?
+      let retained: Bool
+      let server: ProcessRecord?
+      let quotes: ProcessRecord?
+    }
+
+    enum SweepSkipReason: Equatable, Sendable {
+      case invalidDatabaseName
+      case missingMarker
+      case unverifiedCreation
+      case mismatchedDatabaseName
+      case mismatchedRunDirectory
+      case mismatchedOwnerPID
+      case mismatchedHost
+      case mismatchedCluster
+      case retained
+      case ownerStillAlive
+    }
+
+    enum SweepDecision: Equatable, Sendable {
+      case drop(RunMarker)
+      case skip(SweepSkipReason)
+    }
+
+    /// Live OS process details inspected right before signalling.
+    struct ProcessSnapshot: Equatable, Sendable {
+      let startTime: String
+      let command: String
+      let environmentCommand: String?
+      let workingDirectory: String?
+    }
+
+    static let runIDEnvironmentKey = "GNORIUM_WEB_TESTS_RUN_ID"
+    private static let markerFilename = "run.json"
+    private static let keepMarkerFilename = "keep.marker"
+    private static let legacyPIDFilename = "server.pid"
+
+    static var currentHostName: String {
+      ProcessInfo.processInfo.hostName
+    }
+
     static func start() -> Target {
+      let cluster: ClusterConfig
+      switch ClusterConfig.parse(adminURL) {
+      case .success(let parsed):
+        cluster = parsed
+      case .failure(let error):
+        refuse("refusing GNORIUM_WEB_TESTS_ADMIN_URL (\(sanitizedURL(adminURL))): \(error.message)")
+      }
       try? FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
-      sweepStale()
+      sweepStale(clusterEndpoint: cluster.endpointFingerprint)
       let name = "gnorium_webtests_\(getpid())_\(randomHex(4))"
       refuseDevName(name)
+      let runID = UUID().uuidString
       let runDirectory = stateDirectory.appendingPathComponent(name)
       try? FileManager.default.createDirectory(at: runDirectory, withIntermediateDirectories: true)
+      let canonicalRunDirectory = canonicalPath(runDirectory)
+      let ownerPID = getpid()
+      let ownerStartTime = processStartTime(pid: ownerPID)
+      let hostName = currentHostName
+      let keepRequested = ProcessInfo.processInfo.environment["GNORIUM_WEB_TESTS_KEEP"] == "1"
       let publicDir = prepareIsolatedPublicDirectory(in: runDirectory)
       let log = runDirectory.appendingPathComponent("server.log")
       let binary = webDirectory.appendingPathComponent(".bin/Server")
@@ -167,42 +496,121 @@ enum WebTestServer {
         refuse("no server binary at \(binary.path): build it in gnorium-web with `make server`.")
       }
 
-      // Its database: made, given pgvector, migrated and granted as dev's.
-      lock.withLock { database = name }
+      // Its database: install stop handler first, but ONLY register `database`
+      // for cleanup AFTER `CREATE DATABASE` succeeds so a failed creation can
+      // never drop a pre-existing database.
       installStop()
       do {
         try psql(adminURL, "CREATE DATABASE \"\(name)\" OWNER gnorium;")
+      } catch {
+        stop()
+        refuse(
+          "could not make the run's database \(name) as \(sanitizedURL(adminURL)) "
+            + "(set GNORIUM_WEB_TESTS_ADMIN_URL to a local superuser's URL): \(error)")
+      }
+      let initialMarker = RunMarker(
+        runID: runID, databaseName: name, databaseCreated: true, hostName: hostName,
+        clusterEndpoint: cluster.endpointFingerprint, runDirectory: canonicalRunDirectory,
+        ownerPID: ownerPID, ownerStartTime: ownerStartTime, retained: keepRequested,
+        server: nil, quotes: nil)
+      lock.withLock {
+        database = name
+        currentMarker = initialMarker
+      }
+      record(name: name, marker: initialMarker)
+      if keepRequested { writeKeepMarker(name: name) }
+
+      do {
         try psql(replacingDatabase(of: adminURL, with: name), "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;")
       } catch {
         stop()
-        refuse("could not make the run's database \(name) as \(adminURL) (set GNORIUM_WEB_TESTS_ADMIN_URL to a superuser's URL): \(error)")
+        refuse("could not enable pgvector on \(name): \(error)")
       }
-      var environment = serverEnvironment(runDirectory: runDirectory)
-      environment["POSTGRES_CONNECTION_STRING"] = ownerURL(name)
-      if let failure = run(binary, ["migrate", "--yes"], environment: environment, log: log) {
+
+      let ownerConnection = ownerURL(name, cluster: cluster)
+      let appConnection = appURL(name, cluster: cluster)
+      var migrationEnvironment = serverEnvironment(runDirectory: runDirectory)
+      migrationEnvironment["POSTGRES_CONNECTION_STRING"] = ownerConnection
+      migrationEnvironment[runIDEnvironmentKey] = runID
+      if databaseName(of: migrationEnvironment["POSTGRES_CONNECTION_STRING"] ?? "") != name {
+        stop()
+        refuse("migration environment did not target the isolated run database \(name).")
+      }
+      if let failure = run(binary, ["migrate", "--yes"], environment: migrationEnvironment, log: log) {
         stop()
         refuse("migrating the run's database failed (\(failure)); its log: \(log.path)")
       }
-      environment["APP_ROLE_PASSWORD"] = "password"
-      if let failure = run(binary, ["grant-app-role"], environment: environment, log: log) {
+
+      // Never mutate a pre-existing cluster role's password or LOGIN attribute:
+      // only pass APP_ROLE_PASSWORD when `gnorium_app` does not yet exist.
+      let appRoleState: String
+      do {
+        appRoleState = try psql(adminURL, "SELECT rolcanlogin::text FROM pg_roles WHERE rolname = 'gnorium_app';")
+      } catch {
+        stop()
+        refuse("could not inspect cluster role gnorium_app before granting privileges: \(error)")
+      }
+      let normalizedRoleState = appRoleState.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      let roleAction = appRolePasswordAction(
+        roleExists: !normalizedRoleState.isEmpty,
+        roleCanLogin: normalizedRoleState == "t" || normalizedRoleState == "true")
+      switch roleAction {
+      case .refuseDisabledExistingRole:
+        stop()
+        refuse(
+          "cluster role gnorium_app already exists with NOLOGIN; refusing to mutate shared cluster role attributes.")
+      case .setPasswordForNewRole:
+        migrationEnvironment["APP_ROLE_PASSWORD"] = appRolePassword
+      case .preserveExistingRolePassword:
+        migrationEnvironment["APP_ROLE_PASSWORD"] = nil
+      }
+      if let failure = run(binary, ["grant-app-role"], environment: migrationEnvironment, log: log) {
         stop()
         refuse("granting the app's role on the run's database failed (\(failure)); its log: \(log.path)")
       }
-      environment["APP_ROLE_PASSWORD"] = nil
+      migrationEnvironment["APP_ROLE_PASSWORD"] = nil
 
-      let quotes = startQuotes(in: runDirectory)
+      if roleAction == .preserveExistingRolePassword {
+        do {
+          _ = try psql(appConnection, "SELECT 1;")
+        } catch {
+          stop()
+          refuse(
+            "existing cluster role gnorium_app could not connect to \(name) with the configured password "
+              + "(set GNORIUM_WEB_TESTS_APP_PASSWORD instead of mutating shared cluster credentials): \(error)")
+        }
+      }
+
+      let startedQuotes = startQuotes(in: runDirectory, canonicalRunDirectory: canonicalRunDirectory, runID: runID)
+      let quotes = startedQuotes?.quotes
+      let quotesRecord = startedQuotes?.record
+      let quotesMarker = RunMarker(
+        runID: runID, databaseName: name, databaseCreated: true, hostName: hostName,
+        clusterEndpoint: cluster.endpointFingerprint, runDirectory: canonicalRunDirectory,
+        ownerPID: ownerPID, ownerStartTime: ownerStartTime, retained: keepRequested,
+        server: nil, quotes: quotesRecord)
+      lock.withLock { currentMarker = quotesMarker }
+      record(name: name, marker: quotesMarker)
+
       // Its server, on a port of its own.
       let port = freePort()
       let base = "http://127.0.0.1:\(port)"
-      environment["POSTGRES_CONNECTION_STRING"] = appURL(name)
-      environment["APP_BASE_URL"] = base
-      environment["COMPUTORIUM_CONTROL_CALLBACK_URL"] = base
-      for (key, value) in ProcessInfo.processInfo.environment where key.hasPrefix("WEB_TESTS_SERVER_") {
-        environment[String(key.dropFirst("WEB_TESTS_SERVER_".count))] = value
+      let environment = serveEnvironment(
+        base: serverEnvironment(runDirectory: runDirectory),
+        overrides: ProcessInfo.processInfo.environment,
+        database: name,
+        port: port,
+        runDirectory: runDirectory,
+        runID: runID,
+        quotes: quotes,
+        cluster: cluster)
+      if let validationError = validateServeEnvironment(
+        environment, expectedDatabase: name, expectedPort: port, runDirectory: runDirectory,
+        runID: runID, quotes: quotes, cluster: cluster)
+      {
+        stop()
+        refuse("refusing to start web-tests server with invalid isolated environment: \(validationError)")
       }
-      // Even server overrides cannot redirect a Permit or a fixture to a shared index.
-      environment["QUOTES_SERVICE_URL"] = quotes?.url.absoluteString ?? "http://127.0.0.1:9"
-      environment["QUOTES_API_TOKEN"] = quotes?.token
       let process = Process()
       process.executableURL = binary
       process.arguments = ["serve", "--env", "development", "--hostname", "127.0.0.1", "--port", "\(port)"]
@@ -221,14 +629,27 @@ enum WebTestServer {
         refuse("could not start the run's server: \(error)")
       }
       lock.withLock { server = process }
-      record(name: name, serverPID: process.processIdentifier)
+      let serverRecord = makeProcessRecord(
+        pid: process.processIdentifier,
+        runDirectory: canonicalRunDirectory,
+        runID: runID,
+        commandTokens: ["/.bin/Server", " serve", "--port \(port)"])
+      let runningMarker = RunMarker(
+        runID: runID, databaseName: name, databaseCreated: true, hostName: hostName,
+        clusterEndpoint: cluster.endpointFingerprint, runDirectory: canonicalRunDirectory,
+        ownerPID: ownerPID, ownerStartTime: ownerStartTime, retained: keepRequested,
+        server: serverRecord, quotes: quotesRecord)
+      lock.withLock { currentMarker = runningMarker }
+      record(name: name, marker: runningMarker)
       guard waitUntilServing(URL(string: base)!, process: process) else {
         stop()
         refuse("the run's server did not come up on \(base); its log: \(log.path)")
       }
       lock.withLock { served = true }
       FileHandle.standardError.write(Data("web-tests: serving \(name) at \(base) (log \(log.path))\n".utf8))
-      return Target(baseURL: URL(string: base)!, databaseURL: ownerURL(name), publicDirectory: publicDir, quotes: quotes)
+      return Target(
+        baseURL: URL(string: base)!, databaseURL: ownerConnection, publicDirectory: publicDir, quotes: quotes,
+        isManagedEphemeral: true)
     }
 
     /// Creates an isolated `runDirectory/Public` containing real directories and
@@ -267,7 +688,9 @@ enum WebTestServer {
     }
 
     /// The real quotes API, with no inherited dev paths, credentials or dotenv.
-    private static func startQuotes(in directory: URL) -> Quotes? {
+    private static func startQuotes(
+      in directory: URL, canonicalRunDirectory: String, runID: String
+    ) -> (quotes: Quotes, record: ProcessRecord?)? {
       let package = root.deletingLastPathComponent().appendingPathComponent("gnorium-python")
       let python = package.appendingPathComponent(".venv/bin/python")
       guard FileManager.default.isExecutableFile(atPath: python.path) else { return nil }
@@ -286,6 +709,7 @@ enum WebTestServer {
         "QUOTES_DB_PATH": directory.appendingPathComponent("quotes.sqlite3").path,
         "QUOTES_READER_TOKENIZER": package.appendingPathComponent(
           "src/gnorium_python/chat_templates/deepseek-v4.1/tokenizer.json").path,
+        runIDEnvironmentKey: runID,
       ]
       let log = directory.appendingPathComponent("quotes.log")
       FileManager.default.createFile(atPath: log.path, contents: nil)
@@ -300,14 +724,39 @@ enum WebTestServer {
         refuse("could not start the run's quotes service: \(error)")
       }
       lock.withLock { quotesServer = process }
+      let record = makeProcessRecord(
+        pid: process.processIdentifier,
+        runDirectory: canonicalRunDirectory,
+        runID: runID,
+        commandTokens: ["gnorium_python.quotes.api:app", "--port \(port)"])
       guard waitUntilServing(quotes.url.appendingPathComponent("health"), process: process, token: quotes.token) else {
         stop()
         refuse("the run's private quotes service did not come up; its log: \(log.path)")
       }
-      return quotes
+      return (quotes, record)
     }
 
     // MARK: - The server's environment
+
+    private static let ambientDatabaseOverrideKeys: [String] = [
+      "DATABASE_URL",
+      "PGDATABASE",
+      "PGHOST",
+      "PGPORT",
+      "PGUSER",
+      "PGPASSWORD",
+      "PGPASSFILE",
+      "PGSERVICE",
+    ]
+
+    private static func stripSensitiveKeys(from environment: inout [String: String]) {
+      for key in Array(environment.keys)
+      where key.hasSuffix("_API_KEY") || key.hasSuffix("_SECRET_KEY") || key.hasSuffix("_ACCESS_KEY")
+        || key.hasPrefix("RAZORPAY_") || key.hasPrefix("OPENROUTER_") || key.hasPrefix("GOOGLE_APPLICATION")
+      {
+        environment[key] = nil
+      }
+    }
 
     /// `make serve`'s: gnorium-web's dotenv files over this process's
     /// environment, less what reaches beyond the run.
@@ -317,12 +766,8 @@ enum WebTestServer {
         for (key, value) in dotenv(webDirectory.appendingPathComponent(file)) { environment[key] = value }
       }
       // No paid model call, upload or payment can start from a test.
-      for key in environment.keys
-      where key.hasSuffix("_API_KEY") || key.hasSuffix("_SECRET_KEY") || key.hasSuffix("_ACCESS_KEY")
-        || key.hasPrefix("RAZORPAY_") || key.hasPrefix("OPENROUTER_") || key.hasPrefix("GOOGLE_APPLICATION")
-      {
-        environment[key] = nil
-      }
+      stripSensitiveKeys(from: &environment)
+      for key in ambientDatabaseOverrideKeys { environment[key] = nil }
       // Nothing that the dev server shares: the Python services' controls
       // and sessions, the quotes service's index, the Internet's archives.
       // Wayback and the quote rescan run independently of dispatcher and
@@ -342,11 +787,116 @@ enum WebTestServer {
       environment["QUOTES_SERVICE_URL"] = "http://127.0.0.1:9"
       environment["QUOTES_API_TOKEN"] = nil
       environment["RAZORPAY_SPONSORSHIP_ENABLED"] = "false"
+      if (environment["GOOGLE_CLIENT_ID"] ?? "").isEmpty {
+        environment["GOOGLE_CLIENT_ID"] = "web-tests-google-client-id"
+      }
       environment["MANIFEST_FETCH_ALLOW_LOOPBACK"] = "true"
       environment["GNORIUM_DISABLE_LOOPBACK_RATE_LIMIT"] = "true"
+      environment["AVATARS_BUCKET"] = nil
       environment["AVATARS_DIRECTORY"] = runDirectory.appendingPathComponent("avatars").path
+      environment["SENT_IMAGES_BUCKET"] = nil
       environment["SENT_IMAGES_DIRECTORY"] = runDirectory.appendingPathComponent("sent-images").path
       return environment
+    }
+
+    /// Builds the serving environment by applying `WEB_TESTS_SERVER_` overrides
+    /// FIRST, then stripping sensitive keys and pinning every isolation-sensitive
+    /// setting LAST so no ambient env var can redirect the server onto
+    /// `gnorium_dev`, port `8080`, shared buckets, or a shared quotes index.
+    static func serveEnvironment(
+      base: [String: String],
+      overrides: [String: String],
+      database: String,
+      port: UInt16,
+      runDirectory: URL,
+      runID: String,
+      quotes: Quotes?,
+      cluster: ClusterConfig? = nil
+    ) -> [String: String] {
+      var environment = base
+      for (key, value) in overrides where key.hasPrefix("WEB_TESTS_SERVER_") {
+        let stripped = String(key.dropFirst("WEB_TESTS_SERVER_".count))
+        guard !stripped.isEmpty else { continue }
+        environment[stripped] = value
+      }
+      stripSensitiveKeys(from: &environment)
+      for key in ambientDatabaseOverrideKeys { environment[key] = nil }
+
+      let baseURL = "http://127.0.0.1:\(port)"
+      environment["POSTGRES_CONNECTION_STRING"] = appURL(database, cluster: cluster)
+      environment["PORT"] = "\(port)"
+      environment["SERVER_PORT"] = "\(port)"
+      environment["HOST"] = "127.0.0.1"
+      environment["HOSTNAME"] = "127.0.0.1"
+      environment["APP_BASE_URL"] = baseURL
+      environment["COMPUTORIUM_CONTROL_CALLBACK_URL"] = baseURL
+      environment["GNORIUM_SERVER_URL"] = baseURL
+      environment["QUOTES_SERVICE_URL"] = quotes?.url.absoluteString ?? "http://127.0.0.1:9"
+      environment["QUOTES_API_TOKEN"] = quotes?.token
+      environment["AVATARS_BUCKET"] = nil
+      environment["AVATARS_DIRECTORY"] = runDirectory.appendingPathComponent("avatars").path
+      environment["SENT_IMAGES_BUCKET"] = nil
+      environment["SENT_IMAGES_DIRECTORY"] = runDirectory.appendingPathComponent("sent-images").path
+      environment["RAZORPAY_SPONSORSHIP_ENABLED"] = "false"
+      environment[runIDEnvironmentKey] = runID
+      return environment
+    }
+
+    /// Validates the final effective serve environment immediately before launch.
+    static func validateServeEnvironment(
+      _ environment: [String: String],
+      expectedDatabase: String,
+      expectedPort: UInt16,
+      runDirectory: URL,
+      runID: String,
+      quotes: Quotes?,
+      cluster: ClusterConfig? = nil
+    ) -> String? {
+      guard expectedPort != 0, expectedPort != 8080 else {
+        return "server port must not be 0 or dev port 8080 (got \(expectedPort))"
+      }
+      guard expectedDatabase.hasPrefix("gnorium_webtests_"), expectedDatabase.lowercased() != devDatabase else {
+        return "database name \(expectedDatabase) is not an isolated web-tests database"
+      }
+      let expectedConnection = appURL(expectedDatabase, cluster: cluster)
+      guard environment["POSTGRES_CONNECTION_STRING"] == expectedConnection,
+        databaseName(of: environment["POSTGRES_CONNECTION_STRING"] ?? "") == expectedDatabase
+      else {
+        return "POSTGRES_CONNECTION_STRING does not match isolated database \(expectedDatabase)"
+      }
+      for key in ambientDatabaseOverrideKeys where environment[key] != nil {
+        return "ambient database override \(key) must not be set"
+      }
+      let expectedBase = "http://127.0.0.1:\(expectedPort)"
+      guard environment["PORT"] == "\(expectedPort)", environment["SERVER_PORT"] == "\(expectedPort)" else {
+        return "PORT/SERVER_PORT do not match \(expectedPort)"
+      }
+      guard environment["HOST"] == "127.0.0.1", environment["HOSTNAME"] == "127.0.0.1" else {
+        return "HOST/HOSTNAME must be pinned to 127.0.0.1"
+      }
+      guard environment["APP_BASE_URL"] == expectedBase,
+        environment["COMPUTORIUM_CONTROL_CALLBACK_URL"] == expectedBase,
+        environment["GNORIUM_SERVER_URL"] == expectedBase
+      else {
+        return "base URL settings do not match \(expectedBase)"
+      }
+      let expectedQuotesURL = quotes?.url.absoluteString ?? "http://127.0.0.1:9"
+      guard environment["QUOTES_SERVICE_URL"] == expectedQuotesURL,
+        environment["QUOTES_API_TOKEN"] == quotes?.token
+      else {
+        return "quotes service settings do not match the run's isolated quotes index"
+      }
+      guard environment["AVATARS_BUCKET"] == nil,
+        environment["SENT_IMAGES_BUCKET"] == nil,
+        environment["AVATARS_DIRECTORY"] == runDirectory.appendingPathComponent("avatars").path,
+        environment["SENT_IMAGES_DIRECTORY"] == runDirectory.appendingPathComponent("sent-images").path
+      else {
+        return "storage directories are not isolated to \(runDirectory.path)"
+      }
+      guard environment[runIDEnvironmentKey] == runID, !runID.isEmpty else {
+        return "run ownership identifier is missing"
+      }
+      return nil
     }
 
     /// KEY=VALUE lines, quotes stripped, comments and blanks skipped.
@@ -469,7 +1019,7 @@ enum WebTestServer {
           }
         }
         let port = UInt16(bigEndian: address.sin_port)
-        if ok && port != 0 { return port }
+        if ok && port != 0 && port != 8080 { return port }
       }
       refuse("could not bind an ephemeral loopback port for the run's server.")
     }
@@ -492,8 +1042,8 @@ enum WebTestServer {
     }
 
     static func stop() {
-      let (processes, name, already) = lock.withLock {
-        let state = ([server, quotesServer].compactMap { $0 }, database, stopped)
+      let (processes, name, marker, already) = lock.withLock {
+        let state = ([server, quotesServer].compactMap { $0 }, database, currentMarker, stopped)
         stopped = true
         return state
       }
@@ -506,81 +1056,333 @@ enum WebTestServer {
       }
       guard let name else { return }
       if ProcessInfo.processInfo.environment["GNORIUM_WEB_TESTS_KEEP"] == "1" {
+        writeKeepMarker(name: name)
+        if let marker {
+          record(
+            name: name,
+            marker: RunMarker(
+              runID: marker.runID, databaseName: marker.databaseName, databaseCreated: marker.databaseCreated,
+              hostName: marker.hostName, clusterEndpoint: marker.clusterEndpoint, runDirectory: marker.runDirectory,
+              ownerPID: marker.ownerPID, ownerStartTime: marker.ownerStartTime, retained: true,
+              server: marker.server, quotes: marker.quotes))
+        }
         FileHandle.standardError.write(Data("web-tests: kept the run's database \(name)\n".utf8))
         return
       }
-      drop(name)
-      // A run that served: its folder (log, avatars) goes too. One that
-      // never came up keeps its log for the refusal that names it.
-      if lock.withLock({ served }) {
+      let dropped = drop(name)
+      // A run that served AND dropped cleanly: its folder (log, avatars) goes
+      // too. If the drop failed, keep the folder and marker intact.
+      if dropped && lock.withLock({ served }) {
         try? FileManager.default.removeItem(at: stateDirectory.appendingPathComponent(name))
       }
     }
 
-    /// The database dropped and its server's record removed; the run's log
-    /// stays until the folder is swept.
-    private static func drop(_ name: String) {
-      guard name.hasPrefix("gnorium_webtests_"), name != devDatabase else { return }
-      _ = try? psql(adminURL, "DROP DATABASE IF EXISTS \"\(name)\" WITH (FORCE);")
-      try? FileManager.default.removeItem(
-        at: stateDirectory.appendingPathComponent(name).appendingPathComponent("server.pid"))
+    /// Drops `name` and removes its ownership markers ONLY when the SQL drop
+    /// succeeds; preserves markers when the drop fails.
+    @discardableResult
+    private static func drop(_ name: String) -> Bool {
+      guard isValidGeneratedDatabaseName(name) != nil, name != devDatabase else { return false }
+      do {
+        try psql(adminURL, "DROP DATABASE IF EXISTS \"\(name)\" WITH (FORCE);")
+      } catch {
+        FileHandle.standardError.write(
+          Data("web-tests: failed to drop database \(name); preserving ownership marker: \(error)\n".utf8))
+        return false
+      }
+      removeMarkers(in: stateDirectory.appendingPathComponent(name))
+      return true
     }
 
-    /// The record a later run sweeps by: the server's process id.
-    private static func record(name: String, serverPID: Int32) {
-      let file = stateDirectory.appendingPathComponent(name).appendingPathComponent("server.pid")
-      try? Data("\(serverPID)".utf8).write(to: file)
+    private static func removeMarkers(in folder: URL) {
+      try? FileManager.default.removeItem(at: folder.appendingPathComponent(markerFilename))
+      try? FileManager.default.removeItem(at: folder.appendingPathComponent(legacyPIDFilename))
     }
 
-    /// Every run database whose test process is gone: its server stopped (if
-    /// it is still Gnorium's server), the database dropped.
-    private static func sweepStale() {
+    private static func writeKeepMarker(name: String) {
+      let file = stateDirectory.appendingPathComponent(name).appendingPathComponent(keepMarkerFilename)
+      try? Data("GNORIUM_WEB_TESTS_KEEP=1\n".utf8).write(to: file, options: .atomic)
+    }
+
+    /// Persists the ownership record a later run verifies before signalling or dropping.
+    private static func record(name: String, marker: RunMarker) {
+      let file = stateDirectory.appendingPathComponent(name).appendingPathComponent(markerFilename)
+      guard let data = try? JSONEncoder().encode(marker) else { return }
+      try? data.write(to: file, options: .atomic)
+    }
+
+    private static func makeProcessRecord(
+      pid: Int32, runDirectory: String, runID: String, commandTokens: [String]
+    ) -> ProcessRecord? {
+      guard let startTime = processStartTime(pid: pid), !startTime.isEmpty else { return nil }
+      return ProcessRecord(
+        pid: pid, startTime: startTime, runDirectory: runDirectory, runID: runID,
+        commandTokens: commandTokens)
+    }
+
+    static func canonicalPath(_ url: URL) -> String {
+      url.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    /// Strict parser for harness-generated database names:
+    /// `gnorium_webtests_<positive_pid>_<8_lowercase_hex_chars>`.
+    static func isValidGeneratedDatabaseName(_ name: String) -> (ownerPID: Int32, hexSuffix: String)? {
+      let prefix = "gnorium_webtests_"
+      guard name.hasPrefix(prefix), name.lowercased() != devDatabase else { return nil }
+      let suffix = name.dropFirst(prefix.count)
+      let parts = suffix.split(separator: "_", omittingEmptySubsequences: false)
+      guard parts.count == 2 else { return nil }
+      let pidPart = parts[0]
+      let hexPart = parts[1]
+      guard !pidPart.isEmpty, pidPart.allSatisfy({ $0.isASCII && $0.isNumber }),
+        let pid = Int32(pidPart), pid > 0
+      else { return nil }
+      guard hexPart.count == 8,
+        hexPart.unicodeScalars.allSatisfy({
+          ($0.value >= 48 && $0.value <= 57) || ($0.value >= 97 && $0.value <= 102)
+        })
+      else { return nil }
+      return (pid, String(hexPart))
+    }
+
+    /// Pure fail-closed decision for whether `sweepStale` may drop a database.
+    /// Every condition—exact generated name, persisted creation marker, matching
+    /// run directory/host/cluster/owner PID, absence of retention marker, and
+    /// non-alive (or proven reused) owner PID—must hold before deletion.
+    static func evaluateStaleDatabase(
+      name: String,
+      canonicalRunDirectory: String,
+      marker: RunMarker?,
+      hasKeepMarkerFile: Bool,
+      currentHostName: String,
+      currentClusterEndpoint: String,
+      isOwnerAlive: (Int32) -> Bool,
+      currentOwnerStartTime: (Int32) -> String?
+    ) -> SweepDecision {
+      guard let parsed = isValidGeneratedDatabaseName(name) else {
+        return .skip(.invalidDatabaseName)
+      }
+      guard let marker else {
+        return .skip(.missingMarker)
+      }
+      guard marker.databaseCreated else {
+        return .skip(.unverifiedCreation)
+      }
+      guard marker.databaseName == name else {
+        return .skip(.mismatchedDatabaseName)
+      }
+      guard !marker.runID.isEmpty, marker.runDirectory == canonicalRunDirectory else {
+        return .skip(.mismatchedRunDirectory)
+      }
+      guard marker.ownerPID == parsed.ownerPID else {
+        return .skip(.mismatchedOwnerPID)
+      }
+      guard !currentHostName.isEmpty, marker.hostName == currentHostName else {
+        return .skip(.mismatchedHost)
+      }
+      guard !currentClusterEndpoint.isEmpty, marker.clusterEndpoint == currentClusterEndpoint else {
+        return .skip(.mismatchedCluster)
+      }
+      guard !marker.retained && !hasKeepMarkerFile else {
+        return .skip(.retained)
+      }
+      if isOwnerAlive(parsed.ownerPID) {
+        if let recordedOwnerStart = marker.ownerStartTime,
+          !recordedOwnerStart.isEmpty,
+          let liveStart = currentOwnerStartTime(parsed.ownerPID),
+          !liveStart.isEmpty,
+          liveStart != recordedOwnerStart
+        {
+          // Owner PID was reused after the original test process exited.
+        } else {
+          return .skip(.ownerStillAlive)
+        }
+      }
+      return .drop(marker)
+    }
+
+    /// Executes stale-run sweeping using injected dependencies so every
+    /// ownership and drop-failure invariant can be verified without live DDL.
+    @discardableResult
+    static func runSweepStale(
+      databaseNames: [String],
+      canonicalRunDirectory: (String) -> String,
+      readMarker: (String) -> RunMarker?,
+      hasKeepMarkerFile: (String) -> Bool,
+      currentHostName: String,
+      currentClusterEndpoint: String,
+      isOwnerAlive: (Int32) -> Bool,
+      currentOwnerStartTime: (Int32) -> String?,
+      terminateProcess: (ProcessRecord) -> Void,
+      dropDatabase: (String) -> Bool,
+      removeMarkers: (String) -> Void
+    ) -> (dropped: [String], kept: Set<String>) {
+      var dropped: [String] = []
+      var kept: Set<String> = []
+      for name in databaseNames {
+        let decision = evaluateStaleDatabase(
+          name: name,
+          canonicalRunDirectory: canonicalRunDirectory(name),
+          marker: readMarker(name),
+          hasKeepMarkerFile: hasKeepMarkerFile(name),
+          currentHostName: currentHostName,
+          currentClusterEndpoint: currentClusterEndpoint,
+          isOwnerAlive: isOwnerAlive,
+          currentOwnerStartTime: currentOwnerStartTime)
+        switch decision {
+        case .skip:
+          kept.insert(name)
+        case .drop(let marker):
+          if let serverRecord = marker.server {
+            terminateProcess(serverRecord)
+          }
+          if let quotesRecord = marker.quotes {
+            terminateProcess(quotesRecord)
+          }
+          if dropDatabase(name) {
+            removeMarkers(name)
+            dropped.append(name)
+          } else {
+            // Drop failed: preserve ownership markers and folder for future retry.
+            kept.insert(name)
+          }
+        }
+      }
+      return (dropped, kept)
+    }
+
+    /// Every run database whose test process is gone: ONLY dropped when its
+    /// exact generated name, ownership marker, host, cluster, non-alive owner
+    /// PID, and absence of a keep retention marker are ALL verified.
+    private static func sweepStale(clusterEndpoint: String) {
       guard
         let names = try? psql(
           adminURL, "SELECT datname FROM pg_database WHERE datname LIKE 'gnorium\\_webtests\\_%' ORDER BY 1;")
       else { return }
-      var live: Set<String> = []
-      for name in names.split(whereSeparator: \.isNewline).map(String.init) {
-        let parts = name.split(separator: "_")
-        guard parts.count >= 4, let owner = Int32(parts[2]) else {
-          live.insert(name)
-          continue
-        }
-        if kill(owner, 0) == 0 || errno == EPERM {
-          live.insert(name)
-          continue  // its test process still runs
-        }
-        let pidFile = stateDirectory.appendingPathComponent(name).appendingPathComponent("server.pid")
-        if let text = try? String(contentsOf: pidFile, encoding: .utf8),
-          let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)),
-          isGnoriumServer(pid)
-        {
-          kill(pid, SIGTERM)
-          let deadline = Date().addingTimeInterval(5)
-          while Date() < deadline, kill(pid, 0) == 0 { Thread.sleep(forTimeInterval: 0.1) }
-          if kill(pid, 0) == 0, isGnoriumServer(pid) { kill(pid, SIGKILL) }
-        }
-        drop(name)
-      }
+      let databaseNames = names.split(whereSeparator: \.isNewline).map(String.init)
+      let (_, kept) = runSweepStale(
+        databaseNames: databaseNames,
+        canonicalRunDirectory: { canonicalPath(stateDirectory.appendingPathComponent($0)) },
+        readMarker: { readMarker(in: stateDirectory.appendingPathComponent($0)) },
+        hasKeepMarkerFile: {
+          FileManager.default.fileExists(
+            atPath: stateDirectory.appendingPathComponent($0).appendingPathComponent(keepMarkerFilename).path)
+        },
+        currentHostName: currentHostName,
+        currentClusterEndpoint: clusterEndpoint,
+        isOwnerAlive: { pid in kill(pid, 0) == 0 || errno == EPERM },
+        currentOwnerStartTime: { processStartTime(pid: $0) },
+        terminateProcess: { terminateIfOwned($0) },
+        dropDatabase: { name in
+          do {
+            try psql(adminURL, "DROP DATABASE IF EXISTS \"\(name)\" WITH (FORCE);")
+            return true
+          } catch {
+            FileHandle.standardError.write(
+              Data("web-tests: sweep failed to drop \(name); preserving ownership marker: \(error)\n".utf8))
+            return false
+          }
+        },
+        removeMarkers: { removeMarkers(in: stateDirectory.appendingPathComponent($0)) })
       let dayAgo = Date().addingTimeInterval(-86_400)
       for folder in (try? FileManager.default.contentsOfDirectory(
         at: stateDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-      where folder.lastPathComponent.hasPrefix("gnorium_webtests_") && !live.contains(folder.lastPathComponent) {
+      where folder.lastPathComponent.hasPrefix("gnorium_webtests_") && !kept.contains(folder.lastPathComponent) {
+        let hasKeep = FileManager.default.fileExists(
+          atPath: folder.appendingPathComponent(keepMarkerFilename).path)
+        let hasMarker = FileManager.default.fileExists(
+          atPath: folder.appendingPathComponent(markerFilename).path)
+        if hasKeep || hasMarker { continue }
         let modified = (try? folder.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
         if let modified, modified < dayAgo { try? FileManager.default.removeItem(at: folder) }
       }
     }
 
-    private static func isGnoriumServer(_ pid: Int32) -> Bool {
+    private static func readMarker(in folder: URL) -> RunMarker? {
+      let file = folder.appendingPathComponent(markerFilename)
+      guard let data = try? Data(contentsOf: file) else { return nil }
+      return try? JSONDecoder().decode(RunMarker.self, from: data)
+    }
+
+    /// Verifies ownership immediately before `SIGTERM`, during the grace
+    /// window, and immediately before `SIGKILL`; skips termination whenever
+    /// ownership cannot be established.
+    private static func terminateIfOwned(_ record: ProcessRecord) {
+      guard matchesOwnership(record: record, snapshot: inspectProcess(record.pid)) else { return }
+      kill(record.pid, SIGTERM)
+      let deadline = Date().addingTimeInterval(5)
+      while Date() < deadline, kill(record.pid, 0) == 0 {
+        guard matchesOwnership(record: record, snapshot: inspectProcess(record.pid)) else { return }
+        Thread.sleep(forTimeInterval: 0.1)
+      }
+      if kill(record.pid, 0) == 0, matchesOwnership(record: record, snapshot: inspectProcess(record.pid)) {
+        kill(record.pid, SIGKILL)
+      }
+    }
+
+    /// Pure ownership check comparing a persisted process record against a
+    /// live process snapshot.
+    static func matchesOwnership(record: ProcessRecord, snapshot: ProcessSnapshot?) -> Bool {
+      guard let snapshot else { return false }
+      guard !record.startTime.isEmpty,
+        !record.runDirectory.isEmpty,
+        !record.runID.isEmpty,
+        !record.commandTokens.isEmpty
+      else { return false }
+      guard snapshot.startTime == record.startTime else { return false }
+      guard snapshot.workingDirectory == record.runDirectory else { return false }
+      guard record.commandTokens.allSatisfy({ snapshot.command.contains($0) }) else { return false }
+      guard let envCommand = snapshot.environmentCommand else { return false }
+      let expectedToken = Substring("\(runIDEnvironmentKey)=\(record.runID)")
+      return envCommand.split(whereSeparator: \.isWhitespace).contains(expectedToken)
+    }
+
+    private static func inspectProcess(_ pid: Int32) -> ProcessSnapshot? {
+      guard let startTime = processStartTime(pid: pid), !startTime.isEmpty else { return nil }
+      guard let command = runTool("/bin/ps", ["-p", "\(pid)", "-o", "command="], environment: psEnvironment),
+        !command.isEmpty
+      else { return nil }
+      let envCommand = runTool("/bin/ps", ["eww", "-p", "\(pid)", "-o", "command="], environment: psEnvironment)
+      let cwd = processWorkingDirectory(pid: pid)
+      return ProcessSnapshot(
+        startTime: startTime, command: command, environmentCommand: envCommand, workingDirectory: cwd)
+    }
+
+    private static let psEnvironment: [String: String] = ["LC_ALL": "C", "TZ": "UTC", "PATH": "/usr/bin:/bin"]
+
+    private static func processStartTime(pid: Int32) -> String? {
+      guard let output = runTool("/bin/ps", ["-p", "\(pid)", "-o", "lstart="], environment: psEnvironment) else {
+        return nil
+      }
+      let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+      return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func processWorkingDirectory(pid: Int32) -> String? {
+      guard let output = runTool("/usr/sbin/lsof", ["-a", "-p", "\(pid)", "-d", "cwd", "-Fn"], environment: psEnvironment)
+      else { return nil }
+      for line in output.split(whereSeparator: \.isNewline) where line.hasPrefix("n") {
+        let raw = String(line.dropFirst())
+        if !raw.isEmpty {
+          return canonicalPath(URL(fileURLWithPath: raw))
+        }
+      }
+      return nil
+    }
+
+    private static func runTool(_ path: String, _ arguments: [String], environment: [String: String]) -> String? {
       let process = Process()
-      process.executableURL = URL(fileURLWithPath: "/bin/ps")
-      process.arguments = ["-p", "\(pid)", "-o", "command="]
+      process.executableURL = URL(fileURLWithPath: path)
+      process.arguments = arguments
+      process.environment = environment
       let output = Pipe()
+      let errors = Pipe()
       process.standardOutput = output
-      guard (try? process.run()) != nil else { return false }
-      let command = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+      process.standardError = errors
+      guard (try? process.run()) != nil else { return nil }
+      let (stdoutData, _) = TestAdmin.drainPipes(output: output, errors: errors)
       process.waitUntilExit()
-      return command.contains("/.bin/Server") && command.contains(" serve")
+      guard process.terminationStatus == 0 else { return nil }
+      return String(data: stdoutData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func randomHex(_ bytes: Int) -> String {

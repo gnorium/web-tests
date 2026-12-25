@@ -267,7 +267,7 @@ struct ChangedPageCanvasTests {
         let toggle = viewer.locator(".artifact-canvas-toggle button")
         let shownImage = viewer.locator(".frame-view[data-active='true'] .frame-tile-image[data-loaded='true']").first
         // Page 1's notice: its last sentence, what the image shows.
-        let said = page.locator(".source-change-notice[data-service='\(base)/page-1'] .source-change-notice-reader").first
+        let said = page.locator(".source-change-notice-view[data-service='\(base)/page-1'] .source-change-notice-view-reader").first
         // The live canvas first, the images switched on (the person's
         // choice, kept for the session): its tiles are the reader's own SVG
         // images, what is counted below.

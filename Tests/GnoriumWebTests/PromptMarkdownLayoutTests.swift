@@ -39,7 +39,7 @@ struct PromptMarkdownLayoutTests {
           let index = -1;
           const ordered = expected.every(label => { index = crumbs.indexOf(label, index + 1); return index >= 0; });
           return getComputedStyle(content).gap === '24px'
-            && sections.length === 5
+            && sections.length === 6
             && sections.every(s => getComputedStyle(s).gap === '16px')
             && ordered
             && document.querySelectorAll('.prompt-text-body script').length === 0;
@@ -81,6 +81,7 @@ struct PromptMarkdownLayoutTests {
     guard gnorium.engines.contains(engine) else { return }
     try await withPage(engine, gnorium, viewport: .desktop) { page in
       try await page.openHydrated("/mission-control/prompts/bibliographic/explication")
+      try await page.locator(".prompt-section .accordion-summary").first.click()
       let view = page.locator(".prompt-text-view").first
       try await expect(view.locator(".prompt-text-rendered")).toBeVisible()
       let metrics = try await page.evaluate("""

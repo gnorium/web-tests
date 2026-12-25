@@ -18,7 +18,7 @@ struct SubmitTestamentDraftTests {
   func aReloadPutsBackTheRows(engine: BrowserEngine) async throws {
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.form)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(Self.form)
 
       let field = page.locator(".origin-field-view")
@@ -88,7 +88,7 @@ struct SubmitTestamentDraftTests {
       try await expect(page.locator("html"), timeout: .seconds(5)).toHaveAttribute("data-wasm-status", "started")
       var kept = ""
       for _ in 0..<20 {
-        kept = try await page.evaluate("localStorage.getItem('gnorium:draft:' + location.pathname) || ''", as: String.self)
+        kept = try await page.readActionGateDraft()
         if kept.contains("rows:testament") && kept.contains("Web tests origin three") { break }
         try await Task.sleep(for: .milliseconds(250))
       }
@@ -128,7 +128,7 @@ struct SubmitTestamentDraftTests {
       try await expect(digitization.locator(":scope > .outliner-row .record-node-number")).toHaveText("1.1")
       #expect(try await testaments.choices("remove").contains("Remove testament 1.1."))
 
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
     }
   }
 
@@ -144,7 +144,7 @@ struct SubmitTestamentDraftTests {
   func aReloadShowsTheCarrierChosen(engine: BrowserEngine, restored: Bool) async throws {
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.form)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(Self.form)
 
       let carrier = page.locator(".dropdown-view:has(#testament-carrier)")
@@ -158,7 +158,7 @@ struct SubmitTestamentDraftTests {
 
       var kept = ""
       for _ in 0..<20 {
-        kept = try await page.evaluate("localStorage.getItem('gnorium:draft:' + location.pathname) || ''", as: String.self)
+        kept = try await page.readActionGateDraft()
         if kept.contains("\"carrier\":\"print\"") && kept.contains("London, England") { break }
         try await Task.sleep(for: .milliseconds(250))
       }
@@ -179,7 +179,7 @@ struct SubmitTestamentDraftTests {
       try await expect(carrier.locator(".dropdown-selected-text")).toHaveAttribute("data-selected", "true")
       try await expect(carrier.locator(".dropdown-option[data-value='print']")).toHaveAttribute("data-selected", "true")
 
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
     }
   }
 
@@ -190,8 +190,8 @@ struct SubmitTestamentDraftTests {
   func aBrokenDraftKeepsThePage(engine: BrowserEngine) async throws {
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.form)
-      _ = try await page.evaluate(
-        #"localStorage.setItem('gnorium:draft:' + location.pathname, '{"rows:origins-biblio-record":"|origin-1\'];x|||\n|a|b|c|d|e\nzz","rows:testament":"9:3,abc","title":"Kept", "x":')"#)
+      try await page.writeActionGateDraft(
+        #"{"rows:origins-biblio-record":"|origin-1'];x|||\n|a|b|c|d|e\nzz","rows:testament":"9:3,abc","title":"Kept", "x":"#)
       try await page.openHydrated(Self.form)
       let field = page.locator(".origin-field-view")
       try await expect(field.locator("[data-origin-row='true']")).toHaveCount(0)
@@ -200,7 +200,7 @@ struct SubmitTestamentDraftTests {
         .toHaveCount(3)
       try await field.locator(".origin-field-add-root").click()
       try await expect(field.locator("[data-origin-row='true']")).toHaveCount(1)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
     }
   }
 
@@ -215,7 +215,7 @@ struct SubmitTestamentDraftTests {
   func aRefusedSubmitPutsBackTheRows(engine: BrowserEngine) async throws {
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.form)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(Self.form)
 
       let field = page.locator(".origin-field-view")
@@ -261,7 +261,7 @@ struct SubmitTestamentDraftTests {
       try await expect(impression).toHaveAttribute("data-outliner-removed", "true")
       // No kept draft to fall back on: only the post brings them back.
       try await Task.sleep(for: .milliseconds(600))
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
 
       _ = try await page.evaluate(
         """
@@ -289,7 +289,7 @@ struct SubmitTestamentDraftTests {
       try await expect(carrier.locator(".dropdown-selected-text")).toHaveText("Print")
       try await expect(impression).toHaveAttribute("data-outliner-removed", "true")
 
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
     }
   }
 }

@@ -87,7 +87,7 @@ struct AlertLayoutTests {
   /// alert, its thumbnail in the sentence (its size inline, as the
   /// component renders a presentation's own style on the element).
   static let notice = """
-    <div class="source-change-notice"><div class="alert-view alert-orange alert-inline" id="notice" aria-live="polite">\
+    <div class="source-change-notice-view"><div class="alert-view alert-orange alert-inline" id="notice" aria-live="polite">\
     <div class="alert-motion-content">\(icon)<div class="alert-content">\
     <span>This frame changed at its source since it was sent (seen <time>Oct 17, 2026</time>)</span>\
     <span>; the source’s frame now: </span>\

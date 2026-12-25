@@ -46,10 +46,17 @@ public struct DriverCapabilities: Sendable, Hashable {
 public protocol BrowserDriver: AnyObject, Sendable {
   var engine: BrowserEngine { get }
   var capabilities: DriverCapabilities { get }
+  /// Whether the underlying browser process and control transport are still
+  /// usable. Pooled browsers that report `false` are evicted and replaced.
+  var isHealthy: Bool { get }
   /// A fresh, isolated profile: no cookies, storage or cache shared with any
   /// other context.
   func newContext() async throws -> any ContextDriver
   func close() async
+}
+
+public extension BrowserDriver {
+  var isHealthy: Bool { true }
 }
 
 /// One isolated profile in a browser.
@@ -70,6 +77,8 @@ public protocol PageDriver: AnyObject, Sendable {
   /// Evaluates a JavaScript expression in the page and returns its value as
   /// JSON, awaiting it when it is a promise.
   func evaluate(_ expression: String) async throws -> JSONValue
+  /// Evaluates a JavaScript expression bounded by `timeout`.
+  func evaluate(_ expression: String, timeout: Duration) async throws -> JSONValue
   func setViewport(_ viewport: Viewport) async throws
   /// Runs the page in an IANA time zone ("Asia/Kolkata") rather than the
   /// machine's: its `Date` and `Intl` read that zone.
@@ -94,6 +103,17 @@ public protocol PageDriver: AnyObject, Sendable {
   /// call.
   func drainDiagnostics() async throws -> [Diagnostic]
   func close() async
+}
+
+public extension PageDriver {
+  func evaluate(_ expression: String, timeout: Duration) async throws -> JSONValue {
+    try await withTimeout(
+      timeout,
+      error: { WebTestError("Script evaluation timed out after \(timeout.secondsText).") }
+    ) {
+      try await self.evaluate(expression)
+    }
+  }
 }
 
 /// When a navigation counts as finished.

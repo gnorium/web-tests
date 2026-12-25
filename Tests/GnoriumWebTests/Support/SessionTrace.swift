@@ -24,19 +24,34 @@ enum SessionTrace {
     }
     let batch = ("[" + events.joined(separator: ",") + "]").replacingOccurrences(of: "'", with: "''")
     return """
+      WITH _lock AS MATERIALIZED (
+        SELECT pg_advisory_xact_lock(hashtext('session_trace_batches:' || '\(table)' || ':' || '\(id)'))
+      )
       INSERT INTO session_trace_batches (owner_table, owner_id, seq, form, events)
-        SELECT '\(table)', '\(id)'::uuid, coalesce(max(seq), -1) + 1, 'events', '\(batch)'
-        FROM session_trace_batches WHERE owner_table = '\(table)' AND owner_id = '\(id)'::uuid;
+        SELECT '\(table)', '\(id)'::uuid, coalesce(max(b.seq), -1) + 1, 'events', '\(batch)'
+        FROM _lock
+        LEFT JOIN session_trace_batches b
+          ON b.owner_table = '\(table)' AND b.owner_id = '\(id)'::uuid;
       """
   }
 
   /// SQL deleting the batches of the sessions of `table` that `condition`
-  /// (an SQL condition on that table's rows) selects: run before those
-  /// sessions are deleted, so no trace is left without its session.
-  static func delete(table: String, where condition: String) -> String {
-    """
+  /// selects ONLY when running against a harness-managed ephemeral test DB.
+  /// Never emits `DELETE FROM session_trace_batches` against external targets.
+  static func deleteSQL(table: String, where condition: String, isManagedEphemeral: Bool) -> String {
+    guard isManagedEphemeral else {
+      return "-- skipped session_trace_batches delete on external target\n"
+    }
+    return """
     DELETE FROM session_trace_batches WHERE owner_table = '\(table)'
       AND owner_id IN (SELECT id FROM \(table) WHERE \(condition));
     """
+  }
+
+  /// SQL deleting the batches of the sessions of `table` that `condition`
+  /// (an SQL condition on that table's rows) selects: run before those
+  /// sessions are deleted in an ephemeral test database, never on external targets.
+  static func delete(table: String, where condition: String) -> String {
+    deleteSQL(table: table, where: condition, isManagedEphemeral: WebTestServer.isManagedEphemeralTarget)
   }
 }

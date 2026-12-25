@@ -29,7 +29,7 @@ struct OriginFormStampTests {
   func originsHaveMonthAndDayAndAddAtOnce(engine: BrowserEngine) async throws {
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.form)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(Self.form)
       let field = page.locator(".origin-field-view").first
       let rows = field.locator("[data-origin-row='true']")
@@ -141,7 +141,7 @@ struct OriginFormStampTests {
     let lexicoForm = "/mission-control/submit/sentiment"
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(lexicoForm)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(lexicoForm)
       let field = page.locator(".origin-field-view").first
       let rows = field.locator("[data-origin-row='true']")

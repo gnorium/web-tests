@@ -20,7 +20,7 @@ struct EditionsAndCopiesTests {
   func formerOwnersAreRowsKeptWithTheDraft(engine: BrowserEngine) async throws {
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.form)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(Self.form)
 
       // The edition's physical description; the copy's dimension.
@@ -65,7 +65,7 @@ struct EditionsAndCopiesTests {
       // Kept a moment after the last change, and back after a reload.
       var kept = ""
       for _ in 0..<20 {
-        kept = try await page.evaluate("localStorage.getItem('gnorium:draft:' + location.pathname) || ''", as: String.self)
+        kept = try await page.readActionGateDraft()
         if kept.contains("Henry E. Huntington") { break }
         try await Task.sleep(for: .milliseconds(250))
       }
@@ -82,7 +82,7 @@ struct EditionsAndCopiesTests {
       }
       #expect(back.ids == ids, "the ids kept with the draft: \(back.ids ?? "none")")
       #expect(back.rest == rows, "the rows kept with the draft: \(back.rest)")
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.expectNoErrors()
     }
   }
@@ -108,7 +108,7 @@ struct EditionsAndCopiesTests {
   func anEditionTakesTheRolesOfTheLevelsItsTreeSkips(engine: BrowserEngine) async throws {
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.form)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.openHydrated(Self.form)
       let publication = page.locator(".activity-statement-view[data-as-namespace='publication']").first
       let printer = publication.locator("[data-item-section='true'] .dropdown-option[data-value='printer']").first
@@ -131,7 +131,7 @@ struct EditionsAndCopiesTests {
       try await expect(distributor).toHaveAttribute("data-unoffered", "false")
       // The impression's manufacture is its own activity, named so.
       try await expect(page.locator(".activity-statement-view[data-as-namespace='manufacture']")).toHaveCount(1)
-      _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+      try await page.clearActionGateDraft()
       try await page.expectNoErrors()
     }
   }

@@ -3,10 +3,10 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// The dashboard's Activity table (user, 2026-10-20): Action, Object, ID,
-/// Title, By, When. A revision is a Suggestion of a Revision, its id opening
-/// it and its title the title of what it is filed on; never an act of the
-/// object it is on.
+/// The dashboard's Drumrolls table (`MissionControlDashboardRecentDrumrollsView`):
+/// Action, Object, Object ID, Title, Fashioned by, When. A revision is a
+/// Suggested Revision, its id opening it and its title the title of what it is
+/// filed on; never an act of the object it is on.
 @Suite("Activity table", .serialized)
 struct ActivityTableTests {
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
@@ -20,19 +20,20 @@ struct ActivityTableTests {
       let revisionID = try scratch.addOpenRevision()
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine)) { page in
         try await page.openHydrated("/mission-control")
-        let table = page.locator(".mission-control-dashboard-recent-activity-table").first
+        let table = page.locator(".mission-control-dashboard-recent-drumrolls-table").first
         try await expect(table.locator("th[data-table-column-id]"))
-          .toHaveTexts(["Action", "Object", "ID", "Title", "By", "When"])
+          .toHaveTexts(["Action", "Object", "Object ID", "Title", "Fashioned by", "When"])
         // The dashboard is recomputed every few seconds and pushed live.
-        let id = table.locator("a[href*='/revisions/\(revisionID)']").first
+        // Assert exactly one occurrence (no `.first` masking duplicates).
+        let id = table.locator("a[href*='/revisions/\(revisionID)']")
         try await expect(id, timeout: .seconds(30)).toHaveCount(1)
         try await expect(id).toHaveText(revisionID)
         let cells = try await page.evaluate("""
-          (() => { const a = document.querySelector(".mission-control-dashboard-recent-activity-table a[href*='/revisions/\(revisionID)']");
+          (() => { const a = document.querySelector(".mission-control-dashboard-recent-drumrolls-table a[href*='/revisions/\(revisionID)']");
             const row = a.closest('tr');
             return [...row.querySelectorAll('td')].slice(0, 4).map(td => td.innerText.trim()).join('|') })()
           """, as: String.self)
-        #expect(cells == "Suggestion|Revision|\(revisionID)|\(scratch.title)", "Row: \(cells)")
+        #expect(cells == "Suggested|Revision|\(revisionID)|\(scratch.title)", "Row: \(cells)")
         try await expect(table).not.toContainText("Folksong")
         try await page.expectNoHorizontalOverflow()
         try await page.expectNoErrors()

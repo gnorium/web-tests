@@ -5,8 +5,9 @@ import WebTestsTesting
 
 /// A process's prompt vignette holds a subagent prompt (user, 2026-10-24):
 /// the system prompt of the subagents its agents spawn, one text, a node
-/// like the others. Its page lists it with System, Task, Continuation and
-/// Autocompaction, as an accordion under the same heading pattern. Chrome.
+/// like the others. Its page lists the six top-level nodes in `PromptNode`
+/// order (System, Task, Reminder, Subagent, Autocompaction, Continuation),
+/// each an accordion under the same heading pattern. Chrome.
 @Suite("Subagent prompt node", .serialized)
 struct SubagentPromptNodeTests {
   @Test(arguments: [BrowserEngine.chrome])
@@ -18,11 +19,11 @@ struct SubagentPromptNodeTests {
     try await withPage(engine, gnorium, viewport: .desktop) { page in
       try await page.openHydrated(vignettes.path)
       let titles = try await page.evaluate(
-        "[...document.querySelectorAll('.prompt-compare-content .prompt-section')].slice(0, 5).map(s => s.id).join(' ')",
+        "[...document.querySelectorAll('.prompt-compare-content .prompt-vignette-sections-view > .prompt-section')].map(s => s.id).join(' ')",
         as: String.self)
       #expect(
-        titles == "system-prompt task-prompt continuation-prompt autocompaction-prompt subagent-prompt",
-        "The five nodes in order: \(titles)")
+        titles == "system-prompt task-prompt reminder-prompt subagent-prompt autocompaction-prompt continuation-prompt",
+        "The six top-level nodes in order: \(titles)")
       try await expect(page.locator("#subagent-prompt .accordion-title").first).toHaveText("Subagent Prompt")
       try await page.expectNoErrors()
     }

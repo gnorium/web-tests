@@ -67,7 +67,7 @@ struct DraftListsTests {
   static func kept(_ page: Page, holding texts: [String]) async throws -> String {
     var kept = ""
     for _ in 0..<24 {
-      kept = try await page.evaluate("localStorage.getItem('gnorium:draft:' + location.pathname) || ''", as: String.self)
+      kept = try await page.readActionGateDraft()
       if texts.allSatisfy({ kept.contains($0) }) { break }
       try await Task.sleep(for: .milliseconds(250))
     }
@@ -75,7 +75,7 @@ struct DraftListsTests {
   }
 
   static func dropDraft(_ page: Page) async throws {
-    _ = try await page.evaluate("localStorage.removeItem('gnorium:draft:' + location.pathname)")
+    try await page.clearActionGateDraft()
   }
 
   /// At DOMContentLoaded, before the page hydrates, each named hidden field
@@ -187,8 +187,8 @@ struct DraftListsTests {
     try await withPage(engine, gnorium) { page in
       try await page.openHydrated(Self.testamentForm)
       try await Self.dropDraft(page)
-      _ = try await page.evaluate(
-        #"localStorage.setItem('gnorium:draft:' + location.pathname, JSON.stringify({"title": "Web tests kept title", "class": "play", "script": "Latn", "work-voice-item1-dropdown": "author", "work-voice-item1-text-input": "William Shakespeare", "work-voice-item2-dropdown": "translator", "work-voice-item2-text-input": "Web tests Voice Two", "work-genre-item1-text-input": "tragedy", "work-genre-item2-text-input": "Web tests typed genre"}))"#
+      try await page.writeActionGateDraft(
+        #"{"title":"Web tests kept title","class":"play","script":"Latn","work-voice-item1-dropdown":"author","work-voice-item1-text-input":"William Shakespeare","work-voice-item2-dropdown":"translator","work-voice-item2-text-input":"Web tests Voice Two","work-genre-item1-text-input":"tragedy","work-genre-item2-text-input":"Web tests typed genre"}"#
       )
       if restored {
         // The tab brought back: the page's parsed fields put back by the
@@ -196,7 +196,7 @@ struct DraftListsTests {
         try await Self.restoring(
           page,
           [
-            ("type", "play"), ("script", "Latn"), ("work-voice-item1-text-input", "William Shakespeare"),
+            ("class", "play"), ("script", "Latn"), ("work-voice-item1-text-input", "William Shakespeare"),
             ("work-genre-item1-text-input", "tragedy"),
           ])
       }
@@ -204,8 +204,8 @@ struct DraftListsTests {
       let body = page.locator("body")
 
       try await expect(Self.field(page, "title"), timeout: .seconds(15)).toHaveValue("Web tests kept title")
-      try await expect(Self.field(page, "type")).toHaveValue("play")
-      try await expect(Self.chosen(page, "type")).toHaveText("Play")
+      try await expect(Self.field(page, "class")).toHaveValue("play")
+      try await expect(Self.chosen(page, "class")).toHaveText("Play")
       try await expect(Self.field(page, "script")).toHaveValue("Latn")
       try await expect(Self.chosen(page, "script")).toContainText("Latin")
       try await expect(Self.rows(body, "work-voice")).toHaveCount(2)
@@ -441,8 +441,7 @@ struct DraftListsTests {
         // 2. Benign click (opening Metadata accordion) must NOT save a draft.
         try await copyNode.locator(".accordion-summary").first.click()
         try await Task.sleep(for: .milliseconds(700))
-        let afterBenignClick = try await page.evaluate(
-          "localStorage.getItem('gnorium:draft:' + location.pathname) || ''", as: String.self)
+        let afterBenignClick = try await page.readActionGateDraft()
         #expect(afterBenignClick.isEmpty, "benign clicks must not persist an unedited draft: \(afterBenignClick.prefix(200))")
 
         // 3. Stale unversioned corrupt draft (pre-fix rows:row-ids collision) is evicted cleanly on load.
@@ -451,14 +450,11 @@ struct DraftListsTests {
           "rows:row-ids":"former-owner|\(owner1),\(owner2)\\nformer-owner|AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA,BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB",\
           "rows:supports":"\(copyNodeID)-supported-by|\(supA)=formerOwners:\(owner1)+formerOwners:\(owner2),\(supB)=formerOwners:\(owner2),\(supC)=formerOwners:\(owner2)"}
           """
-        _ = try await page.evaluate(
-          "localStorage.setItem('gnorium:draft:' + location.pathname, \(String(data: try JSONEncoder().encode(corruptDraft), encoding: .utf8)!))"
-        )
+        try await page.writeActionGateDraft(corruptDraft)
         _ = try await page.reload()
         try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
         try await Task.sleep(for: .milliseconds(300))
-        let afterEvict = try await page.evaluate(
-          "localStorage.getItem('gnorium:draft:' + location.pathname) || ''", as: String.self)
+        let afterEvict = try await page.readActionGateDraft()
         #expect(afterEvict.isEmpty, "stale unversioned draft must be evicted on load")
         try await expect(workNode).toHaveAttribute("data-testament-frozen", "false")
         try await expect(copyNode).toHaveAttribute("data-testament-frozen", "false")

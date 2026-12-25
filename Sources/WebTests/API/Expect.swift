@@ -31,29 +31,45 @@ public func expect(
 }
 
 /// Polls `read` until `check` accepts what it returns, or fails with
-/// `expected` and the last reading.
+/// `expected` and the last reading. One monotonic deadline bounds every read
+/// and retry; late results arriving after the deadline are rejected.
 func poll(
   _ assertion: String, subject: String, timeout: Duration, location: CodeLocation,
-  read: () async throws -> JSONValue,
+  read: (Duration) async throws -> JSONValue,
   check: (JSONValue) -> (pass: Bool, actual: String)
 ) async throws {
   let deadline = Deadline(timeout)
   var backoff = Backoff()
   var actual = "nothing was read"
   while true {
-    do {
-      let value = try await read()
-      let (pass, seen) = check(value)
-      if pass { return }
-      actual = seen
-    } catch let error as JavaScriptError where error.isTransient {
-      actual = "the page was navigating"
-    }
-    if deadline.hasPassed {
+    let remaining = deadline.remaining
+    if remaining <= .zero {
       throw WebTestError(
         "expect(\(subject)).\(assertion) failed after \(timeout.secondsText): \(actual).", location: location)
     }
-    try await Task.sleep(for: backoff.next())
+    do {
+      let value = try await read(remaining)
+      let (pass, seen) = check(value)
+      actual = seen
+      if deadline.hasPassed {
+        throw WebTestError(
+          "expect(\(subject)).\(assertion) failed after \(timeout.secondsText): \(actual).", location: location)
+      }
+      if pass { return }
+    } catch let error as JavaScriptError where error.isTransient {
+      actual = "the page was navigating"
+    } catch let error as WebTestError where deadline.hasPassed || deadline.remaining <= .milliseconds(25) {
+      actual = error.message
+    }
+    let sleepBudget = deadline.remaining
+    if sleepBudget <= .zero {
+      throw WebTestError(
+        "expect(\(subject)).\(assertion) failed after \(timeout.secondsText): \(actual).", location: location)
+    }
+    let delay = min(backoff.next(), sleepBudget)
+    if delay > .zero {
+      try await Task.sleep(for: delay)
+    }
   }
 }
 
@@ -82,7 +98,7 @@ public struct LocatorAssertions: Sendable {
     let negated = negated
     try await poll(
       (negated ? "not." : "") + assertion, subject: locator.description, timeout: timeout, location: location,
-      read: { try await locator.inspect(options) },
+      read: { remaining in try await locator.inspect(options, timeout: remaining) },
       check: { value in
         switch predicate(value) {
         case .matched(let pass, let actual): return (pass != negated, actual)
@@ -261,7 +277,7 @@ public struct PageAssertions: Sendable {
     let expected = try page.resolve(url).absoluteString
     try await poll(
       "toHaveURL(\(JSONValue.quoted(url)))", subject: "page", timeout: timeout, location: location,
-      read: { try await page.evaluate("location.href") },
+      read: { remaining in try await page.evaluate("location.href", timeout: remaining) },
       check: { value in (value.string == expected, "the URL is \(JSONValue.quoted(value.string ?? ""))") })
   }
 
@@ -270,7 +286,7 @@ public struct PageAssertions: Sendable {
   public func toHaveURL(_ description: String, where predicate: @escaping @Sendable (URL) -> Bool) async throws {
     try await poll(
       "toHaveURL(\(description))", subject: "page", timeout: timeout, location: location,
-      read: { try await page.evaluate("location.href") },
+      read: { remaining in try await page.evaluate("location.href", timeout: remaining) },
       check: { value in
         let text = value.string ?? ""
         return (URL(string: text).map(predicate) ?? false, "the URL is \(JSONValue.quoted(text))")
@@ -280,7 +296,7 @@ public struct PageAssertions: Sendable {
   public func toHaveTitle(_ title: String) async throws {
     try await poll(
       "toHaveTitle(\(JSONValue.quoted(title)))", subject: "page", timeout: timeout, location: location,
-      read: { try await page.evaluate("document.title") },
+      read: { remaining in try await page.evaluate("document.title", timeout: remaining) },
       check: { value in (value.string == title, "the title is \(JSONValue.quoted(value.string ?? ""))") })
   }
 }

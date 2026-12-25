@@ -54,19 +54,27 @@ struct PromptPreviewFillingTests {
         // accordion is not shown; no other process shows (user, 2026-10-17).
         try await expect(page.locator(".prompt-previews-process")).toHaveCount(1)
         try await expect(explicationSection).toHaveCount(0)
-        // Nothing ticked, nothing a call would read (user, 2026-10-15):
-        // its template, every slot left, never an empty state (user,
-        // 2026-10-17).
+        // Nothing ticked (user, 2026-10-21): a call with nothing ticked is
+        // valid and reads its query alone, so `{evidence}` is substituted
+        // empty and only `{query}` remains as a template slot.
         let taskTitle = arbitrationSection.locator("#prompt-preview-task-arbitration .prompt-preview-title-words").first
         try await expect(taskTitle, timeout: .seconds(20)).toHaveText("Task Prompt")
-        try await expect(arbitration).toContainText("{evidence}")
+        try await expect(arbitration).toContainText("Answer this query about the evidence item shown:")
         try await expect(arbitration).toContainText("{query}")
+        try await expect(arbitration).not.toContainText("{evidence}")
         try await expect(page.locator(".prompt-previews-content .empty-section-view")).toHaveCount(0)
-        // Its variables listed above it, as its Revise form lists them;
-        // a prompt filled whole lists none (user, 2026-10-17).
+        // Its remaining slot variable listed above it, as its Revise form
+        // lists them; a prompt filled whole lists none (user, 2026-10-17).
         let variables = page.locator("#prompt-preview-task-arbitration .prompt-variables-view .datum-view")
-        try await expect(variables).toHaveCount(3)
-        try await expect(variables.first.locator(".datum-text")).toHaveText("{evidence}")
+        try await expect(variables).toHaveCount(1)
+        try await expect(variables.first.locator(".datum-text")).toHaveText("{query}")
+
+        // Open Prompts before paging so PromptPreviewsHydration fetches live
+        // updates on frame turn (`stale` deferral while all accordions stay
+        // closed, user 2026-10-30).
+        try await arbitrationSection.locator(".accordion-summary").first.click()
+        try await expect(arbitrationSection.locator(".accordion-details").first)
+          .toHaveAttribute("data-expanded", "true")
 
         // Page 3, unexplicated: the madrigal's one process, explication, and
         // its prompt, the neighbor's edge sentence filled as its session
@@ -90,12 +98,16 @@ struct PromptPreviewFillingTests {
         try await expect(explicationSection.locator(".expandable-attachment-view[data-presentation='received']"))
           .toHaveCount(0)
         // The autocompaction prompt is one text, sent as written, titled
-        // "Autocompaction Prompt" (user, 2026-10-24).
-        try await expect(explicationSection.locator(".prompt-preview-title-words").filter(hasText: "Task Prompt"))
+        // "Autocompaction Prompt" (user, 2026-10-24); Explication's own
+        // Task Prompt is filled whole (no variables) while its nested
+        // Integration Task Prompt keeps its template variables.
+        let own = ":not(.prompt-preview-integration *)"
+        try await expect(explicationSection.locator(".prompt-preview-title-words\(own)").filter(hasText: "Task Prompt"))
           .toHaveCount(1)
-        try await expect(explicationSection.locator(".prompt-preview-title-words").filter(hasText: "Autocompaction Prompt"))
+        try await expect(explicationSection.locator(".prompt-preview-title-words\(own)").filter(hasText: "Autocompaction Prompt"))
           .toHaveCount(1)
-        try await expect(explicationSection.locator(".prompt-variables-view")).toHaveCount(1)
+        try await expect(explicationSection.locator("#prompt-preview-task .prompt-variables-view")).toHaveCount(0)
+        try await expect(explicationSection.locator("#prompt-preview-integration-task .prompt-variables-view")).toHaveCount(1)
         let slots = try await page.evaluate(
           """
           (() => {
@@ -107,6 +119,12 @@ struct PromptPreviewFillingTests {
           })()
           """, as: String.self)
         #expect(slots == "", "slots left: \(slots)")
+
+        // Re-open Arbitration after Page 3 replaced the previews slot so
+        // ticking evidence, prompt parts, and composer queries swap in place.
+        try await arbitrationSection.locator(".accordion-summary").first.click()
+        try await expect(arbitrationSection.locator(".accordion-details").first)
+          .toHaveAttribute("data-expanded", "true")
 
         // Page 2 ticked for a call: Arbitration's prompt for it, its query
         // its slot and the task a template while no call is typed.
@@ -122,7 +140,6 @@ struct PromptPreviewFillingTests {
 
         // Arbitration's own box ticks every part of its prompts; one part
         // unticked leaves it partly ticked; the parts are read as sent.
-        try await arbitrationSection.locator(".accordion-summary").first.click()
         let process = page.locator("#prompt-tick-bibliographic_arbitration")
         try await process.click()
         try await expect(process).toBeChecked()
@@ -163,8 +180,8 @@ struct PromptPreviewFillingTests {
         try await expect(arbitration).toContainText("{query}")
         try await expect(arbitration).toContainText("Beta page sentence.")
 
-        // Called again, page 2 unticked: nothing ticked, the template whole
-        // again—its query a slot too, never half filled—and its images gone.
+        // Called again, page 2 unticked: nothing ticked, the query stays
+        // filled (user, 2026-10-21) while the page's text and images drop.
         try await box.fill("@gnorium Why is beta here?")
         try await expect(taskTitle, timeout: .seconds(20)).toHaveText("Task Prompt")
         let images = arbitrationSection.locator(
@@ -172,30 +189,30 @@ struct PromptPreviewFillingTests {
         let sent = try await images.count()
         try await page.locator("#madrigal-frames .roster-row").nth(1).locator("input").click()
         try await expect(taskTitle, timeout: .seconds(20)).toHaveText("Task Prompt")
-        try await expect(arbitration).toContainText("{evidence}")
-        try await expect(arbitration).toContainText("{query}")
-        try await expect(arbitration).not.toContainText("Beta page sentence.")
-        try await expect(arbitration).not.toContainText("Why is beta here?")
+        try await expect(arbitration, timeout: .seconds(20)).not.toContainText("Beta page sentence.")
+        try await expect(arbitration).toContainText("Why is beta here?")
+        try await expect(arbitration).not.toContainText("{evidence}")
+        try await expect(arbitration).not.toContainText("{query}")
+        try await expect(variables).toHaveCount(0)
         try await expect(images).toHaveCount(0)
         try await expect(arbitrationSection.locator(".empty-section-view")).toHaveCount(0)
-        // A prompt part ticked alone, in place: the prompt filled whole; unticked,
-        // its template again, the section never redrawn. The System Prompt:
-        // the process's box would attach its Task Prompt too, whose
-        // text keeps its `{evidence}` as written, never filled.
+        // A prompt part ticked alone, in place: appended to the filled call
+        // prompt; unticked, removed again, the section never redrawn.
         _ = try await page.evaluate(
           "(() => { window.__arbitrationSection = document.querySelector(\".prompt-previews-process[data-process='Arbitration']\"); return true })()",
           as: Bool.self)
         try await page.locator("#prompt-tick-system-bibliographic_arbitration").click()
         try await expect(taskTitle, timeout: .seconds(20)).toHaveText("Task Prompt")
-        try await expect(arbitration).toContainText("Arbitration › System Prompt")
+        try await expect(arbitration, timeout: .seconds(20)).toContainText("Arbitration › System Prompt")
         try await expect(arbitration).toContainText("Why is beta here?")
         try await expect(arbitration).not.toContainText("{evidence}")
         try await expect(variables).toHaveCount(0)
         try await page.locator("#prompt-tick-system-bibliographic_arbitration").click()
         try await expect(taskTitle, timeout: .seconds(20)).toHaveText("Task Prompt")
-        try await expect(arbitration).toContainText("{evidence}")
-        try await expect(variables).toHaveCount(3)
-        try await expect(arbitration).not.toContainText("Arbitration › System Prompt")
+        try await expect(arbitration, timeout: .seconds(20)).not.toContainText("Arbitration › System Prompt")
+        try await expect(arbitration).toContainText("Why is beta here?")
+        try await expect(arbitration).not.toContainText("{evidence}")
+        try await expect(variables).toHaveCount(0)
         let swapped = try await page.evaluate(
           "window.__arbitrationSection === document.querySelector(\".prompt-previews-process[data-process='Arbitration']\")",
           as: Bool.self)

@@ -130,7 +130,8 @@ struct DashboardLayoutTests {
       try await expect(page.locator(".mission-control-dashboard-sections")).toContainText("Summary")
       try await expect(page.locator(".mission-control-dashboard-sections")).toContainText("Attention")
       try await expect(page.locator(".mission-control-dashboard-sections")).toContainText("Telemetry")
-      try await expect(page.locator(".mission-control-dashboard-sections")).toContainText("Activity")
+      try await expect(page.locator(".mission-control-dashboard-sections")).toContainText("Drumrolls")
+      try await expect(page.locator(".mission-control-dashboard-sections")).toContainText("Locutions")
       try await expect(page.locator(".mission-control-deepseek-summary")).toContainText("Current balance")
       try await expect(page.locator(".mission-control-deepseek-summary")).toContainText("$1.24")
       try await expect(page.locator(".mission-control-deepseek-summary")).toContainText("Available")
@@ -153,7 +154,7 @@ struct DashboardLayoutTests {
       // (the roster's running sector), never the text color it would inherit.
       try await expect(page.locator(".mission-control-dashboard-live-telemetry-worker")).toContainText("1 claimed")
       let mark = try await page.evaluate("""
-        (()=>{const s=document.querySelector('.mission-control-dashboard-live-telemetry-worker .rotating-sector-view');
+        (()=>{const s=document.querySelector('.mission-control-dashboard-live-telemetry-worker .rotating-spoked-ring-sector-view');
           if(!s) return 'no mark';
           const probe=document.createElement('span');probe.style.color='var(--color-blue)';document.body.appendChild(probe);
           const blue=getComputedStyle(probe).color;probe.remove();

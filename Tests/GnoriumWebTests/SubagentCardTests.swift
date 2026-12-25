@@ -7,8 +7,8 @@ import WebTestsTesting
 /// Its parent's `spawn_subagent` call shows the subagent's report in its
 /// gray result box and, over the box, a link to its selection on the same page—the way a
 /// compaction card's stub leads to its card—and never the subagent's trace
-/// inline. The Workers page says a parent that yielded its worker is
-/// awaiting subagents. Chrome, desktop.
+/// inline. The Workers page lists parents that yielded their worker under
+/// Yielded Tasks. Chrome, desktop.
 @Suite("Subagent card", .serialized)
 struct SubagentCardTests {
   @Test(arguments: [BrowserEngine.chrome])
@@ -78,14 +78,14 @@ struct SubagentCardTests {
   }
 
   @Test(arguments: [BrowserEngine.chrome])
-  func theWorkersPageSaysAwaitingSubagents(engine: BrowserEngine) async throws {
+  func theWorkersPageSaysYieldedTasks(engine: BrowserEngine) async throws {
     guard gnorium.engines.contains(engine) else { return }
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
     do {
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
         try await page.openHydrated("/mission-control/workers")
-        try await expect(page.locator(".mission-control-worker-settings")).toContainText("Awaiting Subagents")
+        try await expect(page.locator(".mission-control-worker-settings")).toContainText("Yielded Tasks")
         try await page.expectNoErrors()
       }
     } catch {

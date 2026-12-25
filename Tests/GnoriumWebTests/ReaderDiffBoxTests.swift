@@ -69,35 +69,47 @@ struct ReaderDiffBoxTests {
       try await withPage(.chrome, gnorium, viewport: viewport, cookies: [contributor.cookie]) { page in
         try await page.openHydrated(commit.madrigalPath)
         let view = page.locator(".madrigal-object .artifact-view").first
+        if size.width < 500 {
+          try await view.locator(".artifact-footer-overflow-btn").first.click()
+        }
         try await view.locator(".artifact-xml-toggle button").first.click()
+        if size.width < 500 {
+          try await page.keyboard.press("Escape")
+        }
         try await expect(view).toHaveAttribute("data-raw", "true")
-        try await expect(view.locator(".artifact-under-markup").first).toHaveAttribute("data-shown", "true")
-        try await expect(view.locator(".testament-diff[data-active='true'] .diff-row[data-diff-line='inserted']").first).toBeVisible()
-        try await Task.sleep(for: .milliseconds(500))
+        try await expect(view).toHaveAttribute("data-compare-shown", "true")
+        let diffBox = page.locator(
+          ".madrigal-object .artifact-view[data-compare-shown='true'] .artifact-compare-viewport .artifact-compare .testament-diff[data-active='true'] .diff-view[data-diff-mode='code'] .diff-box"
+        ).first
+        try await expect(diffBox.locator(".diff-row[data-diff-line='inserted']").first).toBeVisible()
+        try await expect(page.locator(".madrigal-object .testament-view[data-passage-pair]").first).toBeAttached()
+        try await expect(diffBox).toHaveAttribute("data-passage-wrap", "false")
 
         // Reflow off.
         let off = try await page.evaluate(
           """
           (async () => {
             const frames = async () => { for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame); };
-            const view = document.querySelector('.madrigal-object .artifact-view'), pane = view.querySelector('.artifact-markup');
-            const zone = view.querySelector('.artifact-under-markup');
+            const view = document.querySelector(".madrigal-object .artifact-view[data-compare-shown='true']");
+            const pane = view.querySelector('.artifact-markup');
+            const viewport = view.querySelector('.artifact-compare-viewport');
+            const zone = viewport.querySelector('.artifact-compare');
             const box = zone.querySelector(".testament-diff[data-active='true'] .diff-view[data-diff-mode='code'] .diff-box");
             const out = [];
-            if (!box) return 'no diff box under the pane';
-            const s = getComputedStyle(box), z = getComputedStyle(zone);
+            if (!box) return 'no diff box in compare pane';
+            const s = getComputedStyle(box), z = getComputedStyle(zone), vp = getComputedStyle(viewport);
             if (s.overflowX !== 'auto' || s.overflowY !== 'auto') out.push('the box does not scroll both ways: ' + s.overflowX + ' ' + s.overflowY);
-            if (/(auto|scroll)/.test(z.overflowX + z.overflowY)) out.push('the zone is a scroller: ' + z.overflowX + ' ' + z.overflowY);
+            if (/(auto|scroll)/.test(z.overflowX + z.overflowY)) out.push('the compare container is a scroller: ' + z.overflowX + ' ' + z.overflowY);
+            if (/(auto|scroll)/.test(vp.overflowX + vp.overflowY)) out.push('the compare viewport is a scroller: ' + vp.overflowX + ' ' + vp.overflowY);
             if (zone.scrollWidth > zone.clientWidth + 1 || zone.scrollHeight > zone.clientHeight + 1)
-              out.push('the zone overflows: ' + zone.scrollWidth + 'x' + zone.scrollHeight + ' in ' + zone.clientWidth + 'x' + zone.clientHeight);
+              out.push('the compare container overflows: ' + zone.scrollWidth + 'x' + zone.scrollHeight + ' in ' + zone.clientWidth + 'x' + zone.clientHeight);
             if (box.scrollWidth <= box.clientWidth) out.push('the long lines do not run past the box');
             if (box.scrollHeight <= box.clientHeight) out.push('the lines do not run past the box down');
-            // The Diff label is inset. The box and its sideways scrollbar
-            // run flush to the foot of the reader column.
+            // The Diff label is hidden in compare mode; the box fills the compare pane flush.
             const b = box.getBoundingClientRect(), q = zone.getBoundingClientRect();
-            if (Math.abs(b.bottom - q.bottom) > 1) out.push('the box ends at ' + Math.round(b.bottom) + ', the zone at ' + Math.round(q.bottom));
+            if (Math.abs(b.bottom - q.bottom) > 1) out.push('the box ends at ' + Math.round(b.bottom) + ', the compare pane at ' + Math.round(q.bottom));
             if (Math.abs(b.left - q.left) > 1 || Math.abs(b.right - q.right) > 1)
-              out.push('the box spans ' + Math.round(b.left) + '–' + Math.round(b.right) + ', the column ' + Math.round(q.left) + '–' + Math.round(q.right));
+              out.push('the box spans ' + Math.round(b.left) + '–' + Math.round(b.right) + ', the compare pane ' + Math.round(q.left) + '–' + Math.round(q.right));
             if (b.right > view.getBoundingClientRect().right + 0.5) out.push('the box runs past the reader');
             // Its lines unwrapped: each row in sight one line high.
             const lineHeight = parseFloat(getComputedStyle(box.querySelector('.diff-lines')).lineHeight);
@@ -121,9 +133,15 @@ struct ReaderDiffBoxTests {
         #expect(off.isEmpty, "\(size), Reflow off: \(off)")
 
         // Reflow on.
+        if size.width < 500 {
+          try await view.locator(".artifact-footer-overflow-btn").first.click()
+        }
         try await view.locator(".artifact-reflow-toggle button").first.click()
+        if size.width < 500 {
+          try await page.keyboard.press("Escape")
+        }
         try await expect(view).toHaveAttribute("data-reflow", "true")
-        try await Task.sleep(for: .milliseconds(700))
+        try await expect(diffBox).toHaveAttribute("data-passage-wrap", "true")
         struct Wrapped: Decodable {
           let problems: String
           let compared: Int
@@ -131,10 +149,11 @@ struct ReaderDiffBoxTests {
         }
         let on = try await page.evaluate(
           """
-          (() => {
+          (async () => {
+            for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
             \(Self.breaks)
-            const view = document.querySelector('.madrigal-object .artifact-view');
-            const zone = view.querySelector('.artifact-under-markup');
+            const view = document.querySelector(".madrigal-object .artifact-view[data-compare-shown='true']");
+            const zone = view.querySelector('.artifact-compare-viewport .artifact-compare');
             const box = zone.querySelector(".testament-diff[data-active='true'] .diff-view[data-diff-mode='code'] .diff-box");
             const out = [];
             if (box.scrollWidth > box.clientWidth + 1) out.push('the box scrolls sideways: ' + box.scrollWidth + ' in ' + box.clientWidth);

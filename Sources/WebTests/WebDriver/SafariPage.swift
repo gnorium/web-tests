@@ -112,18 +112,29 @@ final class SafariPage: PageDriver, @unchecked Sendable {
   // MARK: - Scripts
 
   func evaluate(_ expression: String) async throws -> JSONValue {
+    try await evaluate(expression, timeout: .seconds(60))
+  }
+
+  func evaluate(_ expression: String, timeout: Duration) async throws -> JSONValue {
     let script = """
       const done = arguments[arguments.length - 1];
       Promise.resolve().then(() => (\(expression)))
         .then((value) => done({ __webTestsValue: value === undefined ? null : value }),
               (error) => done({ __webTestsError: String(error && error.stack || error) }));
       """
-    let result: JSONValue
-    do {
-      result = try await context.command("POST", "execute/async", ["script": .string(script), "args": []])
-    } catch let error as WebDriverError {
-      let transient = ["javascript error", "no such window", "script timeout", "unknown error"].contains(error.error)
-      throw JavaScriptError(error.message, isTransient: transient)
+    let clamped = max(.milliseconds(1), timeout)
+    let result: JSONValue = try await withTimeout(
+      clamped,
+      error: { WebTestError("Safari did not finish script evaluation within \(clamped.secondsText).") }
+    ) { [context] in
+      do {
+        return try await context.command(
+          "POST", "execute/async", ["script": .string(script), "args": []],
+          timeout: max(0.2, clamped.milliseconds / 1000))
+      } catch let error as WebDriverError {
+        let transient = ["javascript error", "no such window", "script timeout", "unknown error"].contains(error.error)
+        throw JavaScriptError(error.message, isTransient: transient)
+      }
     }
     if let message = result["__webTestsError"].string {
       throw JavaScriptError(message)

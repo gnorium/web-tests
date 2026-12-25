@@ -19,7 +19,7 @@ final class ChromePage: PageDriver, @unchecked Sendable {
   }
 
   private let browser: ChromeBrowser
-  private let targetID: String
+  let targetID: String
   private let sessionID: String
   private let state = Locked(State())
 
@@ -205,11 +205,16 @@ final class ChromePage: PageDriver, @unchecked Sendable {
   // MARK: - Scripts
 
   func evaluate(_ expression: String) async throws -> JSONValue {
+    try await evaluate(expression, timeout: .seconds(30))
+  }
+
+  func evaluate(_ expression: String, timeout: Duration) async throws -> JSONValue {
     let result: JSONValue
     do {
       result = try await send(
         "Runtime.evaluate",
-        ["expression": .string(expression), "returnByValue": true, "awaitPromise": true, "userGesture": true])
+        ["expression": .string(expression), "returnByValue": true, "awaitPromise": true, "userGesture": true],
+        timeout: timeout)
     } catch let error as CDPError {
       let transient = ["Execution context was destroyed", "Cannot find context", "Inspected target navigated", "Promise was collected"]
       throw JavaScriptError(error.message, isTransient: transient.contains { error.message.contains($0) })
@@ -385,12 +390,27 @@ final class ChromePage: PageDriver, @unchecked Sendable {
   }
 
   func close() async {
+    await close(timeout: .seconds(5))
+  }
+
+  func close(timeout: Duration) async {
     let alreadyClosed = state.withLock { state in
       defer { state.closed = true }
       return state.closed
     }
     guard !alreadyClosed else { return }
     browser.connection.removeListeners(sessionID: sessionID)
-    _ = try? await browser.connection.send("Target.closeTarget", ["targetId": .string(targetID)], timeout: .seconds(5))
+    guard browser.isHealthy else { return }
+    do {
+      _ = try await browser.connection.sendUncanceled(
+        "Target.closeTarget", ["targetId": .string(targetID)], timeout: max(.milliseconds(100), timeout))
+    } catch let error as CDPError where error.message.contains("No target with given id") {
+      return
+    } catch {
+      guard browser.isHealthy else { return }
+      state.withLock { $0.closed = false }
+      FileHandle.standardError.write(
+        Data("web-tests: failed to close Chrome target \(targetID): \(error)\n".utf8))
+    }
   }
 }

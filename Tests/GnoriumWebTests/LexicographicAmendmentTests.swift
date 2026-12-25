@@ -188,7 +188,7 @@ struct LexicographicAmendmentTests {
           $0.path.hasPrefix("/mission-control/palinodes/lexicographic/")
         }
         try await expect(page.locator("h1").first).toContainText("Lexicographic Palinode")
-        try await expect(page.locator(".submitted-notice")).toContainText("This palinode has been submitted and fashioned overture")
+        try await expect(page.locator(".submitted-notice-view")).toContainText("This palinode has been submitted and fashioned overture")
         try await expect(page.locator("a").filter(hasText: "Revise")).toHaveCount(0)
         try await expect(page.locator("button").filter(hasText: "Permit")).toHaveCount(0)
         try await page.expectNoErrors()
@@ -410,8 +410,8 @@ struct LexicographicAmendmentTests {
         })()
         """)
       try await Task.sleep(for: .milliseconds(800))
-      let kept = try await page.evaluate("localStorage.getItem('gnorium:draft:' + location.pathname)")
-      #expect(kept.string?.contains("kept") == true, "the draft is kept")
+      let kept = try await page.readActionGateDraft()
+      #expect(kept.contains("kept"), "the draft is kept")
       // Submit posts nothing: the alert says so, with a link to a new tab.
       let gate = page.locator(".action-gate-view .action-gate-alert[data-gate-sign-in='true']")
       try await expect(gate).toBeHidden()

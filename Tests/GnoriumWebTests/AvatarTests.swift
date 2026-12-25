@@ -151,39 +151,63 @@ struct AvatarTests {
   func aLocutionsTwoGaps(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let scratch: ScratchCommit
+    do { scratch = try ScratchCommit(owner: admin) } catch { try await admin.remove(after: error) }
+    let locutionID = UUID().uuidString
+    func removeLocution() {
+      _ = try? TestAdmin.query("DELETE FROM locutions WHERE id = '\(locutionID)';")
+    }
     do {
+      let adminID = try admin.column("id")
+      _ = try TestAdmin.query("""
+        INSERT INTO locutions (id, locutable_type, locutable_id, author_id, content, created_at)
+          VALUES ('\(locutionID)', 'bibliographic_madrigal', '\(scratch.madrigalID)', '\(adminID)',
+                  'The catchword aligns with the first word on the verso.', now());
+        """)
       try await withPage(engine, gnorium, cookies: [admin.cookie]) { page in
-        // The list is a table: its first locution, opened in its thread.
-        // Every row links into its object's page, never a bare anchor.
+        // The list is a table: every row links into its object's page, never a
+        // bare anchor, and includes our newly seeded locution.
+        let expectedHref = "\(scratch.madrigalPath)#locution-\(locutionID)"
         try await page.openHydrated("/mission-control/locutions")
         try await expect(page.locator(".locutions-body .table-tbody a[href^='#locution-']")).toHaveCount(0)
-        let link = page.locator(".locutions-body .table-tbody a[href*='#locution-']").first
-        try await expect(link).toBeAttached()
-        let href = try #require(try await link.getAttribute("href"))
-        #expect(href.hasPrefix("/mission-control/"), "the locution does not link into its object's page: \(href)")
-        try await page.openHydrated(href)
-        let first = page.locator("#\(href.split(separator: "#").last.map(String.init) ?? "")")
-        try await expect(first).toBeAttached()
-        // Open: gnorium's locutions open folded (`LocutionView`), the gap
-        // folded with them; its avatar opens it.
-        if try await first.getAttribute("data-collapsed") == "true" {
-          try await first.locator("button.locution-collapse").first.click()
-          try await expect(first).toHaveAttribute("data-collapsed", "false")
+        let ownedLink = page.locator(".locutions-body .table-tbody a[href='\(expectedHref)']")
+        try await expect(ownedLink).toHaveCount(1)
+        try await page.openHydrated(expectedHref)
+        let locution = page.locator("#locution-\(locutionID)")
+        try await expect(locution).toBeAttached()
+        // Open if collapsed so the fold content and footer are visible.
+        if try await locution.getAttribute("data-collapsed") == "true" {
+          try await locution.locator("button.locution-collapse").first.click()
+          try await expect(locution).toHaveAttribute("data-collapsed", "false")
         }
-        try await expect(first).toHaveAttribute("data-motion", "idle")
+        try await expect(locution).toHaveAttribute("data-motion", "idle")
         // Byline and body 8px apart—the content's row gap, which folds with
         // the body (user, 2026-10-15), no padding of its own; 16px between
         // the words and the footer row (user, 2026-10-12).
-        try await expect(first.locator(".locution-content > .locution-header").first).toBeAttached()
-        try await expect(first.locator(".locution-fold-content").first).toHaveCSS("padding-top", "0px")
-        try await expect(first.locator(".locution-content").first).toHaveCSS("row-gap", "8px")
-        try await expect(first.locator(".locution-fold-content").first).toHaveCSS("row-gap", "16px")
-        try await expect(first.locator(".locution-said").first).toHaveCSS("row-gap", "8px")
-        try await expect(first.locator(".locution-fold-content > .reactions-view").first).toBeAttached()
+        try await expect(locution.locator(".locution-content > .locution-header").first).toBeAttached()
+        try await expect(locution.locator(".locution-fold-content").first).toHaveCSS("padding-top", "0px")
+        try await expect(locution.locator(".locution-content").first).toHaveCSS("row-gap", "8px")
+        try await expect(locution.locator(".locution-fold-content").first).toHaveCSS("row-gap", "16px")
+        try await expect(locution.locator(".locution-said").first).toHaveCSS("row-gap", "8px")
+        try await expect(locution.locator(".locution-fold-content > .locution-footer > .reactions-view").first)
+          .toBeAttached()
+        let footerGap = try await locution.evaluate(
+          """
+          (el) => {
+            const said = el.querySelector('.locution-said').getBoundingClientRect();
+            const footer = el.querySelector('.locution-fold-content > .locution-footer').getBoundingClientRect();
+            return footer.top - said.bottom;
+          }
+          """, timeout: .seconds(5)).double ?? -1
+        #expect(abs(footerGap - 16) <= 1.5, "content-to-footer gap was \(footerGap)px, expected 16px")
       }
     } catch {
+      removeLocution()
+      scratch.remove()
       try await admin.remove(after: error)
     }
+    removeLocution()
+    scratch.remove()
     try await admin.remove()
   }
 }

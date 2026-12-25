@@ -112,6 +112,66 @@ extension Page {
     try await add.click()
   }
 
+  /// JavaScript expression computing `ActionGateHydration.draftKey()` for the
+  /// current page: `gnorium:draft:v2:<scope>:<pathname>:<form>`.
+  static let actionGateDraftKeyJS = """
+    (() => {
+      const gate = document.querySelector(".action-gate-view[data-gate-draft='true']");
+      const scopeCandidates = [
+        gate?.getAttribute('data-draft-scope'),
+        document.querySelector('.action-gate-view[data-draft-scope]')?.getAttribute('data-draft-scope'),
+        document.querySelector('[data-draft-scope]')?.getAttribute('data-draft-scope'),
+        document.documentElement.getAttribute('data-viewer-scope'),
+        document.body.getAttribute('data-viewer-scope'),
+      ];
+      let scope = 'anon';
+      for (const raw of scopeCandidates) {
+        if (raw && raw.trim()) { scope = raw.trim(); break; }
+      }
+      let form = null;
+      if (gate) {
+        form = gate.closest('form');
+        if (!form) {
+          const linkedID = gate.querySelector("button[type='submit'][form], input[type='submit'][form]")?.getAttribute('form');
+          if (linkedID) form = document.getElementById(linkedID);
+        }
+      }
+      if (!form) {
+        form = (document.querySelector('main') || document.body).querySelector('form');
+      }
+      const formCandidates = [
+        gate?.getAttribute('data-draft-form'),
+        form?.getAttribute('id'),
+        form?.getAttribute('action'),
+        form?.getAttribute('name'),
+      ];
+      let formID = 'default';
+      for (const raw of formCandidates) {
+        if (raw && raw.trim()) { formID = raw.trim(); break; }
+      }
+      return 'gnorium:draft:v2:'
+        + encodeURIComponent(scope) + ':'
+        + encodeURIComponent(location.pathname) + ':'
+        + encodeURIComponent(formID);
+    })()
+    """
+
+  /// Reads the current page's v2 scoped ActionGate draft from `localStorage`.
+  func readActionGateDraft() async throws -> String {
+    try await evaluate("localStorage.getItem(\(Self.actionGateDraftKeyJS)) || ''", as: String.self)
+  }
+
+  /// Writes `raw` to the current page's v2 scoped ActionGate draft key in `localStorage`.
+  func writeActionGateDraft(_ raw: String) async throws {
+    let encoded = String(data: try JSONEncoder().encode(raw), encoding: .utf8)!
+    _ = try await evaluate("(() => { localStorage.setItem(\(Self.actionGateDraftKeyJS), \(encoded)); return true; })()")
+  }
+
+  /// Removes the current page's v2 scoped ActionGate draft key from `localStorage`.
+  func clearActionGateDraft() async throws {
+    _ = try await evaluate("(() => { localStorage.removeItem(\(Self.actionGateDraftKeyJS)); return true; })()")
+  }
+
   /// Loads a Gnorium page and waits for the client to hydrate it: the load
   /// event, then the WebAssembly client started
   /// (`<html data-wasm-status="started">`, set by loader.js). Not

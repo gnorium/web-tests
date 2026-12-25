@@ -23,7 +23,10 @@ struct ScratchFirstPass {
   let title: String
   let owner: String
 
-  init(owner: TestAdmin, failed: Bool = false) throws {
+  /// `frameLabel`: the committed `explication_frames.label` seeded for a passed
+  /// explication (default `"1"`, nil to omit the linked frame row; ignored when
+  /// `failed` is true because a failed explication stopped before saving its frame).
+  init(owner: TestAdmin, failed: Bool = false, frameLabel: String? = "1") throws {
     self.owner = owner.username
     let user = try owner.column("id")
     work = try ScratchWork(owner: owner)
@@ -35,6 +38,16 @@ struct ScratchFirstPass {
     let submission = UUID().uuidString
     title = "webtestsfirstpass\(antiphonID.prefix(8).lowercased())"
     let form = #"{"title":"\#(title)","languageCode":"eng","class":"noun","origin":{"etymons":[],"citations":[],"derivation":""}}"#
+    let frameInsert: String
+    if !failed, let label = frameLabel {
+      let escapedLabel = label.replacingOccurrences(of: "'", with: "''")
+      frameInsert = """
+        INSERT INTO explication_frames (bibliographic_explication_nocturne_instance_id, label, tei)
+          VALUES ('\(instanceID)', '\(escapedLabel)', '<TEI><text><body><p>A scratch frame.</p></body></text></TEI>');
+        """
+    } else {
+      frameInsert = ""
+    }
     _ = try TestAdmin.query(
       """
       BEGIN;
@@ -45,6 +58,7 @@ struct ScratchFirstPass {
        ON CONFLICT (id) DO UPDATE SET instance_count = bibliographic_explication_nocturnes.instance_count + 1;
       INSERT INTO bibliographic_explication_nocturne_instances (id, nocturne_id, instance, provider, model, result, nocturne_batch_id, duration_ms, created_at)
       VALUES ('\(instanceID)', md5('head:' || ('\(antiphonID)'):: text || ':' || coalesce(('1')::text, ''))::uuid, 1, 'DeepSeek', 'deepseek-flash', '\(failed ? "failed" : "passed")', gen_random_uuid(), 1200, now());
+      \(frameInsert)
       INSERT INTO submissions (id, user_id) VALUES ('\(submission)', '\(user)');
       INSERT INTO lexicographic_figurants (id, batch_id, language, order_in_batch, processing_status,
         title_form_json, anchors_json, explication_nocturne_instance_id, created_at)
@@ -86,6 +100,7 @@ struct ScratchFirstPass {
       UPDATE lexicographic_figurants SET discarded_at = now(), discarded_by = '\(owner)'
         WHERE id = '\(figurantID)' AND discarded_at IS NULL;
       \(SessionTrace.delete(table: "bibliographic_explication_nocturne_instances", where: "id='\(instanceID)'"))
+      DELETE FROM explication_frames WHERE bibliographic_explication_nocturne_instance_id = '\(instanceID)';
       DELETE FROM bibliographic_explication_nocturnes WHERE id IN (SELECT nocturne_id FROM bibliographic_explication_nocturne_instances WHERE id = '\(instanceID)');
       DELETE FROM bibliographic_antiphons WHERE id = '\(antiphonID)';
       COMMIT;
