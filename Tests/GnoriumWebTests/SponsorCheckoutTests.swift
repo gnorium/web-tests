@@ -44,7 +44,7 @@ struct SponsorCheckoutTests {
   }
 
   private struct CancelRequestBody: Decodable, Sendable {
-    let statusToken: String?
+    let cancelNonce: String?
   }
 
   private struct CancelRequestCall: Decodable, Sendable {
@@ -88,8 +88,11 @@ struct SponsorCheckoutTests {
               const body = options?.body ? JSON.parse(options.body) : null;
               window.__sponsorCalls.push({ method, url: target, body });
               if (window.__checkoutFailure) return new Response(JSON.stringify({reason:'Please try again.'}), {status:503});
+              if (target === '/sponsor-gnorium/checkout/\(checkoutUUID)/session') {
+                return new Response(JSON.stringify({receiptURL:'/sponsor-gnorium/receipts/\(checkoutUUID)'}), {status:200, headers:{'Content-Type':'application/json'}});
+              }
               if (target === '/sponsor-gnorium/checkout/\(checkoutUUID)/confirm') {
-                return new Response(JSON.stringify({status:'captured'}), {status:200});
+                return new Response(JSON.stringify({status:'captured'}), {status:200, headers:{'Content-Type':'application/json'}});
               }
               if (target === '/sponsor-gnorium/checkout') {
                 const result = {
@@ -98,7 +101,7 @@ struct SponsorCheckoutTests {
                   subscriptionID:body?.frequency==='monthly'?'sub_fixture':null,
                   amount:60000,currency:'INR',monthlyCycles:120,statusToken:'fixture-token'
                 };
-                return new Response(JSON.stringify(result), {status:200});
+                return new Response(JSON.stringify(result), {status:200, headers:{'Content-Type':'application/json'}});
               }
               return new Response(JSON.stringify({reason:'Unexpected checkout endpoint: ' + target}), {status:404});
             }
@@ -134,14 +137,14 @@ struct SponsorCheckoutTests {
       try await page.locator("#sponsor-checkout-form button[type=submit]").click()
       try await expect(page.locator("#sponsor-checkout-receipt a")).toContainText("View Sponsorship Receipt")
       try await expect(page.locator("#sponsor-checkout-receipt a")).toHaveAttribute(
-        "href", "/sponsor-gnorium/receipts/\(checkoutUUID)?token=fixture-token")
+        "href", "/sponsor-gnorium/receipts/\(checkoutUUID)")
       #expect(
         try await page.evaluate("window.__checkoutOpenCount === 1", as: Bool.self),
         "Razorpay.open() must be invoked once for one-time checkout")
       let once = try await page.evaluate("""
         (() => ({
-          callCount: window.__sponsorCalls.length,
-          call: window.__sponsorCalls[0] ?? null,
+          callCount: window.__sponsorCalls.filter(c => c.url === '/sponsor-gnorium/checkout').length,
+          call: window.__sponsorCalls.find(c => c.url === '/sponsor-gnorium/checkout') ?? null,
           razorpayAmount: window.__razorpayOptions?.amount ?? null,
           razorpayOrderID: window.__razorpayOptions?.order_id ?? null,
           razorpayKey: window.__razorpayOptions?.key ?? null
@@ -162,10 +165,11 @@ struct SponsorCheckoutTests {
       try await expect(page.locator("#sponsor-checkout-status")).toContainText("Your sponsorship receipt shows")
       let confirm = try await page.evaluate("""
         (() => {
-          const call = window.__sponsorCalls[1] ?? null;
+          const confirms = window.__sponsorCalls.filter(c => c.url.endsWith('/confirm'));
+          const call = confirms[confirms.length - 1] ?? null;
           const body = call?.body ?? null;
           return {
-            callCount: window.__sponsorCalls.length,
+            callCount: confirms.length,
             method: call?.method ?? null,
             url: call?.url ?? null,
             statusToken: body?.statusToken ?? null,
@@ -177,7 +181,7 @@ struct SponsorCheckoutTests {
           };
         })()
         """, as: ConfirmSnapshot.self)
-      #expect(confirm.callCount == 2)
+      #expect(confirm.callCount == 1)
       #expect(confirm.method == "POST")
       #expect(confirm.url == "/sponsor-gnorium/checkout/\(checkoutUUID)/confirm")
       #expect(confirm.statusToken == "fixture-token")
@@ -196,7 +200,7 @@ struct SponsorCheckoutTests {
       let monthlyReady = try await page.evaluate("""
         (async () => {
           for (let i = 0; i < 200; i++) {
-            if (window.__sponsorCalls.length >= 3 && window.__razorpayOptions?.subscription_id === 'sub_fixture') return true;
+            if (window.__sponsorCalls.filter(c => c.url === '/sponsor-gnorium/checkout').length >= 2 && window.__razorpayOptions?.subscription_id === 'sub_fixture') return true;
             await new Promise(r => setTimeout(r, 10));
           }
           return false;
@@ -207,15 +211,18 @@ struct SponsorCheckoutTests {
         try await page.evaluate("window.__checkoutOpenCount === 2", as: Bool.self),
         "Razorpay.open() must be invoked again for monthly checkout")
       try await expect(page.locator("#sponsor-checkout-receipt a")).toHaveAttribute(
-        "href", "/sponsor-gnorium/receipts/\(checkoutUUID)?token=fixture-token")
+        "href", "/sponsor-gnorium/receipts/\(checkoutUUID)")
       let monthly = try await page.evaluate("""
-        (() => ({
-          callCount: window.__sponsorCalls.length,
-          call: window.__sponsorCalls[2] ?? null,
-          razorpaySubscriptionID: window.__razorpayOptions?.subscription_id ?? null
-        }))()
+        (() => {
+          const checkouts = window.__sponsorCalls.filter(c => c.url === '/sponsor-gnorium/checkout');
+          return {
+            callCount: checkouts.length,
+            call: checkouts[checkouts.length - 1] ?? null,
+            razorpaySubscriptionID: window.__razorpayOptions?.subscription_id ?? null
+          };
+        })()
         """, as: MonthlyCheckoutSnapshot.self)
-      #expect(monthly.callCount == 3)
+      #expect(monthly.callCount == 2)
       #expect(monthly.razorpaySubscriptionID == "sub_fixture")
       #expect(monthly.call?.method == "POST")
       #expect(monthly.call?.url == "/sponsor-gnorium/checkout")
@@ -245,7 +252,7 @@ struct SponsorCheckoutTests {
               const method = (options?.method || 'GET').toUpperCase();
               const body = options?.body ? JSON.parse(options.body) : null;
               window.__cancelCalls.push({ method, url: target, body });
-              return new Response('{}', { status: 200 });
+              return new Response(JSON.stringify({ status: 'cancelled', subscriptionStatus: 'cancelled', canCancel: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
             }
             return original(url, options);
           };
@@ -264,7 +271,7 @@ struct SponsorCheckoutTests {
           "new URL(window.__cancelCalls[0].url, location.origin).origin === location.origin",
           as: Bool.self),
         "Cancel request must target the managed server origin")
-      #expect(cancelCall.body?.statusToken == "fixture-token")
+      #expect(cancelCall.body?.cancelNonce == "fixture-nonce")
       try await page.expectNoHorizontalOverflow()
       try await page.expectNoErrors()
     }
