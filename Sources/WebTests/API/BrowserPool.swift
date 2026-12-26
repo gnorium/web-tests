@@ -11,13 +11,39 @@ import Foundation
 public actor BrowserPool {
   public static let shared = BrowserPool()
 
+  /// Canonical pool slot identity combining engine, resolved executable path,
+  /// and headless mode so launches, lookups, and evictions never cross
+  /// incompatible launch configurations.
+  public struct PoolKey: Hashable, Sendable {
+    public let engine: BrowserEngine
+    public let normalizedExecutablePath: String?
+    public let headless: Bool
+
+    public init(engine: BrowserEngine, normalizedExecutablePath: String?, headless: Bool) {
+      self.engine = engine
+      self.normalizedExecutablePath = normalizedExecutablePath
+      self.headless = headless
+    }
+
+    public init(engine: BrowserEngine, options: Browser.LaunchOptions) {
+      self.engine = engine
+      if engine == .chrome {
+        self.normalizedExecutablePath = options.normalizedChromePath
+        self.headless = options.headless
+      } else {
+        self.normalizedExecutablePath = nil
+        self.headless = false
+      }
+    }
+  }
+
   private enum Slot {
     case launching(generation: UInt64, task: Task<Browser, any Error>)
     case ready(generation: UInt64, browser: Browser)
   }
 
   private let launcher: @Sendable (BrowserEngine, Browser.LaunchOptions) async throws -> Browser
-  private var slots: [BrowserEngine: Slot] = [:]
+  private var slots: [PoolKey: Slot] = [:]
   private var nextGeneration: UInt64 = 0
 
   public init(
@@ -28,17 +54,18 @@ public actor BrowserPool {
     self.launcher = launcher
   }
 
-  /// The shared browser for `engine`, launching it the first time or whenever
-  /// a previously pooled instance became unhealthy. Failed launch tasks are
-  /// cleared immediately so subsequent callers can recover.
+  /// The shared browser for `(engine, options)`, launching it the first time
+  /// or whenever a previously pooled instance became unhealthy. Failed launch
+  /// tasks are cleared immediately so subsequent callers can recover.
   public func browser(_ engine: BrowserEngine, options: Browser.LaunchOptions = .fromEnvironment()) async throws -> Browser {
+    let key = PoolKey(engine: engine, options: options)
     while true {
-      switch slots[engine] {
+      switch slots[key] {
       case .ready(_, let browser):
         if browser.driver.isHealthy {
           return browser
         }
-        slots[engine] = nil
+        slots[key] = nil
         Task.detached { await browser.close() }
         continue
 
@@ -47,7 +74,7 @@ public actor BrowserPool {
         if browser.driver.isHealthy {
           return browser
         }
-        await evict(engine, browser: browser)
+        await evict(key: key, browser: browser)
         continue
 
       case nil:
@@ -55,24 +82,24 @@ public actor BrowserPool {
         let generation = nextGeneration
         let launchFn = self.launcher
         let launch = Task { try await launchFn(engine, options) }
-        slots[engine] = .launching(generation: generation, task: launch)
+        slots[key] = .launching(generation: generation, task: launch)
         do {
           let browser = try await launch.value
           if !browser.driver.isHealthy {
-            if case .launching(let currentGeneration, _) = slots[engine], currentGeneration == generation {
-              slots[engine] = nil
+            if case .launching(let currentGeneration, _) = slots[key], currentGeneration == generation {
+              slots[key] = nil
             }
             Task.detached { await browser.close() }
             throw WebTestError("\(engine) launched in an unhealthy state.")
           }
-          if case .launching(let currentGeneration, _) = slots[engine], currentGeneration == generation {
-            slots[engine] = .ready(generation: generation, browser: browser)
+          if case .launching(let currentGeneration, _) = slots[key], currentGeneration == generation {
+            slots[key] = .ready(generation: generation, browser: browser)
           }
           ExitCleanup.register(browser.driver)
           return browser
         } catch {
-          if case .launching(let currentGeneration, _) = slots[engine], currentGeneration == generation {
-            slots[engine] = nil
+          if case .launching(let currentGeneration, _) = slots[key], currentGeneration == generation {
+            slots[key] = nil
           }
           throw error
         }
@@ -80,18 +107,35 @@ public actor BrowserPool {
     }
   }
 
-  /// Evicts the pooled browser for `engine` (matching `browser` when given)
-  /// and closes it cleanly so subsequent calls launch a fresh instance.
-  public func evict(_ engine: BrowserEngine, browser: Browser? = nil) async {
-    guard case .ready(_, let existing) = slots[engine] else { return }
+  /// Evicts the pooled browser for `(engine, options)` (matching `browser`
+  /// when given) and closes it cleanly so subsequent calls launch a fresh
+  /// instance.
+  public func evict(
+    _ engine: BrowserEngine,
+    options: Browser.LaunchOptions = .fromEnvironment(),
+    browser: Browser? = nil
+  ) async {
+    await evict(key: PoolKey(engine: engine, options: options), browser: browser)
+  }
+
+  /// Evicts the pooled browser for `key` (matching `browser` when given) and
+  /// closes it cleanly.
+  public func evict(key: PoolKey, browser: Browser? = nil) async {
+    guard case .ready(_, let existing) = slots[key] else { return }
     if let browser, existing.driver !== browser.driver { return }
-    slots[engine] = nil
+    slots[key] = nil
     await existing.close()
   }
 
-  /// Whether `browser` is currently cached as the ready pooled instance for `engine`.
-  internal func hasCachedBrowser(_ engine: BrowserEngine, matching browser: Browser) -> Bool {
-    guard case .ready(_, let existing) = slots[engine] else { return false }
+  /// Whether `browser` is currently cached as the ready pooled instance for
+  /// `(engine, options)`.
+  internal func hasCachedBrowser(
+    _ engine: BrowserEngine,
+    options: Browser.LaunchOptions = .fromEnvironment(),
+    matching browser: Browser
+  ) -> Bool {
+    let key = PoolKey(engine: engine, options: options)
+    guard case .ready(_, let existing) = slots[key] else { return false }
     return existing.driver === browser.driver
   }
 }

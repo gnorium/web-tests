@@ -45,13 +45,54 @@ enum InjectedScript {
         if (rect.width === 0 || rect.height === 0) return 'its box is ' + Math.round(rect.width) + '×' + Math.round(rect.height);
         return 'not rendered';
       };
-      // Hidden from assistive technology: what getByRole leaves out.
-      const isAriaHidden = (el) => {
-        for (let a = el; a; a = a.parentElement) {
-          if (a.getAttribute('aria-hidden') === 'true') return true;
+      const parentOrHost = (node) => {
+        if (!node) return null;
+        if (node.parentElement) return node.parentElement;
+        const root = node.getRootNode && node.getRootNode();
+        return root && root.host ? root.host : null;
+      };
+      const getActiveModals = () => {
+        const modals = [];
+        try {
+          for (const d of document.querySelectorAll('dialog:modal')) modals.push(d);
+        } catch (e) {}
+        return modals;
+      };
+      const isInert = (el, modals) => {
+        for (let cur = el; cur; cur = parentOrHost(cur)) {
+          if (cur.nodeType === 1 && (cur.inert === true || cur.hasAttribute('inert'))) return true;
+        }
+        const modalList = modals != null ? modals : getActiveModals();
+        if (modalList.length > 0) {
+          const leafModals = modalList.filter((m) => !modalList.some((other) => other !== m && m.contains(other)));
+          let inside = false;
+          for (let cur = el; cur; cur = parentOrHost(cur)) {
+            if (leafModals.includes(cur)) { inside = true; break; }
+          }
+          if (!inside) return true;
+        }
+        return false;
+      };
+      const isHiddenFromAccessibilityTree = (el) => {
+        for (let a = el; a; a = parentOrHost(a)) {
+          if (a.nodeType === 1 && a.getAttribute('aria-hidden') === 'true') return true;
+        }
+        const style = getComputedStyle(el);
+        if (style.display === 'contents') {
+          if (style.visibility !== 'visible') return true;
+          for (let a = parentOrHost(el); a; a = parentOrHost(a)) {
+            if (a.nodeType === 1 && getComputedStyle(a).display === 'none') return true;
+          }
+          return false;
         }
         if (typeof el.checkVisibility === 'function') return !el.checkVisibility({ visibilityProperty: true });
-        return getComputedStyle(el).visibility !== 'visible';
+        return style.display === 'none' || style.visibility !== 'visible';
+      };
+      // Hidden from assistive technology or inert: what accessibility-oriented
+      // queries (getByRole, getByLabel) exclude.
+      const isAriaHidden = (el, modals) => {
+        if (isHiddenFromAccessibilityTree(el)) return true;
+        return isInert(el, modals);
       };
 
       const describe = (el) => {
@@ -82,15 +123,17 @@ enum InjectedScript {
           case 'button': return 'button';
           case 'summary': return 'button';
           case 'input': {
-            const type = (el.getAttribute('type') || 'text').toLowerCase();
+            const type = (el.type || 'text').toLowerCase();
             if (['button', 'submit', 'reset', 'image'].includes(type)) return 'button';
             if (type === 'checkbox') return 'checkbox';
             if (type === 'radio') return 'radio';
             if (type === 'range') return 'slider';
             if (type === 'number') return 'spinbutton';
-            if (type === 'hidden') return null;
-            if (type === 'search') return el.hasAttribute('list') ? 'combobox' : 'searchbox';
-            return el.hasAttribute('list') ? 'combobox' : 'textbox';
+            if (type === 'search') return el.list ? 'combobox' : 'searchbox';
+            if (['text', 'tel', 'url', 'email'].includes(type)) return el.list ? 'combobox' : 'textbox';
+            // password, file, color, date, datetime-local, month, time, week,
+            // hidden: HTML-ARIA defines no corresponding ARIA role.
+            return null;
           }
           case 'textarea': return 'textbox';
           case 'select': return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
@@ -128,7 +171,7 @@ enum InjectedScript {
           if (node.nodeType !== 1 || node === skip) continue;
           const tag = node.localName;
           if (['script', 'style', 'template', 'noscript'].includes(tag)) continue;
-          if (!includeHidden && isAriaHidden(node)) continue;
+          if (!includeHidden && isHiddenFromAccessibilityTree(node)) continue;
           if (node.hasAttribute('aria-label')) { out += ' ' + node.getAttribute('aria-label') + ' '; continue; }
           if (tag === 'img') { out += ' ' + (node.getAttribute('alt') || '') + ' '; continue; }
           const inline = getComputedStyle(node).display.startsWith('inline');
@@ -141,6 +184,14 @@ enum InjectedScript {
         const ids = el.getAttribute('aria-labelledby');
         if (!ids) return '';
         return norm(ids.split(/\s+/).map((id) => document.getElementById(id)).filter(Boolean).map((e) => textOf(e, true)).join(' '));
+      };
+      const captionText = (el) => {
+        if (isHiddenFromAccessibilityTree(el)) return '';
+        const byIds = labelledBy(el);
+        if (byIds) return byIds;
+        const aria = norm(el.getAttribute('aria-label'));
+        if (aria) return aria;
+        return norm(textOf(el, false));
       };
       const nameOf = (el) => {
         const byIds = labelledBy(el);
@@ -156,6 +207,24 @@ enum InjectedScript {
           return norm(el.getAttribute('title') || el.getAttribute('placeholder') || '');
         }
         if (tag === 'img') return norm(el.getAttribute('alt') || el.getAttribute('title') || '');
+        if (tag === 'fieldset') {
+          for (const child of el.children) {
+            if (child.localName === 'legend') {
+              const text = captionText(child);
+              if (text) return text;
+              break;
+            }
+          }
+        }
+        if (tag === 'table') {
+          for (const child of el.children) {
+            if (child.localName === 'caption') {
+              const text = captionText(child);
+              if (text) return text;
+              break;
+            }
+          }
+        }
         if (nameFromContent.has(roleOf(el))) {
           const text = norm(textOf(el, false));
           if (text) return text;
@@ -205,26 +274,31 @@ enum InjectedScript {
             case 'css':
               for (const root of current) next.push(...root.querySelectorAll(step.selector));
               break;
-            case 'role':
+            case 'role': {
+              const modals = getActiveModals();
               for (const root of current) {
                 for (const el of all(root)) {
-                  if (roleOf(el) !== step.role || isAriaHidden(el)) continue;
+                  if (roleOf(el) !== step.role || isAriaHidden(el, modals)) continue;
                   if (step.name != null && !matchText(nameOf(el), step.name, step.exact)) continue;
                   next.push(el);
                 }
               }
               break;
+            }
             case 'text':
               for (const root of current) next.push(...byText(root, step.text, step.exact));
               break;
-            case 'label':
+            case 'label': {
+              const modals = getActiveModals();
               for (const root of current) {
                 for (const el of all(root)) {
+                  if (isAriaHidden(el, modals)) continue;
                   const label = labelOf(el);
                   if (label && matchText(label, step.text, step.exact)) next.push(el);
                 }
               }
               break;
+            }
             case 'hasText':
               next = current.filter((el) => el !== document && matchText(el.textContent, step.text, step.exact));
               break;
@@ -258,17 +332,39 @@ enum InjectedScript {
       };
       const sameBox = (a, b) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
       const isDisabled = (el) => {
-        if (['button', 'input', 'select', 'textarea', 'option', 'optgroup', 'fieldset'].includes(el.localName) && el.disabled) return true;
-        for (let a = el; a; a = a.parentElement) {
-          if (a.getAttribute('aria-disabled') === 'true') return true;
+        if (typeof el.matches === 'function') {
+          try { if (el.matches(':disabled')) return true; } catch (e) {}
+        }
+        for (let a = el; a; a = parentOrHost(a)) {
+          if (a.nodeType === 1 && a.getAttribute('aria-disabled') === 'true') return true;
         }
         return false;
       };
       const isEditable = (el) => {
-        if (isDisabled(el)) return false;
+        if (isDisabled(el) || isInert(el)) return false;
         if (['input', 'textarea'].includes(el.localName)) return !el.readOnly;
         if (el.localName === 'select') return true;
         return el.isContentEditable;
+      };
+      const deepActiveElement = () => {
+        let active = document.activeElement;
+        while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+          active = active.shadowRoot.activeElement;
+        }
+        return active;
+      };
+      const isFocused = (el) => {
+        if (!el || !el.isConnected) return false;
+        return document.activeElement === el || deepActiveElement() === el;
+      };
+      const isPotentiallyFocusable = (el) => {
+        if (typeof el.focus !== 'function') return false;
+        if (el.isContentEditable) return true;
+        if (el.hasAttribute('tabindex')) {
+          const raw = el.getAttribute('tabindex').trim();
+          if (/^[+-]?\d+$/.test(raw)) return true;
+        }
+        return el.tabIndex >= 0;
       };
       const deepHit = (x, y) => {
         let hit = document.elementFromPoint(x, y);
@@ -326,6 +422,7 @@ enum InjectedScript {
           return { status: 'notStable', detail: describe(el) + ' may still move: fonts are loading' };
         }
         if (options.enabled && isDisabled(el)) return { status: 'notEnabled', detail: describe(el) + ' is disabled' };
+        if (options.enabled && isInert(el)) return { status: 'notEnabled', detail: describe(el) + ' is inert' };
         if (options.editable && !isEditable(el)) return { status: 'notEditable', detail: describe(el) + ' is not editable (disabled or read-only)' };
         const x = third.x + third.width / 2;
         const y = third.y + third.height / 2;
@@ -352,19 +449,93 @@ enum InjectedScript {
 
       const focus = async (steps) => {
         const { element: el, error } = single(steps);
-        if (error) return error;
+        if (error) return { ...error, ok: false, reason: 'not-focusable' };
+        if (isDisabled(el)) {
+          return { status: 'notEnabled', ok: false, reason: 'disabled', detail: describe(el) + ' is disabled' };
+        }
+        if (isInert(el)) {
+          return { status: 'notFocusable', ok: false, reason: 'not-focusable', detail: describe(el) + ' is inert' };
+        }
+        if (typeof el.focus !== 'function') {
+          return { status: 'notFocusable', ok: false, reason: 'not-focusable', detail: describe(el) + ' is not focusable' };
+        }
         el.focus();
-        return { status: 'ok' };
+        if (isFocused(el)) return { status: 'ok', ok: true };
+        if (!isVisible(el)) {
+          return {
+            status: 'notVisible', ok: false, reason: 'not-focusable',
+            detail: describe(el) + ' is not visible (' + hiddenReason(el) + ')',
+          };
+        }
+        if (!isPotentiallyFocusable(el)) {
+          return { status: 'notFocusable', ok: false, reason: 'not-focusable', detail: describe(el) + ' is not focusable' };
+        }
+        const active = deepActiveElement();
+        return {
+          status: 'focusRejected', ok: false, reason: 'focus-rejected',
+          detail: describe(el) + ' did not receive focus (active element is ' + (active ? describe(active) : 'none') + ')',
+        };
+      };
+
+      const verifyFocus = async (steps, requireEditable) => {
+        const { element: el, error } = single(steps);
+        if (error) return { ...error, ok: false, reason: 'not-focusable' };
+        if (isDisabled(el)) {
+          return { status: 'notEnabled', ok: false, reason: 'disabled', detail: describe(el) + ' is disabled' };
+        }
+        if (isInert(el)) {
+          return { status: 'notFocusable', ok: false, reason: 'not-focusable', detail: describe(el) + ' is inert' };
+        }
+        if (requireEditable && !isEditable(el)) {
+          return { status: 'notEditable', ok: false, reason: 'not-focusable', detail: describe(el) + ' is not editable (disabled or read-only)' };
+        }
+        if (!isFocused(el)) {
+          const active = deepActiveElement();
+          return {
+            status: 'focusRejected', ok: false, reason: 'focus-rejected',
+            detail: describe(el) + ' is no longer focused (active element is ' + (active ? describe(active) : 'none') + ')',
+          };
+        }
+        return { status: 'ok', ok: true };
       };
 
       // Focus the field and select what it holds, so typed text replaces it.
       const selectContents = async (steps) => {
         const { element: el, error } = single(steps);
-        if (error) return error;
+        if (error) return { ...error, ok: false, reason: 'not-focusable' };
+        if (!isVisible(el)) {
+          return {
+            status: 'notVisible', ok: false, reason: 'not-focusable',
+            detail: describe(el) + ' is not visible (' + hiddenReason(el) + ')',
+          };
+        }
+        if (isDisabled(el)) {
+          return { status: 'notEnabled', ok: false, reason: 'disabled', detail: describe(el) + ' is disabled' };
+        }
+        if (isInert(el)) {
+          return { status: 'notFocusable', ok: false, reason: 'not-focusable', detail: describe(el) + ' is inert' };
+        }
         if (el.localName === 'input' && ['checkbox', 'radio', 'file', 'submit', 'button', 'reset', 'image', 'range', 'color'].includes(el.type)) {
-          return { status: 'notFillable', detail: describe(el) + ' is an input of type ' + el.type + ', which cannot be filled' };
+          return {
+            status: 'notFillable', ok: false, reason: 'not-focusable',
+            detail: describe(el) + ' is an input of type ' + el.type + ', which cannot be filled',
+          };
+        }
+        if (!isEditable(el)) {
+          return {
+            status: 'notEditable', ok: false, reason: 'not-focusable',
+            detail: describe(el) + ' is not editable (disabled or read-only)',
+          };
         }
         el.focus();
+        if (!isFocused(el)) {
+          const active = deepActiveElement();
+          return {
+            status: 'focusRejected', ok: false,
+            reason: isPotentiallyFocusable(el) ? 'focus-rejected' : 'not-focusable',
+            detail: describe(el) + ' did not receive focus (active element is ' + (active ? describe(active) : 'none') + ')',
+          };
+        }
         if (typeof el.select === 'function') {
           try { el.select(); } catch (e) {}
         } else if (el.isContentEditable) {
@@ -374,11 +545,86 @@ enum InjectedScript {
           selection.removeAllRanges();
           selection.addRange(range);
         }
+        if (!isFocused(el)) {
+          const active = deepActiveElement();
+          return {
+            status: 'focusRejected', ok: false, reason: 'focus-rejected',
+            detail: describe(el) + ' lost focus during selection (active element is ' + (active ? describe(active) : 'none') + ')',
+          };
+        }
         const value = el.value != null ? el.value : el.textContent;
-        return { status: 'ok', empty: value === '' };
+        return { status: 'ok', ok: true, empty: value === '' };
       };
 
       // MARK: Reading
+
+      const checkedRoles = new Set([
+        'checkbox', 'menuitemcheckbox', 'menuitemradio', 'option', 'radio', 'switch', 'treeitem',
+      ]);
+      const checkedState = (el) => {
+        if (el.localName === 'input' && (el.type === 'checkbox' || el.type === 'radio')) {
+          return { kind: 'ok', value: el.checked === true };
+        }
+        const role = roleOf(el);
+        if (role && checkedRoles.has(role)) {
+          return { kind: 'ok', value: el.getAttribute('aria-checked') === 'true' };
+        }
+        return { kind: 'unsupported', reason: describe(el) + ' does not support checked state' };
+      };
+      const valueState = (el) => {
+        if (['input', 'textarea', 'select'].includes(el.localName)) {
+          return { kind: 'ok', value: String(el.value) };
+        }
+        return { kind: 'unsupported', reason: describe(el) + ' does not support input value' };
+      };
+      const clipBoxViewportRatio = (el) => {
+        const r = el.getBoundingClientRect();
+        const area = r.width * r.height;
+        if (!(area > 0)) return 0;
+        let left = Math.max(r.left, 0);
+        let top = Math.max(r.top, 0);
+        let right = Math.min(r.right, innerWidth);
+        let bottom = Math.min(r.bottom, innerHeight);
+        for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+          const style = getComputedStyle(p);
+          const clipX = ['hidden', 'clip', 'scroll', 'auto'].includes(style.overflowX);
+          const clipY = ['hidden', 'clip', 'scroll', 'auto'].includes(style.overflowY);
+          if (!clipX && !clipY) continue;
+          const pr = p.getBoundingClientRect();
+          if (clipX) {
+            left = Math.max(left, pr.left + p.clientLeft);
+            right = Math.min(right, pr.left + p.clientLeft + p.clientWidth);
+          }
+          if (clipY) {
+            top = Math.max(top, pr.top + p.clientTop);
+            bottom = Math.min(bottom, pr.top + p.clientTop + p.clientHeight);
+          }
+          if (right <= left || bottom <= top) return 0;
+        }
+        const w = Math.max(0, right - left);
+        const h = Math.max(0, bottom - top);
+        return (w * h) / area;
+      };
+      const viewportRatioOf = async (el) => {
+        if (typeof IntersectionObserver !== 'function') return clipBoxViewportRatio(el);
+        return await new Promise((resolve) => {
+          let settled = false;
+          const finish = (value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            observer.disconnect();
+            resolve(value);
+          };
+          const observer = new IntersectionObserver((entries) => {
+            const entry = entries[entries.length - 1];
+            if (!entry) { finish(0); return; }
+            finish(entry.isIntersecting ? entry.intersectionRatio : 0);
+          });
+          const timer = setTimeout(() => finish(clipBoxViewportRatio(el)), 150);
+          observer.observe(el);
+        });
+      };
 
       const inspect = async (steps, options) => {
         const elements = resolve(steps);
@@ -399,9 +645,9 @@ enum InjectedScript {
         result.innerText = norm(el.innerText);
         result.enabled = !isDisabled(el);
         result.editable = isEditable(el);
-        result.checked = el.checked === true || el.getAttribute('aria-checked') === 'true';
-        result.focused = document.activeElement === el;
-        if ('value' in el) result.value = String(el.value);
+        result.checked = checkedState(el);
+        result.focused = isFocused(el);
+        result.value = valueState(el);
         if (options.attribute) result.attribute = el.getAttribute(options.attribute);
         if (options.css) result.css = getComputedStyle(el).getPropertyValue(options.css);
         if (options.name) result.name = nameOf(el);
@@ -409,11 +655,7 @@ enum InjectedScript {
         const r = el.getBoundingClientRect();
         result.box = { x: r.left, y: r.top, width: r.width, height: r.height };
         if (options.viewport) {
-          // The share of the element's box inside the viewport (Playwright's toBeInViewport).
-          const w = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0));
-          const h = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
-          const area = r.width * r.height;
-          result.viewportRatio = area > 0 ? (w * h) / area : 0;
+          result.viewportRatio = await viewportRatioOf(el);
         }
         return result;
       };
@@ -435,7 +677,7 @@ enum InjectedScript {
         };
       };
 
-      return { resolve, actionPoint, focus, selectContents, inspect, overflow, describe };
+      return { resolve, actionPoint, focus, verifyFocus, selectContents, inspect, overflow, describe };
     }
     """#
 }

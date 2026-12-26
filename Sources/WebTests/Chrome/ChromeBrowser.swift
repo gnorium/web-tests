@@ -19,15 +19,38 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
     touchEmulation: true, earlyErrorCapture: true, responseStatuses: true, parallelContexts: true)
 
   let connection: CDPConnection
-  private let process: Process
-  private let profileDirectory: URL
+  private let process: Process?
+  private let profileDirectory: URL?
+  private let mockProcessRunning: (@Sendable () -> Bool)?
+  let createCommandTimeout: Duration
+  let disposalRetryDelay: Duration
   /// The browser's own user agent, restored when a context leaves a phone
   /// viewport.
   let userAgent: String
   private let closed = Locked(false)
+  private let invalidated = Locked(false)
+
+  private var processIsRunning: Bool {
+    if let mockProcessRunning { return mockProcessRunning() }
+    return process?.isRunning ?? false
+  }
 
   public var isHealthy: Bool {
-    !closed.current && process.isRunning && !connection.isClosed
+    !closed.current && !invalidated.current && processIsRunning && !connection.isClosed
+  }
+
+  /// Marks this browser unhealthy after an unrecoverable context-disposal
+  /// failure so the pool evicts it and subsequent tests launch a fresh Chrome.
+  func invalidate(reason: String) {
+    let first = invalidated.withLock { flag -> Bool in
+      guard !flag else { return false }
+      flag = true
+      return true
+    }
+    if first {
+      FileHandle.standardError.write(
+        Data("web-tests: invalidating Chrome browser: \(reason)\n".utf8))
+    }
   }
 
   /// The places Chrome is installed, in the order they are tried.
@@ -178,6 +201,27 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
     self.connection = connection
     self.process = process
     self.profileDirectory = profileDirectory
+    self.mockProcessRunning = nil
+    self.createCommandTimeout = .seconds(30)
+    self.disposalRetryDelay = .milliseconds(100)
+    self.userAgent = userAgent
+  }
+
+  /// Creates a `ChromeBrowser` backed by an in-memory `CDPConnection` for
+  /// deterministic driver unit tests without spawning Chrome.
+  init(
+    connection: CDPConnection,
+    userAgent: String = "MockChrome/1.0",
+    createCommandTimeout: Duration = .seconds(30),
+    disposalRetryDelay: Duration = .milliseconds(100),
+    isProcessRunning: @escaping @Sendable () -> Bool = { true }
+  ) {
+    self.connection = connection
+    self.process = nil
+    self.profileDirectory = nil
+    self.mockProcessRunning = isProcessRunning
+    self.createCommandTimeout = createCommandTimeout
+    self.disposalRetryDelay = disposalRetryDelay
     self.userAgent = userAgent
   }
 
@@ -185,12 +229,18 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
     try Task.checkCancellation()
     let connection = self.connection
     let result = try await connection.sendUncanceled(
-      "Target.createBrowserContext", ["disposeOnDetach": true], timeout: .seconds(30),
-      onLateSuccess: { value in
+      "Target.createBrowserContext", ["disposeOnDetach": true], timeout: createCommandTimeout,
+      onLateSuccess: { [weak self] value in
         guard let lateID = value["browserContextId"].string, !connection.isClosed else { return }
         Task.detached {
-          _ = try? await connection.send(
-            "Target.disposeBrowserContext", ["browserContextId": .string(lateID)], timeout: .seconds(5))
+          do {
+            _ = try await connection.send(
+              "Target.disposeBrowserContext", ["browserContextId": .string(lateID)], timeout: .seconds(5))
+          } catch let error as CDPError where error.message.contains("Failed to find context") {
+            return
+          } catch {
+            self?.invalidate(reason: "failed to dispose late Chrome browser context \(lateID): \(error)")
+          }
         }
       })
     guard let id = result["browserContextId"].string else {
@@ -257,13 +307,15 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
       return
     }
     await Task.detached { [self] in
-      if self.process.isRunning && !self.connection.isClosed {
+      if let process = self.process, process.isRunning && !self.connection.isClosed {
         _ = try? await self.connection.send("Browser.close", timeout: .seconds(5))
       }
       self.connection.close()
-      let deadline = Deadline(.seconds(5))
-      while self.process.isRunning && !deadline.hasPassed {
-        try? await Task.sleep(for: .milliseconds(50))
+      if let process = self.process {
+        let deadline = Deadline(.seconds(5))
+        while process.isRunning && !deadline.hasPassed {
+          try? await Task.sleep(for: .milliseconds(50))
+        }
       }
       self.terminateProcessAndRemoveProfile()
     }.value
@@ -279,7 +331,7 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
       return !closed
     }
     ExitCleanup.unregister(self)
-    if unclosed && process.isRunning && !connection.isClosed {
+    if unclosed, let process, process.isRunning, !connection.isClosed {
       let asked = DispatchSemaphore(value: 0)
       Task.detached { [connection] in
         _ = try? await connection.send("Browser.close", timeout: .seconds(3))
@@ -289,7 +341,7 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
     }
     // Always invalidate the WebSocket and URLSession, even if Chrome already crashed.
     connection.close()
-    if unclosed && process.isRunning {
+    if unclosed, let process, process.isRunning {
       let deadline = Date().addingTimeInterval(5)
       while process.isRunning && Date() < deadline { usleep(20_000) }
     }
@@ -297,14 +349,14 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
   }
 
   private func terminateProcessAndRemoveProfile() {
-    if process.isRunning {
+    if let process, process.isRunning {
       process.terminate()
       let deadline = Date().addingTimeInterval(3)
       while process.isRunning && Date() < deadline { usleep(20_000) }
       if process.isRunning { kill(process.processIdentifier, SIGKILL) }
     }
     // Only ever the directory this launch created.
-    if profileDirectory.lastPathComponent.hasPrefix("web-tests-chrome-") {
+    if let profileDirectory, profileDirectory.lastPathComponent.hasPrefix("web-tests-chrome-") {
       try? FileManager.default.removeItem(at: profileDirectory)
     }
   }
@@ -316,6 +368,11 @@ final class ChromeContext: ContextDriver, @unchecked Sendable {
   let contextID: String
   private let pages = Locked<[ChromePage]>([])
   private let closed = Locked(false)
+  private let failedDisposal = Locked(false)
+
+  var disposalFailed: Bool {
+    failedDisposal.current
+  }
 
   init(browser: ChromeBrowser, contextID: String) {
     self.browser = browser
@@ -326,7 +383,8 @@ final class ChromeContext: ContextDriver, @unchecked Sendable {
     try Task.checkCancellation()
     let connection = browser.connection
     let target = try await connection.sendUncanceled(
-      "Target.createTarget", ["url": "about:blank", "browserContextId": .string(contextID)], timeout: .seconds(30),
+      "Target.createTarget", ["url": "about:blank", "browserContextId": .string(contextID)],
+      timeout: browser.createCommandTimeout,
       onLateSuccess: { value in
         guard let lateTargetID = value["targetId"].string, !connection.isClosed else { return }
         Task.detached {
@@ -414,12 +472,14 @@ final class ChromeContext: ContextDriver, @unchecked Sendable {
       } catch {
         guard browser.isHealthy else { return }
         if attempt == 0 {
-          try? await Task.sleep(for: .milliseconds(100))
+          if browser.disposalRetryDelay > .zero {
+            try? await Task.sleep(for: browser.disposalRetryDelay)
+          }
           continue
         }
-        closed.withLock { $0 = false }
-        FileHandle.standardError.write(
-          Data("web-tests: failed to dispose Chrome browser context \(contextID): \(error)\n".utf8))
+        failedDisposal.withLock { $0 = true }
+        browser.invalidate(reason: "failed to dispose Chrome browser context \(contextID): \(error)")
+        return
       }
     }
   }

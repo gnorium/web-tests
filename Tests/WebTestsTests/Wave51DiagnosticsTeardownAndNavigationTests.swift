@@ -441,7 +441,111 @@ struct Wave51DiagnosticsTeardownAndNavigationTests {
     #expect(!stillCached)
   }
 
-  // MARK: - F60: Chrome Atomic Loader Identity, Supersession & Single Deadline
+  // MARK: - F60 & Wave 60 F11/F12: Chrome Atomic Loader Identity, Supersession & Event Barriers
+
+  /// Races explicit driver-processing barriers against early navigation
+  /// completion/failure and an absolute monotonic deadline so tests never poll
+  /// indefinitely or guess processing timing with fixed sleeps.
+  private final class NavigationBarrier: @unchecked Sendable {
+    private struct State {
+      var emitted = false
+      var waitChecks: [String] = []
+      var processedEvents: [String] = []
+      var navOutcome: Result<NavigationResult, any Error>?
+      var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    }
+
+    private let state = Locked(State())
+
+    func markEmitted() {
+      notify { $0.emitted = true }
+    }
+
+    func recordWaitCheck(_ loaderID: String) {
+      notify { $0.waitChecks.append(loaderID) }
+    }
+
+    func recordEventProcessed(_ method: String) {
+      notify { $0.processedEvents.append(method) }
+    }
+
+    func markNavCompleted(_ outcome: Result<NavigationResult, any Error>) {
+      notify { $0.navOutcome = outcome }
+    }
+
+    func waitCheckCount(for loaderID: String) -> Int {
+      state.withLock { $0.waitChecks.filter { $0 == loaderID }.count }
+    }
+
+    func processedEventCount(for method: String) -> Int {
+      state.withLock { $0.processedEvents.filter { $0 == method }.count }
+    }
+
+    private func notify(_ update: (inout State) -> Void) {
+      let waiters = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+        update(&state)
+        let list = Array(state.waiters.values)
+        state.waiters.removeAll()
+        return list
+      }
+      for waiter in waiters { waiter.resume() }
+    }
+
+    func waitUntil(
+      deadline: ContinuousClock.Instant,
+      description: String,
+      predicate: @Sendable (Bool, [String], [String]) -> Bool
+    ) async throws {
+      while true {
+        let (done, earlyOutcome) = state.withLock { state -> (Bool, Result<NavigationResult, any Error>?) in
+          if let outcome = state.navOutcome {
+            return (false, outcome)
+          }
+          return (predicate(state.emitted, state.waitChecks, state.processedEvents), nil)
+        }
+        if let earlyOutcome {
+          switch earlyOutcome {
+          case .success(let result):
+            throw WebTestError(
+              "Navigation completed prematurely (status: \(String(describing: result.status))) while waiting for \(description).")
+          case .failure(let error):
+            throw WebTestError("Navigation failed early while waiting for \(description): \(error)")
+          }
+        }
+        if done { return }
+        let remaining = deadline - ContinuousClock.now
+        guard remaining > .zero else {
+          throw WebTestError("Timed out waiting for \(description).")
+        }
+        let waiterID = UUID()
+        await withTaskCancellationHandler {
+          await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let wakeImmediately = state.withLock { state -> Bool in
+              if state.navOutcome != nil || predicate(state.emitted, state.waitChecks, state.processedEvents) {
+                return true
+              }
+              state.waiters[waiterID] = continuation
+              return false
+            }
+            if wakeImmediately {
+              continuation.resume()
+              return
+            }
+            Task.detached { [weak self] in
+              try? await Task.sleep(for: remaining)
+              guard let self else { return }
+              let pending = self.state.withLock { $0.waiters.removeValue(forKey: waiterID) }
+              pending?.resume()
+            }
+          }
+        } onCancel: {
+          let pending = state.withLock { $0.waiters.removeValue(forKey: waiterID) }
+          pending?.resume()
+        }
+        try Task.checkCancellation()
+      }
+    }
+  }
 
   @Test
   func f60SupersededLoadBetweenPollsWaitsForReplacementAndReturnsReplacementStatus() async throws {
@@ -451,14 +555,20 @@ struct Wave51DiagnosticsTeardownAndNavigationTests {
       }
       return [:]
     }
-    let chromePage = ChromePage(session: session, targetID: "t1", sessionID: "s1")
+    let barrier = NavigationBarrier()
+    let chromePage = ChromePage(
+      session: session,
+      targetID: "t1",
+      sessionID: "s1",
+      onEventProcessed: { event in barrier.recordEventProcessed(event.method) },
+      onWaitCheck: { loaderID in barrier.recordWaitCheck(loaderID) })
     try await chromePage.initialize()
 
     // Emit the exact race sequence atomically BEFORE Page.navigate returns so
-    // the very first poll observes both load(A) and frameNavigated(B):
-    //   response(A, 200) -> init(A) -> load(A) -> loadEventFired(A) -> frameNavigated(B)
-    let emitted = Locked(false)
-    session.setSendHandler { [session] method, _, _ in
+    // the very first poll observes both load(A) and frameNavigated(B), using a
+    // realistic timestamp-only Page.loadEventFired (Chrome sends no loaderId):
+    //   response(A, 200) -> init(A) -> load(A) -> loadEventFired(timestamp) -> frameNavigated(B)
+    session.setSendHandler { [session, barrier] method, _, _ in
       if method == "Page.navigate" {
         session.emit(
           method: "Network.responseReceived",
@@ -477,54 +587,137 @@ struct Wave51DiagnosticsTeardownAndNavigationTests {
           params: ["frameId": "main-frame", "loaderId": "A", "name": "load"])
         session.emit(
           method: "Page.loadEventFired",
-          params: ["loaderId": "A"])
+          params: ["timestamp": 100.5])
         session.emit(
           method: "Page.frameNavigated",
           params: ["frame": ["id": "main-frame", "loaderId": "B", "url": "https://example.test/final"]])
-        emitted.withLock { $0 = true }
+        barrier.markEmitted()
         return ["frameId": "main-frame", "loaderId": "A"]
       }
       return [:]
     }
 
     let navTask = Task {
-      try await chromePage.navigate(
-        to: URL(string: "https://example.test/start")!,
-        waitUntil: .load,
-        timeout: .seconds(3))
+      do {
+        let result = try await chromePage.navigate(
+          to: URL(string: "https://example.test/start")!,
+          waitUntil: .load,
+          timeout: .seconds(3))
+        barrier.markNavCompleted(.success(result))
+        return result
+      } catch {
+        barrier.markNavCompleted(.failure(error))
+        throw error
+      }
     }
 
-    while !emitted.current {
-      try await Task.sleep(for: .milliseconds(5))
+    let result: NavigationResult
+    do {
+      let deadline = ContinuousClock.now + .seconds(2)
+      // Wait deterministically until Page.navigate emits A+B and waitFor has
+      // transitioned to waiting on replacement loader B (raced against navTask
+      // failing or completing early and bounded by deadline).
+      try await barrier.waitUntil(deadline: deadline, description: "supersession to loader B") { emitted, waitChecks, _ in
+        emitted && waitChecks.contains("B")
+      }
+
+      let loadFiredBefore = barrier.processedEventCount(for: "Page.loadEventFired")
+      let lifecycleBefore = barrier.processedEventCount(for: "Page.lifecycleEvent")
+      let bChecksBefore = barrier.waitCheckCount(for: "B")
+
+      // A stray late lifecycle event on A and a realistic loaderless
+      // timestamp-only Page.loadEventFired from A arriving AFTER B starts must
+      // never roll active loader back to A or prematurely complete B.
+      session.emit(
+        method: "Page.lifecycleEvent",
+        params: ["frameId": "main-frame", "loaderId": "A", "name": "networkIdle"])
+      session.emit(
+        method: "Page.loadEventFired",
+        params: ["timestamp": 101.25])
+
+      // Explicit processing barrier: confirm the driver processed both stale
+      // events AND completed a subsequent waitFor poll on B without finishing.
+      try await barrier.waitUntil(
+        deadline: deadline,
+        description: "driver processing stale loadEventFired on loader B"
+      ) { _, waitChecks, processed in
+        let loadFiredCount = processed.filter { $0 == "Page.loadEventFired" }.count
+        let lifecycleCount = processed.filter { $0 == "Page.lifecycleEvent" }.count
+        let bCheckCount = waitChecks.filter { $0 == "B" }.count
+        return loadFiredCount > loadFiredBefore && lifecycleCount > lifecycleBefore && bCheckCount > bChecksBefore
+      }
+
+      // Now finish replacement document B with status 201 via B's genuine
+      // main-frame Page.lifecycleEvent(name: "load", loaderId: "B").
+      session.emit(
+        method: "Network.responseReceived",
+        params: [
+          "requestId": "req-B",
+          "type": "Document",
+          "frameId": "main-frame",
+          "loaderId": "B",
+          "response": ["status": 201, "statusText": "Created", "url": "https://example.test/final"],
+        ])
+      session.emit(
+        method: "Page.lifecycleEvent",
+        params: ["frameId": "main-frame", "loaderId": "B", "name": "load"])
+
+      result = try await navTask.value
+    } catch {
+      navTask.cancel()
+      _ = try? await navTask.value
+      throw error
     }
-    // Give the poll loop several ticks (60ms > 20ms poll) to verify it does
-    // NOT prematurely return superseded document A while B is still loading.
-    try await Task.sleep(for: .milliseconds(60))
-
-    // A stray late event on A must never roll active loader back from B to A.
-    session.emit(
-      method: "Page.lifecycleEvent",
-      params: ["frameId": "main-frame", "loaderId": "A", "name": "networkIdle"])
-    session.emit(
-      method: "Page.loadEventFired",
-      params: ["loaderId": "A"])
-
-    // Now finish replacement document B with status 201.
-    session.emit(
-      method: "Network.responseReceived",
-      params: [
-        "requestId": "req-B",
-        "type": "Document",
-        "frameId": "main-frame",
-        "loaderId": "B",
-        "response": ["status": 201, "statusText": "Created", "url": "https://example.test/final"],
-      ])
-    session.emit(
-      method: "Page.lifecycleEvent",
-      params: ["frameId": "main-frame", "loaderId": "B", "name": "load"])
-
-    let result = try await navTask.value
     #expect(result.status == 201)
+  }
+
+  @Test
+  func f12NavigationBarrierFailsImmediatelyWhenNavigationThrowsEarly() async throws {
+    let session = MockChromeSession { method, _, _ in
+      if method == "Page.getFrameTree" {
+        return ["frameTree": ["frame": ["id": "main-frame", "loaderId": "L0", "url": "about:blank"]]]
+      }
+      if method == "Page.navigate" {
+        throw WebTestError("simulated early navigation failure")
+      }
+      return [:]
+    }
+    let barrier = NavigationBarrier()
+    let chromePage = ChromePage(session: session, targetID: "t-early", sessionID: "s1")
+    try await chromePage.initialize()
+
+    let navTask = Task {
+      do {
+        let result = try await chromePage.navigate(
+          to: URL(string: "https://example.test/fail")!,
+          waitUntil: .load,
+          timeout: .seconds(3))
+        barrier.markNavCompleted(.success(result))
+        return result
+      } catch {
+        barrier.markNavCompleted(.failure(error))
+        throw error
+      }
+    }
+
+    let start = ContinuousClock.now
+    var caught: WebTestError?
+    do {
+      try await barrier.waitUntil(
+        deadline: ContinuousClock.now + .seconds(5),
+        description: "mock emit that never arrives"
+      ) { emitted, _, _ in emitted }
+      Issue.record("Expected barrier to fail immediately when navigation task throws early")
+    } catch let error as WebTestError {
+      caught = error
+    }
+    navTask.cancel()
+    _ = try? await navTask.value
+    let elapsed = ContinuousClock.now - start
+
+    let message = try #require(caught?.message)
+    #expect(message.contains("simulated early navigation failure"))
+    #expect(elapsed < .seconds(1), "Barrier waited instead of failing immediately on early task error: \(elapsed)")
   }
 
   @Test

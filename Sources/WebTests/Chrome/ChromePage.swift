@@ -19,9 +19,10 @@ final class ChromePage: PageDriver, @unchecked Sendable {
     var diagnostics: [Diagnostic] = []
     var diagnosticsEnabled = false
     var modifiers: KeyModifiers = []
-    /// The mouse button held down, if any: a move while it is held is a
-    /// drag, as a person's is (a selection extends, a scrollport autoscrolls).
-    var pressed: MouseButton?
+    /// Mouse buttons currently held down (in press order): moving while held
+    /// drags, as a person's does (extending selection or autoscrolling).
+    var pressedButtons: [MouseButton] = []
+    var retiredReason: String?
     var closed = false
 
     mutating func activateLoader(_ loaderID: String) {
@@ -56,18 +57,63 @@ final class ChromePage: PageDriver, @unchecked Sendable {
   let targetID: String
   private let sessionID: String
   private let state = Locked(State())
+  private let onEventProcessed: (@Sendable (CDPEvent) -> Void)?
+  private let onWaitCheck: (@Sendable (String) -> Void)?
 
   convenience init(browser: ChromeBrowser, targetID: String, sessionID: String) {
     self.init(session: browser, targetID: targetID, sessionID: sessionID)
   }
 
-  init(session: any ChromeSession, targetID: String, sessionID: String) {
+  init(
+    session: any ChromeSession,
+    targetID: String,
+    sessionID: String,
+    onEventProcessed: (@Sendable (CDPEvent) -> Void)? = nil,
+    onWaitCheck: (@Sendable (String) -> Void)? = nil
+  ) {
     self.session = session
     self.targetID = targetID
     self.sessionID = sessionID
+    self.onEventProcessed = onEventProcessed
+    self.onWaitCheck = onWaitCheck
+  }
+
+  /// Whether the page was retired after failing to unwind a partial input
+  /// gesture, causing subsequent commands to fail fast instead of running
+  /// with corrupted modifier or button state.
+  var isRetired: Bool {
+    state.withLock { $0.retiredReason != nil }
+  }
+
+  private func retire(reason: String) {
+    state.withLock { state in
+      if state.retiredReason == nil {
+        state.retiredReason = reason
+      }
+    }
+  }
+
+  private func checkNotRetired(operation: String) throws {
+    if let reason = state.withLock({ $0.retiredReason }) {
+      throw WebTestError("Chrome page was retired and cannot run \(operation): \(reason)")
+    }
+  }
+
+  private func remainingBudget(
+    until deadline: ContinuousClock.Instant?,
+    defaultTimeout: Duration = .seconds(30),
+    operation: String
+  ) throws -> Duration {
+    guard let deadline else { return defaultTimeout }
+    let remaining = deadline - ContinuousClock.now
+    guard remaining > .zero else {
+      throw WebTestError("Timed out while \(operation): action deadline expired.")
+    }
+    return remaining
   }
 
   private func send(_ method: String, _ params: JSONValue = [:], timeout: Duration = .seconds(30)) async throws -> JSONValue {
+    try checkNotRetired(operation: method)
     do {
       return try await session.send(method, params, sessionID: sessionID, timeout: timeout)
     } catch let error as CDPError {
@@ -102,6 +148,7 @@ final class ChromePage: PageDriver, @unchecked Sendable {
   // MARK: - Events
 
   private func handle(_ event: CDPEvent) {
+    defer { onEventProcessed?(event) }
     let params = event.params
     switch event.method {
     case "Page.lifecycleEvent":
@@ -128,12 +175,11 @@ final class ChromePage: PageDriver, @unchecked Sendable {
       }
 
     case "Page.loadEventFired":
-      state.withLock { state in
-        let loaderID = params["loaderId"].string ?? state.currentLoaderID
-        guard !loaderID.isEmpty else { return }
-        guard state.latestReplacement(for: loaderID) == nil, state.currentLoaderID == loaderID else { return }
-        state.lifecycle[loaderID, default: []].insert("load")
-      }
+      // CDP `Page.loadEventFired` carries only a timestamp (no `loaderId` or
+      // `frameId`), so attributing it to `currentLoaderID` would allow a stale
+      // document's load to complete a newer navigation. Loader-specific `load`
+      // waits complete solely from main-frame `Page.lifecycleEvent` (`name: "load"`).
+      break
 
     case "Runtime.consoleAPICalled":
       guard params["type"].string == "error" || params["type"].string == "assert" else { return }
@@ -272,6 +318,19 @@ final class ChromePage: PageDriver, @unchecked Sendable {
     _ loadState: LoadState, initialLoaderID: String, baselineSequence: UInt64, deadline: Deadline, what: String
   ) async throws -> NavigationResult {
     let event = loadState == .load ? "load" : "networkIdle"
+    state.withLock { state in
+      if !initialLoaderID.isEmpty && state.loaderOrder[initialLoaderID] == nil {
+        if !state.currentLoaderID.isEmpty,
+          state.currentLoaderID != initialLoaderID,
+          (state.loaderOrder[state.currentLoaderID] ?? 0) > baselineSequence
+        {
+          state.loaderOrder[initialLoaderID] = baselineSequence
+          state.supersededBy[initialLoaderID] = state.currentLoaderID
+        } else {
+          state.activateLoader(initialLoaderID)
+        }
+      }
+    }
     var activeLoaderID = initialLoaderID
     var activeBaselineSequence = baselineSequence
     while true {
@@ -306,11 +365,13 @@ final class ChromePage: PageDriver, @unchecked Sendable {
       case .superseded(let nextLoaderID, let nextSequence):
         activeLoaderID = nextLoaderID
         activeBaselineSequence = nextSequence
+        onWaitCheck?(activeLoaderID)
         if deadline.hasPassed {
           throw WebTestError("Timed out after \(deadline.timeout.secondsText) \(what): no \(event) event.")
         }
         continue
       case .waiting:
+        onWaitCheck?(activeLoaderID)
         if deadline.hasPassed {
           throw WebTestError("Timed out after \(deadline.timeout.secondsText) \(what): no \(event) event.")
         }
@@ -326,6 +387,10 @@ final class ChromePage: PageDriver, @unchecked Sendable {
   }
 
   func evaluate(_ expression: String, timeout: Duration) async throws -> JSONValue {
+    try checkNotRetired(operation: "evaluating script")
+    guard timeout > .zero else {
+      throw WebTestError("Timed out while evaluating script: action deadline expired.")
+    }
     let result: JSONValue
     do {
       result = try await send(
@@ -344,11 +409,29 @@ final class ChromePage: PageDriver, @unchecked Sendable {
     return result["result"]["value"]
   }
 
+  func evaluate(_ expression: String, deadline: ContinuousClock.Instant?) async throws -> JSONValue {
+    let budget = try remainingBudget(until: deadline, operation: "evaluating script")
+    let value = try await evaluate(expression, timeout: budget)
+    if let deadline, ContinuousClock.now >= deadline {
+      throw WebTestError("Timed out while evaluating script: action deadline expired.")
+    }
+    return value
+  }
+
   /// The element as a remote object, then `DOM.setFileInputFiles` on it.
   func setInputFiles(_ expression: String, paths: [String]) async throws {
+    try await setInputFiles(expression, paths: paths, deadline: nil)
+  }
+
+  func setInputFiles(_ expression: String, paths: [String], deadline: ContinuousClock.Instant?) async throws {
+    try checkNotRetired(operation: "setting input files")
+    let evalTimeout = try remainingBudget(until: deadline, operation: "setting input files")
     let result: JSONValue
     do {
-      result = try await send("Runtime.evaluate", ["expression": .string(expression), "returnByValue": false])
+      result = try await send(
+        "Runtime.evaluate",
+        ["expression": .string(expression), "returnByValue": false],
+        timeout: evalTimeout)
     } catch let error as CDPError {
       throw JavaScriptError(error.message)
     }
@@ -359,9 +442,33 @@ final class ChromePage: PageDriver, @unchecked Sendable {
     guard let objectId = result["result"]["objectId"].string else {
       throw JavaScriptError("The expression did not evaluate to an element.")
     }
-    _ = try await send("DOM.enable")
-    _ = try await send("DOM.setFileInputFiles", ["files": .array(paths.map(JSONValue.string)), "objectId": .string(objectId)])
-    _ = try await send("Runtime.releaseObject", ["objectId": .string(objectId)])
+
+    let releaseObject: @Sendable () async -> Void = { [session, sessionID, state] in
+      let isOpen = state.withLock { !$0.closed }
+      guard isOpen, session.isHealthy else { return }
+      _ = try? await session.sendUncanceled(
+        "Runtime.releaseObject",
+        ["objectId": .string(objectId)],
+        sessionID: sessionID,
+        timeout: .seconds(2))
+    }
+
+    do {
+      let domTimeout = try remainingBudget(until: deadline, operation: "setting input files")
+      _ = try await send("DOM.enable", timeout: domTimeout)
+      let setTimeout = try remainingBudget(until: deadline, operation: "setting input files")
+      _ = try await send(
+        "DOM.setFileInputFiles",
+        ["files": .array(paths.map(JSONValue.string)), "objectId": .string(objectId)],
+        timeout: setTimeout)
+    } catch {
+      await releaseObject()
+      throw error
+    }
+    await releaseObject()
+    if let deadline, ContinuousClock.now >= deadline {
+      throw WebTestError("Timed out while setting input files: action deadline expired.")
+    }
   }
 
   // MARK: - Emulation
@@ -396,35 +503,126 @@ final class ChromePage: PageDriver, @unchecked Sendable {
   // MARK: - Input
 
   func dispatchMouse(_ actions: [MouseAction]) async throws {
-    let modifiers = state.withLock { $0.modifiers.rawValue }
-    for action in actions {
-      let params: JSONValue
-      switch action {
-      case .move(let x, let y):
-        let pressed = state.withLock { $0.pressed }
-        params = [
-          "type": "mouseMoved", "x": JSONValue(x), "y": JSONValue(y), "button": .string(pressed?.rawValue ?? "none"),
-          "buttons": JSONValue(pressed.map(Self.buttons) ?? 0), "modifiers": JSONValue(modifiers),
-        ]
-      case .down(let x, let y, let button, let clickCount):
-        state.withLock { $0.pressed = button }
-        params = [
-          "type": "mousePressed", "x": JSONValue(x), "y": JSONValue(y), "button": .string(button.rawValue),
-          "buttons": JSONValue(Self.buttons(button)), "clickCount": JSONValue(clickCount), "modifiers": JSONValue(modifiers),
-        ]
-      case .up(let x, let y, let button, let clickCount):
-        state.withLock { $0.pressed = nil }
-        params = [
-          "type": "mouseReleased", "x": JSONValue(x), "y": JSONValue(y), "button": .string(button.rawValue),
-          "buttons": 0, "clickCount": JSONValue(clickCount), "modifiers": JSONValue(modifiers),
-        ]
-      case .wheel(let x, let y, let deltaX, let deltaY):
-        params = [
-          "type": "mouseWheel", "x": JSONValue(x), "y": JSONValue(y), "deltaX": JSONValue(deltaX),
-          "deltaY": JSONValue(deltaY), "modifiers": JSONValue(modifiers),
-        ]
+    try await dispatchMouse(actions, deadline: nil)
+  }
+
+  func dispatchMouse(_ actions: [MouseAction], deadline: ContinuousClock.Instant?) async throws {
+    try checkNotRetired(operation: "dispatching mouse input")
+    struct PressedMouseEntry {
+      let button: MouseButton
+      let x: Double
+      let y: Double
+      let clickCount: Int
+    }
+    var newlyPressed: [PressedMouseEntry] = []
+    var lastPosition: (x: Double, y: Double)?
+
+    do {
+      for action in actions {
+        let budget = try remainingBudget(until: deadline, operation: "dispatching mouse input")
+        let (modifiers, currentButtons) = state.withLock { ($0.modifiers.rawValue, $0.pressedButtons) }
+        switch action {
+        case .move(let x, let y):
+          let activeButton = currentButtons.last
+          let params: JSONValue = [
+            "type": "mouseMoved", "x": JSONValue(x), "y": JSONValue(y),
+            "button": .string(activeButton?.rawValue ?? "none"),
+            "buttons": JSONValue(Self.buttonsMask(currentButtons)),
+            "modifiers": JSONValue(modifiers),
+          ]
+          _ = try await send("Input.dispatchMouseEvent", params, timeout: budget)
+          lastPosition = (x, y)
+
+        case .down(let x, let y, let button, let clickCount):
+          var nextButtons = currentButtons
+          let wasAlreadyHeld = nextButtons.contains(button)
+          if !wasAlreadyHeld { nextButtons.append(button) }
+          let params: JSONValue = [
+            "type": "mousePressed", "x": JSONValue(x), "y": JSONValue(y),
+            "button": .string(button.rawValue),
+            "buttons": JSONValue(Self.buttonsMask(nextButtons)),
+            "clickCount": JSONValue(clickCount),
+            "modifiers": JSONValue(modifiers),
+          ]
+          _ = try await send("Input.dispatchMouseEvent", params, timeout: budget)
+          // Commit button state only after Chrome acknowledges dispatch.
+          if !wasAlreadyHeld {
+            state.withLock { state in
+              if !state.pressedButtons.contains(button) { state.pressedButtons.append(button) }
+            }
+            newlyPressed.append(PressedMouseEntry(button: button, x: x, y: y, clickCount: clickCount))
+          }
+          lastPosition = (x, y)
+
+        case .up(let x, let y, let button, let clickCount):
+          let nextButtons = currentButtons.filter { $0 != button }
+          let params: JSONValue = [
+            "type": "mouseReleased", "x": JSONValue(x), "y": JSONValue(y),
+            "button": .string(button.rawValue),
+            "buttons": JSONValue(Self.buttonsMask(nextButtons)),
+            "clickCount": JSONValue(clickCount),
+            "modifiers": JSONValue(modifiers),
+          ]
+          _ = try await send("Input.dispatchMouseEvent", params, timeout: budget)
+          // Commit button release only after Chrome acknowledges dispatch.
+          state.withLock { state in
+            state.pressedButtons.removeAll { $0 == button }
+          }
+          if let index = newlyPressed.lastIndex(where: { $0.button == button }) {
+            newlyPressed.remove(at: index)
+          }
+          lastPosition = (x, y)
+
+        case .wheel(let x, let y, let deltaX, let deltaY):
+          let params: JSONValue = [
+            "type": "mouseWheel", "x": JSONValue(x), "y": JSONValue(y),
+            "deltaX": JSONValue(deltaX), "deltaY": JSONValue(deltaY),
+            "modifiers": JSONValue(modifiers),
+          ]
+          _ = try await send("Input.dispatchMouseEvent", params, timeout: budget)
+          lastPosition = (x, y)
+        }
+        if let deadline, ContinuousClock.now >= deadline {
+          throw WebTestError("Timed out while dispatching mouse input: action deadline expired.")
+        }
       }
-      _ = try await send("Input.dispatchMouseEvent", params)
+    } catch {
+      if !newlyPressed.isEmpty {
+        var unwindFailed = false
+        for entry in newlyPressed.reversed() {
+          let (isOpen, modifiers, remainingButtons) = state.withLock { state -> (Bool, Int, [MouseButton]) in
+            (!state.closed, state.modifiers.rawValue, state.pressedButtons.filter { $0 != entry.button })
+          }
+          guard isOpen, session.isHealthy else {
+            retire(reason: "cannot release mouse button \(entry.button.rawValue) because page or session is closed.")
+            unwindFailed = true
+            break
+          }
+          let unwindX = lastPosition?.x ?? entry.x
+          let unwindY = lastPosition?.y ?? entry.y
+          do {
+            _ = try await session.sendUncanceled(
+              "Input.dispatchMouseEvent",
+              [
+                "type": "mouseReleased", "x": JSONValue(unwindX), "y": JSONValue(unwindY),
+                "button": .string(entry.button.rawValue),
+                "buttons": JSONValue(Self.buttonsMask(remainingButtons)),
+                "clickCount": JSONValue(entry.clickCount),
+                "modifiers": JSONValue(modifiers),
+              ],
+              sessionID: sessionID,
+              timeout: .seconds(2))
+            state.withLock { $0.pressedButtons.removeAll { $0 == entry.button } }
+          } catch let unwindError {
+            retire(reason: "failed to release mouse button \(entry.button.rawValue) after dispatch failure: \(unwindError)")
+            unwindFailed = true
+          }
+        }
+        if unwindFailed {
+          retire(reason: "mouse input state could not be restored after dispatch failure.")
+        }
+      }
+      throw error
     }
   }
 
@@ -436,57 +634,176 @@ final class ChromePage: PageDriver, @unchecked Sendable {
     }
   }
 
+  private static func buttonsMask(_ buttons: [MouseButton]) -> Int {
+    buttons.reduce(0) { $0 | Self.buttons($1) }
+  }
+
   func tap(x: Double, y: Double) async throws {
+    try await tap(x: x, y: y, deadline: nil)
+  }
+
+  func tap(x: Double, y: Double, deadline: ContinuousClock.Instant?) async throws {
+    try checkNotRetired(operation: "tapping")
     let modifiers = state.withLock { $0.modifiers.rawValue }
+    let startBudget = try remainingBudget(until: deadline, operation: "tapping")
     _ = try await send(
       "Input.dispatchTouchEvent",
-      ["type": "touchStart", "touchPoints": [["x": JSONValue(x), "y": JSONValue(y)]], "modifiers": JSONValue(modifiers)])
-    _ = try await send("Input.dispatchTouchEvent", ["type": "touchEnd", "touchPoints": [], "modifiers": JSONValue(modifiers)])
+      ["type": "touchStart", "touchPoints": [["x": JSONValue(x), "y": JSONValue(y)]], "modifiers": JSONValue(modifiers)],
+      timeout: startBudget)
+    do {
+      let endBudget = try remainingBudget(until: deadline, operation: "tapping")
+      _ = try await send(
+        "Input.dispatchTouchEvent",
+        ["type": "touchEnd", "touchPoints": [], "modifiers": JSONValue(modifiers)],
+        timeout: endBudget)
+    } catch {
+      let isOpen = state.withLock { !$0.closed }
+      if isOpen, session.isHealthy {
+        do {
+          _ = try await session.sendUncanceled(
+            "Input.dispatchTouchEvent",
+            ["type": "touchCancel", "touchPoints": [], "modifiers": JSONValue(modifiers)],
+            sessionID: sessionID,
+            timeout: .seconds(2))
+        } catch let unwindError {
+          retire(reason: "failed to cancel touch gesture after tap failure: \(unwindError)")
+        }
+      } else {
+        retire(reason: "cannot cancel touch gesture because page or session is closed.")
+      }
+      throw error
+    }
+    if let deadline, ContinuousClock.now >= deadline {
+      throw WebTestError("Timed out while tapping: action deadline expired.")
+    }
   }
 
   func dispatchKeys(_ actions: [KeyAction]) async throws {
-    for action in actions {
-      switch action {
-      case .down(let key):
-        let modifiers = state.withLock { state -> KeyModifiers in
-          if let modifier = key.modifier { state.modifiers.insert(modifier) }
-          return state.modifiers
-        }
-        // With a modifier other than Shift held, a key types nothing
-        // (Control+a selects, it does not type "a").
-        let typing = modifiers.subtracting(.shift).isEmpty ? key.text : nil
-        var params: [String: JSONValue] = [
-          "type": .string(typing == nil ? "rawKeyDown" : "keyDown"),
-          "key": .string(key.key), "code": .string(key.code),
-          // No nativeVirtualKeyCode: on a Mac it is read as a macOS key code
-          // (27 is Minus there, not Escape), and the mismatch leaves Chrome
-          // repeating a phantom key.
-          "windowsVirtualKeyCode": JSONValue(key.keyCode),
-          "modifiers": JSONValue(modifiers.rawValue), "location": JSONValue(key.location),
-        ]
-        if let typing {
-          params["text"] = .string(typing)
-          params["unmodifiedText"] = .string(typing)
-        }
-        _ = try await send("Input.dispatchKeyEvent", .object(params))
-      case .up(let key):
-        let modifiers = state.withLock { state -> KeyModifiers in
-          if let modifier = key.modifier { state.modifiers.remove(modifier) }
-          return state.modifiers
-        }
-        _ = try await send(
-          "Input.dispatchKeyEvent",
-          [
-            "type": "keyUp", "key": .string(key.key), "code": .string(key.code),
+    try await dispatchKeys(actions, deadline: nil)
+  }
+
+  func dispatchKeys(_ actions: [KeyAction], deadline: ContinuousClock.Instant?) async throws {
+    try checkNotRetired(operation: "dispatching keys")
+    struct PressedKeyEntry {
+      let key: KeyDefinition
+      let addedModifier: KeyModifiers?
+    }
+    var newlyPressed: [PressedKeyEntry] = []
+
+    do {
+      for action in actions {
+        let budget = try remainingBudget(until: deadline, operation: "dispatching keys")
+        switch action {
+        case .down(let key):
+          let (previousModifiers, nextModifiers) = state.withLock { state -> (KeyModifiers, KeyModifiers) in
+            let current = state.modifiers
+            var updated = current
+            if let modifier = key.modifier { updated.insert(modifier) }
+            return (current, updated)
+          }
+          // With a modifier other than Shift held, a key types nothing
+          // (Control+a selects, it does not type "a").
+          let typing = nextModifiers.subtracting(.shift).isEmpty ? key.text : nil
+          var params: [String: JSONValue] = [
+            "type": .string(typing == nil ? "rawKeyDown" : "keyDown"),
+            "key": .string(key.key), "code": .string(key.code),
+            // No nativeVirtualKeyCode: on a Mac it is read as a macOS key code
+            // (27 is Minus there, not Escape), and the mismatch leaves Chrome
+            // repeating a phantom key.
             "windowsVirtualKeyCode": JSONValue(key.keyCode),
-            "modifiers": JSONValue(modifiers.rawValue), "location": JSONValue(key.location),
-          ])
+            "modifiers": JSONValue(nextModifiers.rawValue), "location": JSONValue(key.location),
+          ]
+          if let typing {
+            params["text"] = .string(typing)
+            params["unmodifiedText"] = .string(typing)
+          }
+          _ = try await send("Input.dispatchKeyEvent", .object(params), timeout: budget)
+          // Commit modifier state only after Chrome acknowledges dispatch.
+          let addedModifier: KeyModifiers? = key.modifier.flatMap { previousModifiers.contains($0) ? nil : $0 }
+          if let addedModifier {
+            state.withLock { _ = $0.modifiers.insert(addedModifier) }
+          }
+          if key.modifier == nil || addedModifier != nil {
+            newlyPressed.append(PressedKeyEntry(key: key, addedModifier: addedModifier))
+          }
+
+        case .up(let key):
+          let nextModifiers = state.withLock { state -> KeyModifiers in
+            var updated = state.modifiers
+            if let modifier = key.modifier { updated.remove(modifier) }
+            return updated
+          }
+          _ = try await send(
+            "Input.dispatchKeyEvent",
+            [
+              "type": "keyUp", "key": .string(key.key), "code": .string(key.code),
+              "windowsVirtualKeyCode": JSONValue(key.keyCode),
+              "modifiers": JSONValue(nextModifiers.rawValue), "location": JSONValue(key.location),
+            ],
+            timeout: budget)
+          // Commit modifier release only after Chrome acknowledges dispatch.
+          if let modifier = key.modifier {
+            state.withLock { _ = $0.modifiers.remove(modifier) }
+          }
+          if let index = newlyPressed.lastIndex(where: { $0.key == key }) {
+            newlyPressed.remove(at: index)
+          }
+        }
+        if let deadline, ContinuousClock.now >= deadline {
+          throw WebTestError("Timed out while dispatching keys: action deadline expired.")
+        }
       }
+    } catch {
+      if !newlyPressed.isEmpty {
+        var unwindFailed = false
+        for entry in newlyPressed.reversed() {
+          let (isOpen, nextModifiers) = state.withLock { state -> (Bool, KeyModifiers) in
+            var updated = state.modifiers
+            if let addedModifier = entry.addedModifier { updated.remove(addedModifier) }
+            return (!state.closed, updated)
+          }
+          guard isOpen, session.isHealthy else {
+            retire(reason: "cannot release key \(entry.key.key) because page or session is closed.")
+            unwindFailed = true
+            break
+          }
+          do {
+            _ = try await session.sendUncanceled(
+              "Input.dispatchKeyEvent",
+              [
+                "type": "keyUp", "key": .string(entry.key.key), "code": .string(entry.key.code),
+                "windowsVirtualKeyCode": JSONValue(entry.key.keyCode),
+                "modifiers": JSONValue(nextModifiers.rawValue), "location": JSONValue(entry.key.location),
+              ],
+              sessionID: sessionID,
+              timeout: .seconds(2))
+            if let addedModifier = entry.addedModifier {
+              state.withLock { _ = $0.modifiers.remove(addedModifier) }
+            }
+          } catch let unwindError {
+            retire(reason: "failed to release key \(entry.key.key) after dispatch failure: \(unwindError)")
+            unwindFailed = true
+          }
+        }
+        if unwindFailed {
+          retire(reason: "keyboard modifier state could not be restored after dispatch failure.")
+        }
+      }
+      throw error
     }
   }
 
   func insertText(_ text: String) async throws {
-    _ = try await send("Input.insertText", ["text": .string(text)])
+    try await insertText(text, deadline: nil)
+  }
+
+  func insertText(_ text: String, deadline: ContinuousClock.Instant?) async throws {
+    try checkNotRetired(operation: "inserting text")
+    let budget = try remainingBudget(until: deadline, operation: "inserting text")
+    _ = try await send("Input.insertText", ["text": .string(text)], timeout: budget)
+    if let deadline, ContinuousClock.now >= deadline {
+      throw WebTestError("Timed out while inserting text: action deadline expired.")
+    }
   }
 
   // MARK: - Output

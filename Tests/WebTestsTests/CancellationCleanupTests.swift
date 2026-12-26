@@ -5,6 +5,75 @@ import WebTestsTesting
 
 @Suite("Cancellation cleanup")
 struct CancellationCleanupTests {
+  private final class BoundedOneShot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var resumed = false
+    func claim() -> Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      guard !resumed else { return false }
+      resumed = true
+      return true
+    }
+  }
+
+  /// Runs `operation` in a detached, uncanceled task and returns as soon as it
+  /// completes or `timeout` elapses, never blocking on a wedged cleanup call.
+  private static func runUncanceledBounded(
+    timeout: Duration = .seconds(5),
+    _ operation: @escaping @Sendable () async -> Void
+  ) async {
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      let once = BoundedOneShot()
+      let watchdog = Task.detached {
+        do {
+          try await Task.sleep(for: timeout)
+        } catch {
+          return
+        }
+        guard !Task.isCancelled else { return }
+        if once.claim() { continuation.resume() }
+      }
+      Task.detached {
+        await operation()
+        let won = once.claim()
+        watchdog.cancel()
+        if won { continuation.resume() }
+      }
+    }
+  }
+
+  /// Closes `context` in a detached, uncanceled task with a hard timeout so an
+  /// early throw or task cancellation inside a test can never strand a live
+  /// Chrome browser context.
+  private static func closeContextBounded(_ context: BrowserContext, timeout: Duration = .seconds(5)) async {
+    await runUncanceledBounded(timeout: timeout) {
+      await context.close()
+    }
+  }
+
+  /// Cancels `task` and awaits its termination in a detached, uncanceled task
+  /// bounded by `timeout` so no child task is ever left unjoined on failure.
+  private static func cancelAndJoinBounded<T: Sendable>(
+    _ task: Task<T, any Error>,
+    timeout: Duration = .seconds(5)
+  ) async {
+    task.cancel()
+    await runUncanceledBounded(timeout: timeout) {
+      _ = try? await task.value
+    }
+  }
+
+  private static func cancelAndJoinBounded(
+    _ task: Task<Void, Never>,
+    timeout: Duration = .seconds(5)
+  ) async {
+    task.cancel()
+    await runUncanceledBounded(timeout: timeout) {
+      await task.value
+    }
+  }
+
   @Test
   func cancellingWithPageDisposesChromeContextAndTab() async throws {
     try configuration.requireEngine(.chrome)
@@ -29,28 +98,40 @@ struct CancellationCleanupTests {
       }
     }
 
-    var opened: (contextID: String, targetID: String)?
-    for await ids in openedStream {
-      opened = ids
-      break
-    }
-    let ids = try #require(opened, "page never opened before cancellation")
-
-    #expect((try await chrome.browserContextIDs()).contains(ids.contextID))
-    #expect((try await chrome.targetIDs(inContext: ids.contextID)).contains(ids.targetID))
-
-    running.cancel()
+    var taskJoined = false
     do {
-      try await running.value
-      Issue.record("expected cancelled withPage task to throw CancellationError")
-    } catch is CancellationError {
-      // Expected.
-    }
+      var opened: (contextID: String, targetID: String)?
+      for await ids in openedStream {
+        opened = ids
+        break
+      }
+      let ids = try #require(opened, "page never opened before cancellation")
 
-    let remainingContexts = try await chrome.browserContextIDs()
-    let remainingTargets = try await chrome.targetIDs()
-    #expect(!remainingContexts.contains(ids.contextID), "leaked Chrome browser context \(ids.contextID)")
-    #expect(!remainingTargets.contains(ids.targetID), "leaked Chrome target \(ids.targetID)")
+      let activeContexts = try await chrome.browserContextIDs()
+      let activeTargets = try await chrome.targetIDs(inContext: ids.contextID)
+      #expect(activeContexts.contains(ids.contextID))
+      #expect(activeTargets.contains(ids.targetID))
+
+      running.cancel()
+      do {
+        try await running.value
+        taskJoined = true
+        Issue.record("expected cancelled withPage task to throw CancellationError")
+      } catch is CancellationError {
+        taskJoined = true
+      }
+
+      let remainingContexts = try await chrome.browserContextIDs()
+      let remainingTargets = try await chrome.targetIDs()
+      #expect(!remainingContexts.contains(ids.contextID), "leaked Chrome browser context \(ids.contextID)")
+      #expect(!remainingTargets.contains(ids.targetID), "leaked Chrome target \(ids.targetID)")
+    } catch {
+      openedContinuation.finish()
+      if !taskJoined {
+        await Self.cancelAndJoinBounded(running)
+      }
+      throw error
+    }
   }
 
   @Test
@@ -65,27 +146,42 @@ struct CancellationCleanupTests {
     let chrome = try #require(browser.driver as? ChromeBrowser)
 
     let context = try await browser.newContext(baseURL: configuration.baseURL)
-    let page = try await context.newPage()
-    let contextID = try #require(chrome.contextID(of: context))
-    let targetID = try #require(chrome.targetID(of: page))
-
-    #expect((try await chrome.browserContextIDs()).contains(contextID))
-    #expect((try await chrome.targetIDs(inContext: contextID)).contains(targetID))
-
-    // Cancel a task before it calls `context.close()` directly.
     let (closingStream, closingContinuation) = AsyncStream<Void>.makeStream()
-    let closer = Task {
-      for await _ in closingStream { break }
-      await context.close()
-    }
-    closer.cancel()
-    closingContinuation.finish()
-    await closer.value
+    var closer: Task<Void, Never>?
+    var closerJoined = false
+    do {
+      let page = try await context.newPage()
+      let contextID = try #require(chrome.contextID(of: context))
+      let targetID = try #require(chrome.targetID(of: page))
 
-    let remainingContexts = try await chrome.browserContextIDs()
-    let remainingTargets = try await chrome.targetIDs()
-    #expect(!remainingContexts.contains(contextID), "leaked Chrome browser context \(contextID)")
-    #expect(!remainingTargets.contains(targetID), "leaked Chrome target \(targetID)")
+      let activeContexts = try await chrome.browserContextIDs()
+      let activeTargets = try await chrome.targetIDs(inContext: contextID)
+      #expect(activeContexts.contains(contextID))
+      #expect(activeTargets.contains(targetID))
+
+      // Cancel a task before it calls `context.close()` directly.
+      let task = Task {
+        for await _ in closingStream { break }
+        await context.close()
+      }
+      closer = task
+      task.cancel()
+      closingContinuation.finish()
+      await task.value
+      closerJoined = true
+
+      let remainingContexts = try await chrome.browserContextIDs()
+      let remainingTargets = try await chrome.targetIDs()
+      #expect(!remainingContexts.contains(contextID), "leaked Chrome browser context \(contextID)")
+      #expect(!remainingTargets.contains(targetID), "leaked Chrome target \(targetID)")
+    } catch {
+      closingContinuation.finish()
+      if let closer, !closerJoined {
+        await Self.cancelAndJoinBounded(closer)
+      }
+      await Self.closeContextBounded(context)
+      throw error
+    }
   }
 
   @Test
@@ -100,26 +196,39 @@ struct CancellationCleanupTests {
     let chrome = try #require(browser.driver as? ChromeBrowser)
 
     let context = try await browser.newContext(baseURL: configuration.baseURL)
-    let pageA = try await context.newPage()
-    let pageB = try await context.newPage()
-    let contextID = try #require(chrome.contextID(of: context))
-    let targetA = try #require(chrome.targetID(of: pageA))
-    let targetB = try #require(chrome.targetID(of: pageB))
-
     let (readyStream, readyContinuation) = AsyncStream<Void>.makeStream()
-    let closer = Task {
-      for await _ in readyStream { break }
-      await context.close()
-    }
-    closer.cancel()
-    readyContinuation.finish()
-    await closer.value
+    var closer: Task<Void, Never>?
+    var closerJoined = false
+    do {
+      let pageA = try await context.newPage()
+      let pageB = try await context.newPage()
+      let contextID = try #require(chrome.contextID(of: context))
+      let targetA = try #require(chrome.targetID(of: pageA))
+      let targetB = try #require(chrome.targetID(of: pageB))
 
-    let remainingContexts = try await chrome.browserContextIDs()
-    let remainingTargets = try await chrome.targetIDs()
-    #expect(!remainingContexts.contains(contextID), "leaked Chrome browser context \(contextID)")
-    #expect(!remainingTargets.contains(targetA), "leaked Chrome target \(targetA)")
-    #expect(!remainingTargets.contains(targetB), "leaked Chrome target \(targetB)")
+      let task = Task {
+        for await _ in readyStream { break }
+        await context.close()
+      }
+      closer = task
+      task.cancel()
+      readyContinuation.finish()
+      await task.value
+      closerJoined = true
+
+      let remainingContexts = try await chrome.browserContextIDs()
+      let remainingTargets = try await chrome.targetIDs()
+      #expect(!remainingContexts.contains(contextID), "leaked Chrome browser context \(contextID)")
+      #expect(!remainingTargets.contains(targetA), "leaked Chrome target \(targetA)")
+      #expect(!remainingTargets.contains(targetB), "leaked Chrome target \(targetB)")
+    } catch {
+      readyContinuation.finish()
+      if let closer, !closerJoined {
+        await Self.cancelAndJoinBounded(closer)
+      }
+      await Self.closeContextBounded(context)
+      throw error
+    }
   }
 
   @Test

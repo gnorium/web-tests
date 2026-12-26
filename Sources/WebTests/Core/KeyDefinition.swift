@@ -127,18 +127,42 @@ extension KeyDefinition {
     throw WebTestError("Unknown key \"\(name)\". Use a DOM key name such as Enter, Escape, Tab, ArrowDown, PageUp or a single character.")
   }
 
-  /// A chord such as "Shift+PageDown" or "Control+a": the modifiers to hold,
-  /// then the key.
+  /// A chord such as "Shift+PageDown", "Control+a", "+", or "Control++": the
+  /// modifiers to hold joined by "+", then the final key.
   public static func chord(_ text: String) throws -> [KeyDefinition] {
-    // "+" alone, or a chord ending in "+" ("Shift++"), means the plus key.
-    var parts = text.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
-    if text.hasSuffix("+") {
-      parts.removeLast(2)
-      parts.append("+")
+    guard !text.isEmpty else {
+      throw WebTestError("Malformed key chord \"\(text)\": chord cannot be empty.")
     }
-    guard !parts.isEmpty, !parts.contains(where: \.isEmpty) else {
-      throw WebTestError("Malformed key chord \"\(text)\".")
+    if text == "+" {
+      return [try named("+")]
     }
-    return try parts.map(named)
+    let parts: [String]
+    let endsWithLiteralPlus = text.hasSuffix("++")
+    if endsWithLiteralPlus {
+      let prefix = String(text.dropLast(2))
+      guard !prefix.isEmpty else {
+        throw WebTestError("Malformed key chord \"\(text)\": repeated '+' separator without a modifier.")
+      }
+      let modifierParts = prefix.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
+      guard !modifierParts.contains(where: \.isEmpty) else {
+        throw WebTestError("Malformed key chord \"\(text)\": empty component in modifier sequence.")
+      }
+      parts = modifierParts + ["+"]
+    } else {
+      let split = text.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
+      guard !split.contains(where: \.isEmpty) else {
+        throw WebTestError("Malformed key chord \"\(text)\": trailing or empty key component.")
+      }
+      parts = split
+    }
+    let definitions = try parts.map(named)
+    if endsWithLiteralPlus {
+      for definition in definitions.dropLast() {
+        guard definition.modifier != nil else {
+          throw WebTestError("Malformed key chord \"\(text)\": \"\(definition.key)\" is not a modifier.")
+        }
+      }
+    }
+    return definitions
   }
 }

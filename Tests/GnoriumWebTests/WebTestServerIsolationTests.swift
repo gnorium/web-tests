@@ -1,10 +1,13 @@
+import CryptoKit
 import Foundation
 import Network
 import Testing
+import WebTests
 
-/// Pure configuration, isolation, PID-ownership, stale-sweep, account-cleanup,
-/// and FixtureServer lifecycle invariant tests. Never accesses
-/// `WebTestServer.target` or launches a server/database.
+/// Pure configuration, isolation, PID-ownership, stale-sweep, mail-sink,
+/// form-contract, child-marker, signal-coordination, readiness-deadline,
+/// account-cleanup, and FixtureServer lifecycle invariant tests. Never accesses
+/// `WebTestServer.target` or launches a live Gnorium server/database.
 @Suite("WebTestServer isolation and cleanup invariants")
 struct WebTestServerIsolationTests {
   @Test
@@ -149,6 +152,14 @@ struct WebTestServerIsolationTests {
       "COMPUTORIUM_DISPATCHER_ENABLED": "false",
       "DATABASE_URL": "postgresql://localhost:5432/gnorium_dev",
       "PGDATABASE": "gnorium_dev",
+      "SMTP_HOST": "smtp.gmail.com",
+      "SMTP_PASSWORD": "real-smtp-password",
+      "GOOGLE_CLIENT_ID": "dev-google-client-id",
+      "GOOGLE_CLIENT_SECRET": "dev-google-secret",
+      "APPLE_CLIENT_ID": "com.gnorium.dev",
+      "APPLE_TEAM_ID": "DEVTEAM123",
+      "APPLE_KEY_ID": "DEVKEY1234",
+      "APPLE_PRIVATE_KEY": "dev-apple-private-key",
     ]
     let overrides: [String: String] = [
       "WEB_TESTS_SERVER_COMPUTORIUM_DISPATCHER_ENABLED": "true",
@@ -173,6 +184,9 @@ struct WebTestServerIsolationTests {
       "WEB_TESTS_SERVER_RAZORPAY_SPONSORSHIP_ENABLED": "true",
       "WEB_TESTS_SERVER_GNORIUM_WEB_TESTS_RUN_ID": "spoofed-run-id",
       "WEB_TESTS_SERVER_GNORIUM_RELEASE_ID": "spoofed-release-id",
+      "WEB_TESTS_SERVER_GNORIUM_TEST_MAIL_SINK_DIR": "/tmp/escaped-mail",
+      "WEB_TESTS_SERVER_SMTP_HOST": "smtp.evil.example",
+      "WEB_TESTS_SERVER_APPLE_CLIENT_ID": "com.gnorium.override",
     ]
 
     let effective = WebTestServer.Harness.serveEnvironment(
@@ -182,7 +196,7 @@ struct WebTestServerIsolationTests {
     // Permitted non-isolation override survives.
     #expect(effective["COMPUTORIUM_DISPATCHER_ENABLED"] == "true")
 
-    // Isolation-sensitive settings are pinned last.
+    // Isolation-sensitive settings, mail sink, SMTP stripping, and default single-provider Google are pinned last.
     #expect(effective["POSTGRES_CONNECTION_STRING"] == WebTestServer.Harness.appURL(database))
     #expect(effective["DATABASE_URL"] == nil)
     #expect(effective["PGDATABASE"] == nil)
@@ -196,6 +210,9 @@ struct WebTestServerIsolationTests {
     #expect(effective["GNORIUM_SERVER_URL"] == "http://127.0.0.1:\(port)")
     #expect(effective["QUOTES_SERVICE_URL"] == "http://127.0.0.1:9")
     #expect(effective["QUOTES_API_TOKEN"] == nil)
+    #expect(effective[TestMailSink.environmentKey] == runDir.appendingPathComponent("mail").path)
+    #expect(effective["SMTP_HOST"] == nil)
+    #expect(effective["SMTP_PASSWORD"] == nil)
     #expect(effective["AVATARS_BUCKET"] == nil)
     #expect(effective["AVATARS_DIRECTORY"] == runDir.appendingPathComponent("avatars").path)
     #expect(effective["SENT_IMAGES_BUCKET"] == nil)
@@ -204,6 +221,12 @@ struct WebTestServerIsolationTests {
     #expect(effective["RAZORPAY_SPONSORSHIP_ENABLED"] == "false")
     #expect(effective[WebTestServer.Harness.runIDEnvironmentKey] == runID)
     #expect(effective[WebTestServer.Harness.releaseIDEnvironmentKey] == "web-tests-\(runID)")
+    #expect(effective["GOOGLE_CLIENT_ID"] == WebTestServer.Harness.fixtureGoogleClientID)
+    #expect(effective["GOOGLE_CLIENT_SECRET"] == nil)
+    #expect(effective["APPLE_CLIENT_ID"] == nil)
+    #expect(effective["APPLE_TEAM_ID"] == nil)
+    #expect(effective["APPLE_KEY_ID"] == nil)
+    #expect(effective["APPLE_PRIVATE_KEY"] == nil)
 
     #expect(
       WebTestServer.Harness.validateServeEnvironment(
@@ -215,6 +238,20 @@ struct WebTestServerIsolationTests {
     #expect(
       WebTestServer.Harness.validateServeEnvironment(
         tamperedDB, expectedDatabase: database, expectedPort: port,
+        runDirectory: runDir, runID: runID, quotes: nil) != nil)
+
+    var tamperedMailSink = effective
+    tamperedMailSink[TestMailSink.environmentKey] = "/tmp/other-mail"
+    #expect(
+      WebTestServer.Harness.validateServeEnvironment(
+        tamperedMailSink, expectedDatabase: database, expectedPort: port,
+        runDirectory: runDir, runID: runID, quotes: nil) != nil)
+
+    var leakedSMTP = effective
+    leakedSMTP["SMTP_HOST"] = "smtp.example.com"
+    #expect(
+      WebTestServer.Harness.validateServeEnvironment(
+        leakedSMTP, expectedDatabase: database, expectedPort: port,
         runDirectory: runDir, runID: runID, quotes: nil) != nil)
 
     var tamperedRelease = effective
@@ -235,6 +272,205 @@ struct WebTestServerIsolationTests {
       WebTestServer.Harness.validateServeEnvironment(
         effective, expectedDatabase: database, expectedPort: 8080,
         runDirectory: runDir, runID: runID, quotes: nil) != nil)
+  }
+
+  @Test
+  func serveEnvironmentControlsIdentityProvidersExplicitlyWithoutAmbientLeakage() throws {
+    let runDir = URL(fileURLWithPath: "/tmp/gnorium-web-tests/gnorium_webtests_99_cafe")
+    let database = "gnorium_webtests_99_cafe"
+    let port: UInt16 = 54322
+    let runID = "RUN-ID-PROVIDERS"
+    let ambient: [String: String] = [
+      "GOOGLE_CLIENT_ID": "ambient-google",
+      "GOOGLE_CLIENT_SECRET": "ambient-secret",
+      "APPLE_CLIENT_ID": "com.gnorium.ambient",
+      "APPLE_TEAM_ID": "AMBIENT123",
+      "APPLE_KEY_ID": "AMBIENTKEY",
+      "APPLE_PRIVATE_KEY": "ambient-private-key",
+    ]
+
+    let noneEnv = WebTestServer.Harness.serveEnvironment(
+      base: ambient, overrides: [:], database: database, port: port,
+      runDirectory: runDir, runID: runID, quotes: nil, identityProviders: .none)
+    #expect(noneEnv["GOOGLE_CLIENT_ID"] == nil)
+    #expect(noneEnv["GOOGLE_CLIENT_SECRET"] == nil)
+    #expect(noneEnv["APPLE_CLIENT_ID"] == nil)
+    #expect(
+      WebTestServer.Harness.validateServeEnvironment(
+        noneEnv, expectedDatabase: database, expectedPort: port,
+        runDirectory: runDir, runID: runID, quotes: nil, identityProviders: .none) == nil)
+    #expect(
+      WebTestServer.Harness.validateServeEnvironment(
+        noneEnv, expectedDatabase: database, expectedPort: port,
+        runDirectory: runDir, runID: runID, quotes: nil, identityProviders: .googleOnly) != nil)
+
+    let googleEnv = WebTestServer.Harness.serveEnvironment(
+      base: ambient, overrides: [:], database: database, port: port,
+      runDirectory: runDir, runID: runID, quotes: nil, identityProviders: .googleOnly)
+    #expect(googleEnv["GOOGLE_CLIENT_ID"] == WebTestServer.Harness.fixtureGoogleClientID)
+    #expect(googleEnv["APPLE_CLIENT_ID"] == nil)
+    #expect(
+      WebTestServer.Harness.validateServeEnvironment(
+        googleEnv, expectedDatabase: database, expectedPort: port,
+        runDirectory: runDir, runID: runID, quotes: nil, identityProviders: .googleOnly) == nil)
+
+    let bothEnv = WebTestServer.Harness.serveEnvironment(
+      base: ambient, overrides: [:], database: database, port: port,
+      runDirectory: runDir, runID: runID, quotes: nil, identityProviders: .googleAndApple)
+    #expect(bothEnv["GOOGLE_CLIENT_ID"] == WebTestServer.Harness.fixtureGoogleClientID)
+    #expect(bothEnv["GOOGLE_CLIENT_SECRET"] == nil)
+    #expect(bothEnv["APPLE_CLIENT_ID"] == WebTestServer.Harness.fixtureAppleClientID)
+    #expect(bothEnv["APPLE_TEAM_ID"] == WebTestServer.Harness.fixtureAppleTeamID)
+    #expect(bothEnv["APPLE_KEY_ID"] == WebTestServer.Harness.fixtureAppleKeyID)
+    let encodedKey = try #require(bothEnv["APPLE_PRIVATE_KEY"])
+    #expect(encodedKey != "ambient-private-key")
+    let der = try #require(Data(base64Encoded: encodedKey))
+    _ = try P256.Signing.PrivateKey(derRepresentation: der)
+    #expect(
+      WebTestServer.Harness.validateServeEnvironment(
+        bothEnv, expectedDatabase: database, expectedPort: port,
+        runDirectory: runDir, runID: runID, quotes: nil, identityProviders: .googleAndApple) == nil)
+    #expect(
+      WebTestServer.Harness.validateServeEnvironment(
+        bothEnv, expectedDatabase: database, expectedPort: port,
+        runDirectory: runDir, runID: runID, quotes: nil, identityProviders: .googleOnly) != nil)
+  }
+
+  @Test
+  func testMailSinkPicksUpAtomicMessagesAndExtractsSameOriginVerificationURL() async throws {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("gnorium-mail-sink-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let baseURL = try #require(URL(string: "http://127.0.0.1:54321"))
+    let sink = TestMailSink(directory: dir)
+
+    // `.tmp` staging files are ignored until atomically renamed to `.json`.
+    let staged = TestMailSink.Message(
+      recipient: "target@gnorium.test",
+      subject: "Verify your Gnorium email address",
+      htmlBody: "<a href=\"http://127.0.0.1:54321/auth/verify-email?token=staged\">Verify</a>",
+      plainTextBody: "Open http://127.0.0.1:54321/auth/verify-email?token=staged",
+      createdAt: "2026-12-26T00:00:00Z")
+    let tmpFile = dir.appendingPathComponent("1000-staged.json.tmp")
+    try JSONEncoder().encode(staged).write(to: tmpFile, options: .atomic)
+    #expect(sink.snapshotMessages().isEmpty)
+
+    // Unrelated recipient and cross-origin links are ignored.
+    let otherMessage = TestMailSink.Message(
+      recipient: "someone-else@gnorium.test",
+      subject: "Verify your Gnorium email address",
+      htmlBody: "",
+      plainTextBody: "http://127.0.0.1:54321/auth/verify-email?token=wrong-user",
+      createdAt: "2026-12-26T00:00:01Z")
+    try JSONEncoder().encode(otherMessage).write(
+      to: dir.appendingPathComponent("1001-other.json"), options: .atomic)
+
+    let crossOrigin = TestMailSink.Message(
+      recipient: "target@gnorium.test",
+      subject: "Verify",
+      htmlBody: "<a href=\"https://evil.example/auth/verify-email?token=bad\">Verify</a>",
+      plainTextBody: "https://evil.example/auth/verify-email?token=bad",
+      createdAt: "2026-12-26T00:00:02Z")
+    #expect(TestMailSink.extractVerificationURL(from: crossOrigin, baseURL: baseURL) == nil)
+
+    // HTML-only fallback with `&amp;` entity decoding works cleanly.
+    let htmlOnly = TestMailSink.Message(
+      recipient: "target@gnorium.test",
+      subject: "Verify",
+      htmlBody: "<a href=\"http://127.0.0.1:54321/auth/verify-email?from=mail&amp;token=htmlTok99\">Verify</a>",
+      plainTextBody: "No link here",
+      createdAt: "2026-12-26T00:00:03Z")
+    let extractedHTML = try #require(TestMailSink.extractVerificationURL(from: htmlOnly, baseURL: baseURL))
+    #expect(extractedHTML.absoluteString == "http://127.0.0.1:54321/auth/verify-email?from=mail&token=htmlTok99")
+
+    // Atomic rename makes the real message visible to polling.
+    let realMessage = TestMailSink.Message(
+      recipient: "TARGET@gnorium.test",
+      subject: "Verify your Gnorium email address",
+      htmlBody: "<a href=\"http://127.0.0.1:54321/auth/verify-email?token=realTok42\">Verify</a>",
+      plainTextBody: "The link works once:\nhttp://127.0.0.1:54321/auth/verify-email?token=realTok42",
+      createdAt: "2026-12-26T00:00:04Z")
+    let writer = Task {
+      try await Task.sleep(for: .milliseconds(60))
+      let staging = dir.appendingPathComponent("1002-real.json.tmp")
+      let final = dir.appendingPathComponent("1002-real.json")
+      try JSONEncoder().encode(realMessage).write(to: staging)
+      try FileManager.default.moveItem(at: staging, to: final)
+    }
+    let receivedURL = try await sink.waitForVerificationURL(
+      to: "target@gnorium.test", baseURL: baseURL, timeout: .seconds(2), pollInterval: .milliseconds(15))
+    try await writer.value
+    #expect(receivedURL.absoluteString == "http://127.0.0.1:54321/auth/verify-email?token=realTok42")
+
+    // Missing recipient times out promptly at the monotonic deadline.
+    var didTimeout = false
+    do {
+      _ = try await sink.waitForVerificationURL(
+        to: "missing@gnorium.test", baseURL: baseURL, timeout: .milliseconds(120), pollInterval: .milliseconds(20))
+    } catch {
+      didTimeout = true
+    }
+    #expect(didTimeout)
+  }
+
+  @Test
+  func testAdminPOSTRequestsCarrySameOriginHeadersAndFormParserHandlesBothVerificationModes() throws {
+    let registerURL = try #require(URL(string: "http://127.0.0.1:54321/auth/register"))
+    let request = TestAdmin.makePOSTRequest(
+      url: registerURL,
+      form: [("username", "web_tests_abc"), ("password", "p@ss+1"), ("confirmPassword", "p@ss+1")],
+      cookies: [Cookie(name: "registration_proof", value: "sealed-val", url: registerURL)],
+      accept: "application/json",
+      referer: registerURL)
+    #expect(request.httpMethod == "POST")
+    #expect(request.value(forHTTPHeaderField: "Origin") == "http://127.0.0.1:54321")
+    #expect(request.value(forHTTPHeaderField: "Referer") == "http://127.0.0.1:54321/auth/register")
+    #expect(request.value(forHTTPHeaderField: "Sec-Fetch-Site") == "same-origin")
+    #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
+    #expect(request.value(forHTTPHeaderField: "Cookie") == "registration_proof=sealed-val")
+    let encodedBody = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+    #expect(encodedBody.contains("confirmPassword=p%40ss%2B1"))
+
+    // Step-1 register HTML must not pass second-stage validation.
+    let step1HTML = """
+      <form action="/auth/register" method="POST" novalidate class="register-form">
+        <input value="sealed-tok&amp;1" name="form-token" type="hidden">
+        <input id="email" name="email" type="email">
+      </form>
+      """
+    let step1Form = try #require(TestAdmin.registrationForm(in: step1HTML))
+    #expect(step1Form.hiddenFields["form-token"] == "sealed-tok&1")
+    #expect(TestAdmin.secondStageRegistrationForm(in: step1HTML) == nil)
+
+    // Wave 59 non-consuming confirmation page with navbar sign-out + verify POST form.
+    let confirmHTML = """
+      <form action="/auth/sign-out" method="post"><button type="submit">Sign Out</button></form>
+      <form method="POST" action='/auth/verify-email' class="verify-confirm-form">
+        <input type="hidden" name="token" value="tok_123">
+        <input name="attemptID" type="hidden" value="550E8400-E29B-41D4-A716-446655440000">
+        <button type="submit">Complete verification</button>
+      </form>
+      """
+    let confirmForm = try #require(TestAdmin.verificationConfirmationForm(in: confirmHTML))
+    #expect(confirmForm.action == "/auth/verify-email")
+    #expect(confirmForm.hiddenFields["token"] == "tok_123")
+    #expect(confirmForm.hiddenFields["attemptID"] == "550E8400-E29B-41D4-A716-446655440000")
+
+    // Step-2 register HTML requires all 5 controls and preserves hidden fields such as attemptID.
+    let step2HTML = """
+      <form action="/auth/register" method="POST" class="register-form">
+        <input type="hidden" name="attemptID" value="ATTEMPT-99">
+        <input id="full-name" name="full-name" type="text">
+        <input id="username" name="username" type="text">
+        <input id="password" name="password" type="password">
+        <input id="confirmPassword" name="confirmPassword" type="password">
+        <input id="terms-and-policy" name="terms-and-policy" type="checkbox">
+      </form>
+      """
+    let step2Form = try #require(TestAdmin.secondStageRegistrationForm(in: step2HTML))
+    #expect(step2Form.hiddenFields["attemptID"] == "ATTEMPT-99")
   }
 
   @Test
@@ -333,7 +569,7 @@ struct WebTestServerIsolationTests {
   }
 
   @Test
-  func portLaunchRetryRecoversFromTransientEarlyExitAndStopsOnTimeoutOrExhaustion() {
+  func portLaunchRetryRecoversFromTransientEarlyExitAndStopsOnTimeoutFatalOrExhaustion() {
     var transientAttempts: [Int] = []
     var retries: [String] = []
     let recovered = WebTestServer.Harness.runWithPortRetry(
@@ -379,6 +615,368 @@ struct WebTestServerIsolationTests {
       Issue.record("expected timeout to fail without retrying")
     }
     #expect(timeoutAttempts == 1)
+
+    var fatalAttempts = 0
+    let fatal = WebTestServer.Harness.runWithPortRetry(maxAttempts: 5) {
+      (_) -> WebTestServer.Harness.PortLaunchAttempt<Int> in
+      fatalAttempts += 1
+      return .fatal("marker-write-failed")
+    }
+    if case .failed(let detail) = fatal {
+      #expect(detail == "marker-write-failed")
+    } else {
+      Issue.record("expected fatal failure to abort without retrying")
+    }
+    #expect(fatalAttempts == 1)
+  }
+
+  @Test
+  func trackedChildPersistsMarkerBeforeReadinessPollingAndCleansUpOnMarkerFailure() {
+    func makeRecord(_ pid: Int32) -> WebTestServer.Harness.ProcessRecord {
+      WebTestServer.Harness.ProcessRecord(
+        pid: pid, startTime: "Sat Dec 26 04:00:00 2026",
+        runDirectory: "/tmp/gnorium-web-tests/gnorium_webtests_1_00000001",
+        runID: "RUN-F23", commandTokens: ["gnorium_python.quotes.api:app"])
+    }
+
+    // 1. Replacement retry persists each child's verified identity BEFORE readiness polling.
+    var events: [String] = []
+    var cleanedPIDs: [Int32] = []
+    let retryOutcome = WebTestServer.Harness.runWithPortRetry(maxAttempts: 3) { attempt -> WebTestServer.Harness.PortLaunchAttempt<Int32> in
+      let pid = Int32(5000 + attempt)
+      let tracked = WebTestServer.Harness.runTrackedChildAttempt(
+        launch: { () -> Int32 in
+          events.append("launch:\(pid)")
+          return pid
+        },
+        isRunning: { _ in true },
+        captureRecord: { makeRecord($0) },
+        persistRecord: { record in
+          events.append("persist:\(record?.pid ?? 0)")
+        },
+        pollReadiness: { child, _ in
+          events.append("poll:\(child)")
+          return attempt == 1 ? .processExited(1) : .ready
+        },
+        cleanupChild: { child in
+          cleanedPIDs.append(child)
+          events.append("cleanup:\(child)")
+        },
+        onReady: { child, _ in child },
+        exitDetail: { "exit-\($0)" },
+        timeoutDetail: { "timeout" })
+      switch tracked {
+      case .ready(let winningPID): return .ready(winningPID)
+      case .exitedBeforeReady(let detail): return .exitedBeforeReady(detail)
+      case .timedOut(let detail): return .timedOut(detail)
+      case .fatal(let detail): return .fatal(detail)
+      }
+    }
+    if case .ready(let winningPID) = retryOutcome {
+      #expect(winningPID == 5002)
+    } else {
+      Issue.record("expected second attempt to succeed")
+    }
+    #expect(cleanedPIDs == [5001])
+    #expect(events == [
+      "launch:5001", "persist:5001", "poll:5001", "cleanup:5001", "persist:0",
+      "launch:5002", "persist:5002", "poll:5002",
+    ])
+
+    // 2. Marker-write failure terminates owned child immediately without polling readiness.
+    var polledAfterWriteFailure = false
+    var cleanedOnWriteFailure: [Int32] = []
+    let writeFailure = WebTestServer.Harness.runTrackedChildAttempt(
+      launch: { Int32(6001) },
+      isRunning: { _ in true },
+      captureRecord: { makeRecord($0) },
+      persistRecord: { record in
+        if record != nil { throw WebTestError("simulated ENOSPC") }
+      },
+      pollReadiness: { _, _ in
+        polledAfterWriteFailure = true
+        return .ready
+      },
+      cleanupChild: { cleanedOnWriteFailure.append($0) },
+      onReady: { child, _ in child },
+      exitDetail: { "exit-\($0)" },
+      timeoutDetail: { "timeout" })
+    if case .fatal(let detail) = writeFailure {
+      #expect(detail.contains("6001"))
+    } else {
+      Issue.record("expected marker write failure to return .fatal")
+    }
+    #expect(!polledAfterWriteFailure)
+    #expect(cleanedOnWriteFailure == [6001])
+  }
+
+  @Test
+  func lifecycleCoordinatorSerializesSignalShutdownWithInFlightDatabaseCreation() throws {
+    let dbName = "gnorium_webtests_77_abcd1234"
+    let sampleMarker = WebTestServer.Harness.RunMarker(
+      runID: "RUN-F24", databaseName: dbName, databaseCreated: true,
+      hostName: "host.local", clusterEndpoint: "localhost:5432",
+      runDirectory: "/tmp/gnorium-web-tests/\(dbName)", ownerPID: 77,
+      ownerStartTime: "Sat Dec 26 04:00:00 2026", retained: false, server: nil, quotes: nil)
+
+    // 1. Signal arriving while CREATE DATABASE is in-flight waits for marker & registration, then drops DB.
+    let coordinator = WebTestServer.Harness.LifecycleCoordinator()
+    let enteredCreate = DispatchSemaphore(value: 0)
+    let allowCreateFinish = DispatchSemaphore(value: 0)
+    let shutdownEntered = DispatchSemaphore(value: 0)
+    let shutdownDone = DispatchSemaphore(value: 0)
+
+    final class Recorder: @unchecked Sendable {
+      private let lock = NSLock()
+      private var _events: [String] = []
+      private var _droppedByShutdown: String? = nil
+      private var _teardownCalls = 0
+      func add(_ event: String) { lock.withLock { _events.append(event) } }
+      func recordShutdown(name: String?) {
+        lock.withLock {
+          _teardownCalls += 1
+          _droppedByShutdown = name
+          _events.append("shutdown:drop:\(name ?? "nil")")
+        }
+      }
+      var events: [String] { lock.withLock { _events } }
+      var droppedByShutdown: String? { lock.withLock { _droppedByShutdown } }
+      var teardownCalls: Int { lock.withLock { _teardownCalls } }
+    }
+    let recorder = Recorder()
+
+    let creatorDone = DispatchSemaphore(value: 0)
+    final class OutcomeBox: @unchecked Sendable {
+      private let lock = NSLock()
+      private var _outcome: WebTestServer.Harness.LifecycleCoordinator.DatabaseCreationOutcome?
+      func set(_ value: WebTestServer.Harness.LifecycleCoordinator.DatabaseCreationOutcome?) {
+        lock.withLock { _outcome = value }
+      }
+      var outcome: WebTestServer.Harness.LifecycleCoordinator.DatabaseCreationOutcome? {
+        lock.withLock { _outcome }
+      }
+    }
+    let outcomeBox = OutcomeBox()
+
+    DispatchQueue.global().async {
+      outcomeBox.set(try? coordinator.createAndRegisterDatabase(
+        name: dbName,
+        createDatabase: {
+          recorder.add("create:start")
+          enteredCreate.signal()
+          allowCreateFinish.wait()
+          recorder.add("create:done")
+        },
+        makeMarker: { sampleMarker },
+        persistMarker: { _ in recorder.add("marker:persisted") },
+        dropDatabaseImmediately: { recorder.add("immediate-drop:\($0)") }))
+      creatorDone.signal()
+    }
+
+    #expect(enteredCreate.wait(timeout: .now() + .seconds(2)) == .success)
+
+    // Trigger signal shutdown while CREATE DATABASE is still running.
+    DispatchQueue.global().async {
+      shutdownEntered.signal()
+      coordinator.runShutdown { _, name, _, _ in
+        recorder.recordShutdown(name: name)
+      }
+      shutdownDone.signal()
+    }
+
+    #expect(shutdownEntered.wait(timeout: .now() + .seconds(2)) == .success)
+    // Shutdown MUST still be blocked waiting on in-flight database creation.
+    #expect(shutdownDone.wait(timeout: .now() + .milliseconds(80)) == .timedOut)
+
+    allowCreateFinish.signal()
+    #expect(creatorDone.wait(timeout: .now() + .seconds(2)) == .success)
+    #expect(shutdownDone.wait(timeout: .now() + .seconds(2)) == .success)
+
+    #expect(outcomeBox.outcome == .abortedByShutdown)
+    #expect(recorder.droppedByShutdown == dbName)
+    #expect(recorder.teardownCalls == 1)
+    #expect(recorder.events == ["create:start", "create:done", "marker:persisted", "shutdown:drop:\(dbName)"])
+
+    // 2. Marker-write failure right after CREATE DATABASE drops immediately while ownership is known.
+    let failCoord = WebTestServer.Harness.LifecycleCoordinator()
+    var immediateDrops: [String] = []
+    var threw = false
+    do {
+      _ = try failCoord.createAndRegisterDatabase(
+        name: dbName,
+        createDatabase: {},
+        makeMarker: { sampleMarker },
+        persistMarker: { _ in throw WebTestError("disk full") },
+        dropDatabaseImmediately: { immediateDrops.append($0) })
+    } catch {
+      threw = true
+    }
+    #expect(threw)
+    #expect(immediateDrops == [dbName])
+    var shutdownSeenDB: String? = "sentinel"
+    failCoord.runShutdown { _, name, _, _ in shutdownSeenDB = name }
+    #expect(shutdownSeenDB == nil)
+
+    // 3. Shutdown requested before creation starts prevents CREATE DATABASE from running.
+    let preShutdownCoord = WebTestServer.Harness.LifecycleCoordinator()
+    preShutdownCoord.runShutdown { _, _, _, _ in }
+    var ranCreate = false
+    let preOutcome = try preShutdownCoord.createAndRegisterDatabase(
+      name: dbName,
+      createDatabase: { ranCreate = true },
+      makeMarker: { sampleMarker },
+      persistMarker: { _ in },
+      dropDatabaseImmediately: { _ in })
+    #expect(!ranCreate)
+    #expect(preOutcome == .abortedByShutdown)
+
+    // 4. A second concurrent signal waits until in-flight teardown completes instead of returning early.
+    let concurrentCoord = WebTestServer.Harness.LifecycleCoordinator()
+    let enteredTeardown = DispatchSemaphore(value: 0)
+    let allowTeardownFinish = DispatchSemaphore(value: 0)
+    let firstDone = DispatchSemaphore(value: 0)
+    let secondDone = DispatchSemaphore(value: 0)
+    final class Counter: @unchecked Sendable {
+      private let lock = NSLock()
+      private var _count = 0
+      func increment() { lock.withLock { _count += 1 } }
+      var count: Int { lock.withLock { _count } }
+    }
+    let teardownCounter = Counter()
+    DispatchQueue.global().async {
+      concurrentCoord.runShutdown { _, _, _, _ in
+        teardownCounter.increment()
+        enteredTeardown.signal()
+        allowTeardownFinish.wait()
+      }
+      firstDone.signal()
+    }
+    #expect(enteredTeardown.wait(timeout: .now() + .seconds(2)) == .success)
+    DispatchQueue.global().async {
+      concurrentCoord.runShutdown { _, _, _, _ in
+        teardownCounter.increment()
+      }
+      secondDone.signal()
+    }
+    #expect(secondDone.wait(timeout: .now() + .milliseconds(80)) == .timedOut)
+    allowTeardownFinish.signal()
+    #expect(firstDone.wait(timeout: .now() + .seconds(2)) == .success)
+    #expect(secondDone.wait(timeout: .now() + .seconds(2)) == .success)
+    #expect(teardownCounter.count == 1)
+  }
+
+  @Test
+  func waitUntilServingEnforcesMonotonicDeadlineAgainstTricklingResponses() async throws {
+    let queue = DispatchQueue(label: "web-tests.trickle-server")
+    let parameters = NWParameters.tcp
+    parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+    let listener = try NWListener(using: parameters)
+    final class TrickleState: @unchecked Sendable {
+      private let lock = NSLock()
+      private var stopped = false
+      private var connections: [NWConnection] = []
+      func register(_ conn: NWConnection) -> Bool {
+        lock.withLock {
+          if stopped { return false }
+          connections.append(conn)
+          return true
+        }
+      }
+      var isStopped: Bool { lock.withLock { stopped } }
+      func stopAll() {
+        let active = lock.withLock { () -> [NWConnection] in
+          stopped = true
+          defer { connections.removeAll() }
+          return connections
+        }
+        for conn in active { conn.forceCancel() }
+      }
+    }
+    let trickleState = TrickleState()
+    listener.newConnectionHandler = { connection in
+      guard trickleState.register(connection) else {
+        connection.forceCancel()
+        return
+      }
+      connection.start(queue: queue)
+      connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { _, _, _, _ in
+        let header = Data("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 100000\r\n\r\n".utf8)
+        connection.send(content: header, completion: .contentProcessed { _ in
+          Self.trickleByte(on: connection, queue: queue, isStopped: { trickleState.isStopped })
+        })
+      }
+    }
+    let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
+      let once = ResumeOnce()
+      listener.stateUpdateHandler = { state in
+        switch state {
+        case .ready:
+          if once.claim() { continuation.resume(returning: listener.port?.rawValue ?? 0) }
+        case .failed(let error):
+          if once.claim() { continuation.resume(throwing: error) }
+        case .cancelled:
+          if once.claim() { continuation.resume(throwing: CancellationError()) }
+        default:
+          break
+        }
+      }
+      listener.start(queue: queue)
+    }
+    defer {
+      trickleState.stopAll()
+      listener.cancel()
+    }
+
+    let healthURL = try #require(URL(string: "http://127.0.0.1:\(port)/health"))
+
+    // 1. Trickling 1 byte every 40ms evades the 5s per-request timeout, yet
+    //    waitUntilServing MUST abort promptly at its 450ms monotonic deadline.
+    let start = ContinuousClock.now
+    let timeoutOutcome: WebTestServer.Harness.ReadinessOutcome = await withCheckedContinuation { continuation in
+      DispatchQueue.global(qos: .userInitiated).async {
+        let outcome = WebTestServer.Harness.waitUntilServing(
+          healthURL,
+          isProcessRunning: { true },
+          terminationStatus: { 0 },
+          timeout: .milliseconds(450),
+          pollInterval: .milliseconds(50),
+          requestTimeout: 5,
+          validate: { _, _, _ in true })
+        continuation.resume(returning: outcome)
+      }
+    }
+    let elapsed = ContinuousClock.now - start
+    #expect(timeoutOutcome == .timedOut)
+    #expect(elapsed < .seconds(2), "trickling response outlived monotonic deadline: \(elapsed)")
+
+    // 2. Child exit mid-trickle returns `.processExited` immediately without waiting out the deadline.
+    final class RunningFlag: @unchecked Sendable {
+      private let lock = NSLock()
+      private var running = true
+      var isRunning: Bool { lock.withLock { running } }
+      func markExited() { lock.withLock { running = false } }
+    }
+    let flag = RunningFlag()
+    DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(150)) {
+      flag.markExited()
+    }
+    let exitStart = ContinuousClock.now
+    let exitOutcome: WebTestServer.Harness.ReadinessOutcome = await withCheckedContinuation { continuation in
+      DispatchQueue.global(qos: .userInitiated).async {
+        let outcome = WebTestServer.Harness.waitUntilServing(
+          healthURL,
+          isProcessRunning: { flag.isRunning },
+          terminationStatus: { 42 },
+          timeout: .seconds(10),
+          pollInterval: .milliseconds(50),
+          requestTimeout: 5,
+          validate: { _, _, _ in true })
+        continuation.resume(returning: outcome)
+      }
+    }
+    let exitElapsed = ContinuousClock.now - exitStart
+    #expect(exitOutcome == .processExited(42))
+    #expect(exitElapsed < .seconds(2), "process exit was delayed by trickling request: \(exitElapsed)")
   }
 
   @Test
@@ -583,27 +1181,179 @@ struct WebTestServerIsolationTests {
       idleTimeout: 30)
     defer { server.stop() }
 
-    // 1. Send a valid HTTP request split across tiny 1–2 byte TCP chunks.
+    // 1. Send a valid HTTP request split across tiny 1–2 byte TCP chunks under one deadline.
     let splitResponse = try await Self.sendChunkedHTTP(
       port: server.port,
-      chunks: ["G", "E", "T ", "/sp", "lit", " HTTP/1.1\r\n", "Host: 127.0.0.1\r\n", "\r", "\n"])
+      chunks: ["G", "E", "T ", "/sp", "lit", " HTTP/1.1\r\n", "Host: 127.0.0.1\r\n", "\r", "\n"],
+      deadline: ContinuousClock.now + .seconds(5))
     #expect(splitResponse.contains("HTTP/1.1 200 OK"), "response: \(splitResponse)")
     #expect(splitResponse.hasSuffix("ok-split"), "response: \(splitResponse)")
 
-    // 2. Open a silent connection that sends nothing; stop() must cancel it.
+    // 2. Open a silent connection that sends nothing; stop() must cancel it AND
+    //    the peer must observe real wire-level EOF or a terminal connection error.
     let silent = NWConnection(
       host: "127.0.0.1", port: NWEndpoint.Port(rawValue: server.port)!, using: .tcp)
     let clientQueue = DispatchQueue(label: "web-tests.fixture-silent-client")
-    try await Self.waitForReady(silent, queue: clientQueue)
     defer { silent.cancel() }
+    try await Self.waitForReady(silent, queue: clientQueue, deadline: ContinuousClock.now + .seconds(5))
 
-    for _ in 0..<40 where server.activeConnectionCount == 0 {
+    let activeDeadline = ContinuousClock.now + .seconds(2)
+    while server.activeConnectionCount == 0 && ContinuousClock.now < activeDeadline {
       try await Task.sleep(for: .milliseconds(25))
     }
     #expect(server.activeConnectionCount >= 1)
 
     server.stop()
     #expect(server.activeConnectionCount == 0)
+
+    let closeOutcome = try await Self.waitForPeerCloseOrTerminalError(
+      on: silent, queue: clientQueue, deadline: ContinuousClock.now + .seconds(3))
+    #expect(closeOutcome.observedPeerTermination)
+  }
+
+  @Test
+  func fixtureServerAbortsBackpressuredResponseAtDeadlineAndVerifiesPeerTermination() async throws {
+    // 24 MB exceeds loopback TCP send+receive socket buffers, forcing backpressure
+    // until the client drains or FixtureServer's response deadline cancels the socket.
+    let payloadSize = 24 * 1024 * 1024
+    let server = try await FixtureServer(
+      files: ["/large": .init(contentType: "application/octet-stream", body: Data(repeating: 0x41, count: payloadSize))],
+      idleTimeout: 5,
+      responseTimeout: 0.35)
+    defer { server.stop() }
+
+    let client = NWConnection(
+      host: "127.0.0.1", port: NWEndpoint.Port(rawValue: server.port)!, using: .tcp)
+    let queue = DispatchQueue(label: "web-tests.fixture-backpressure-client")
+    defer { client.cancel() }
+
+    let requestDeadline = ContinuousClock.now + .seconds(5)
+    try await Self.waitForReady(client, queue: queue, deadline: requestDeadline)
+    try await Self.send(
+      Data("GET /large HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".utf8),
+      on: client, queue: queue, deadline: requestDeadline)
+
+    // Deliberately do NOT read while FixtureServer's 350ms response deadline fires.
+    let expireDeadline = ContinuousClock.now + .seconds(4)
+    while server.activeConnectionCount > 0 && ContinuousClock.now < expireDeadline {
+      try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(server.activeConnectionCount == 0, "backpressured connection outlived response deadline")
+
+    // Independently verify the peer observed wire-level termination (terminal error
+    // or truncated EOF well short of the full 24 MB body).
+    let outcome = try await Self.waitForPeerCloseOrTerminalError(
+      on: client, queue: queue, deadline: ContinuousClock.now + .seconds(5))
+    #expect(outcome.observedPeerTermination)
+    #expect(outcome.bytesReceived < payloadSize, "expected aborted transfer, received \(outcome.bytesReceived) bytes")
+  }
+
+  @Test
+  func nwConnectionHelpersEnforceMonotonicDeadlineAndTaskCancellation() async throws {
+    // Start an accepting loopback peer that never writes and never closes.
+    let serverQueue = DispatchQueue(label: "web-tests.silent-peer")
+    let parameters = NWParameters.tcp
+    parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+    let listener = try NWListener(using: parameters)
+    final class PeerConnections: @unchecked Sendable {
+      private let lock = NSLock()
+      private var list: [NWConnection] = []
+      func add(_ c: NWConnection) { lock.withLock { list.append(c) } }
+      func closeAll() {
+        let copy = lock.withLock { () -> [NWConnection] in defer { list.removeAll() }; return list }
+        for c in copy { c.forceCancel() }
+      }
+    }
+    let peerConnections = PeerConnections()
+    listener.newConnectionHandler = { conn in
+      peerConnections.add(conn)
+      conn.start(queue: serverQueue)
+    }
+    let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
+      let once = ResumeOnce()
+      listener.stateUpdateHandler = { state in
+        switch state {
+        case .ready:
+          if once.claim() { continuation.resume(returning: listener.port?.rawValue ?? 0) }
+        case .failed(let error):
+          if once.claim() { continuation.resume(throwing: error) }
+        case .cancelled:
+          if once.claim() { continuation.resume(throwing: CancellationError()) }
+        default:
+          break
+        }
+      }
+      listener.start(queue: serverQueue)
+    }
+    defer {
+      peerConnections.closeAll()
+      listener.cancel()
+    }
+
+    // 1. Monotonic deadline terminates receive loop promptly against an unresponsive peer.
+    let clientQueue = DispatchQueue(label: "web-tests.deadline-helper-client")
+    let timedClient = NWConnection(
+      host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+    defer { timedClient.cancel() }
+    let deadlineStart = ContinuousClock.now
+    let shortDeadline = deadlineStart + .milliseconds(300)
+    try await Self.waitForReady(timedClient, queue: clientQueue, deadline: shortDeadline)
+    var timedOut = false
+    do {
+      _ = try await Self.receiveUntilEOF(on: timedClient, queue: clientQueue, deadline: shortDeadline)
+    } catch {
+      timedOut = true
+    }
+    #expect(timedOut)
+    #expect(ContinuousClock.now - deadlineStart < .seconds(2))
+
+    // 2. Task cancellation cancels the underlying NWConnection immediately.
+    let cancelledClient = NWConnection(
+      host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+    defer { cancelledClient.cancel() }
+    try await Self.waitForReady(cancelledClient, queue: clientQueue, deadline: ContinuousClock.now + .seconds(3))
+    let cancelStart = ContinuousClock.now
+    let receiveTask = Task {
+      try await Self.receiveUntilEOF(
+        on: cancelledClient, queue: clientQueue, deadline: ContinuousClock.now + .seconds(30))
+    }
+    try await Task.sleep(for: .milliseconds(80))
+    receiveTask.cancel()
+    var caughtCancellation = false
+    do {
+      _ = try await receiveTask.value
+    } catch is CancellationError {
+      caughtCancellation = true
+    } catch {
+      // Underlying NWConnection.cancel() can also surface POSIX ECANCELED.
+      caughtCancellation = true
+    }
+    #expect(caughtCancellation)
+    #expect(ContinuousClock.now - cancelStart < .seconds(2))
+  }
+
+  // MARK: - Deadline-Bounded & Cancellable NWConnection Helpers (F26, F27)
+
+  private static func trickleByte(
+    on connection: NWConnection,
+    queue: DispatchQueue,
+    isStopped: @escaping @Sendable () -> Bool
+  ) {
+    guard !isStopped() else {
+      connection.forceCancel()
+      return
+    }
+    connection.send(
+      content: Data("x".utf8),
+      completion: .contentProcessed { error in
+        guard error == nil, !isStopped() else {
+          connection.forceCancel()
+          return
+        }
+        queue.asyncAfter(deadline: .now() + .milliseconds(40)) {
+          Self.trickleByte(on: connection, queue: queue, isStopped: isStopped)
+        }
+      })
   }
 
   private final class ResumeOnce: @unchecked Sendable {
@@ -618,59 +1368,254 @@ struct WebTestServerIsolationTests {
     }
   }
 
-  private static func waitForReady(_ connection: NWConnection, queue: DispatchQueue) async throws {
-    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-      let once = ResumeOnce()
-      connection.stateUpdateHandler = { state in
-        switch state {
-        case .ready:
-          if once.claim() { continuation.resume() }
-        case .failed(let error):
-          if once.claim() { continuation.resume(throwing: error) }
-        case .cancelled:
-          if once.claim() { continuation.resume(throwing: CancellationError()) }
-        default:
-          break
+  /// Single-resume, cancellation-safe continuation + deadline gate eliminating
+  /// any window between `onCancel` and `withCheckedThrowingContinuation` install.
+  private final class OperationGate<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, any Error>?
+    private var pendingResult: Result<Value, any Error>?
+    private var finished = false
+    private var timer: DispatchWorkItem?
+
+    func install(_ continuation: CheckedContinuation<Value, any Error>) {
+      let immediate: Result<Value, any Error>? = lock.withLock {
+        if let pending = pendingResult {
+          pendingResult = nil
+          return pending
         }
+        self.continuation = continuation
+        return nil
       }
-      connection.start(queue: queue)
+      if let immediate {
+        continuation.resume(with: immediate)
+      }
+    }
+
+    @discardableResult
+    func setTimer(_ work: DispatchWorkItem?) -> Bool {
+      let (installed, oldTimer): (Bool, DispatchWorkItem?) = lock.withLock {
+        if finished { return (false, nil) }
+        let prev = timer
+        timer = work
+        return (true, prev)
+      }
+      oldTimer?.cancel()
+      if !installed { work?.cancel() }
+      return installed
+    }
+
+    func finish(_ result: Result<Value, any Error>) {
+      let (cont, oldTimer): (CheckedContinuation<Value, any Error>?, DispatchWorkItem?) = lock.withLock {
+        guard !finished else { return (nil, nil) }
+        finished = true
+        let prevTimer = timer
+        timer = nil
+        if let c = continuation {
+          continuation = nil
+          return (c, prevTimer)
+        }
+        pendingResult = result
+        return (nil, prevTimer)
+      }
+      oldTimer?.cancel()
+      cont?.resume(with: result)
     }
   }
 
-  private static func sendChunkedHTTP(port: UInt16, chunks: [String]) async throws -> String {
+  private struct PeerTerminationOutcome: Sendable {
+    let observedPeerTermination: Bool
+    let bytesReceived: Int
+  }
+
+  private static func dispatchRemaining(until deadline: ContinuousClock.Instant) -> DispatchTimeInterval? {
+    let remaining = deadline - ContinuousClock.now
+    guard remaining > .zero else { return nil }
+    let (seconds, attoseconds) = remaining.components
+    let millis = seconds.multipliedReportingOverflow(by: 1000)
+    if millis.overflow { return .seconds(3600) }
+    let extraMillis = attoseconds / 1_000_000_000_000_000
+    let total = millis.partialValue.addingReportingOverflow(extraMillis)
+    if total.overflow { return .seconds(3600) }
+    return .milliseconds(Int(min(Int64(3_600_000), max(1, total.partialValue))))
+  }
+
+  private static func waitForReady(
+    _ connection: NWConnection, queue: DispatchQueue, deadline: ContinuousClock.Instant
+  ) async throws {
+    try Task.checkCancellation()
+    guard let remaining = dispatchRemaining(until: deadline) else {
+      connection.forceCancel()
+      throw WebTestError("NWConnection readiness deadline expired before connect.")
+    }
+    let gate = OperationGate<Void>()
+    final class WaitingBox: @unchecked Sendable {
+      private let lock = NSLock()
+      private var text: String?
+      func set(_ value: String) { lock.withLock { text = value } }
+      var current: String? { lock.withLock { text } }
+    }
+    let waitingBox = WaitingBox()
+
+    try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+        gate.install(continuation)
+        let timer = DispatchWorkItem {
+          connection.stateUpdateHandler = nil
+          connection.forceCancel()
+          let waiting = waitingBox.current.map { " (stuck waiting: \($0))" } ?? ""
+          gate.finish(.failure(WebTestError("NWConnection timed out before becoming ready\(waiting).")))
+        }
+        guard gate.setTimer(timer) else { return }
+        queue.asyncAfter(deadline: .now() + remaining, execute: timer)
+        connection.stateUpdateHandler = { state in
+          switch state {
+          case .ready:
+            connection.stateUpdateHandler = nil
+            gate.finish(.success(()))
+          case .waiting(let error):
+            waitingBox.set("\(error)")
+          case .failed(let error):
+            connection.stateUpdateHandler = nil
+            gate.finish(.failure(error))
+          case .cancelled:
+            connection.stateUpdateHandler = nil
+            gate.finish(.failure(CancellationError()))
+          default:
+            break
+          }
+        }
+        connection.start(queue: queue)
+      }
+    } onCancel: {
+      connection.stateUpdateHandler = nil
+      connection.forceCancel()
+      gate.finish(.failure(CancellationError()))
+    }
+  }
+
+  private static func send(
+    _ data: Data, on connection: NWConnection, queue: DispatchQueue, deadline: ContinuousClock.Instant
+  ) async throws {
+    try Task.checkCancellation()
+    guard let remaining = dispatchRemaining(until: deadline) else {
+      connection.forceCancel()
+      throw WebTestError("NWConnection send deadline expired.")
+    }
+    let gate = OperationGate<Void>()
+    try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+        gate.install(continuation)
+        let timer = DispatchWorkItem {
+          connection.forceCancel()
+          gate.finish(.failure(WebTestError("NWConnection send timed out.")))
+        }
+        guard gate.setTimer(timer) else { return }
+        queue.asyncAfter(deadline: .now() + remaining, execute: timer)
+        connection.send(
+          content: data,
+          completion: .contentProcessed { error in
+            if let error {
+              gate.finish(.failure(error))
+            } else {
+              gate.finish(.success(()))
+            }
+          })
+      }
+    } onCancel: {
+      connection.forceCancel()
+      gate.finish(.failure(CancellationError()))
+    }
+  }
+
+  private static func receiveChunk(
+    on connection: NWConnection,
+    maximumLength: Int = 65536,
+    queue: DispatchQueue,
+    deadline: ContinuousClock.Instant
+  ) async throws -> (Data?, Bool) {
+    try Task.checkCancellation()
+    guard let remaining = dispatchRemaining(until: deadline) else {
+      connection.forceCancel()
+      throw WebTestError("NWConnection receive deadline expired.")
+    }
+    let gate = OperationGate<(Data?, Bool)>()
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Data?, Bool), any Error>) in
+        gate.install(continuation)
+        let timer = DispatchWorkItem {
+          connection.forceCancel()
+          gate.finish(.failure(WebTestError("NWConnection receive timed out waiting for peer.")))
+        }
+        guard gate.setTimer(timer) else { return }
+        queue.asyncAfter(deadline: .now() + remaining, execute: timer)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: maximumLength) { data, _, isComplete, error in
+          if let error {
+            gate.finish(.failure(error))
+          } else {
+            gate.finish(.success((data, isComplete)))
+          }
+        }
+      }
+    } onCancel: {
+      connection.forceCancel()
+      gate.finish(.failure(CancellationError()))
+    }
+  }
+
+  private static func receiveUntilEOF(
+    on connection: NWConnection, queue: DispatchQueue, deadline: ContinuousClock.Instant
+  ) async throws -> Data {
+    var received = Data()
+    while true {
+      let (chunk, isComplete) = try await receiveChunk(
+        on: connection, queue: queue, deadline: deadline)
+      if let chunk { received.append(chunk) }
+      if isComplete { return received }
+    }
+  }
+
+  /// Independently drains any buffered bytes until the peer delivers EOF or a
+  /// terminal transport error (e.g. `ECONNRESET`), throwing if `deadline` expires.
+  private static func waitForPeerCloseOrTerminalError(
+    on connection: NWConnection, queue: DispatchQueue, deadline: ContinuousClock.Instant
+  ) async throws -> PeerTerminationOutcome {
+    var totalBytes = 0
+    while true {
+      do {
+        let (chunk, isComplete) = try await receiveChunk(
+          on: connection, queue: queue, deadline: deadline)
+        if let chunk { totalBytes += chunk.count }
+        if isComplete {
+          return PeerTerminationOutcome(observedPeerTermination: true, bytesReceived: totalBytes)
+        }
+      } catch let error as WebTestError {
+        // Our own local receive deadline expired — peer did NOT close.
+        throw error
+      } catch is CancellationError {
+        throw CancellationError()
+      } catch {
+        // Terminal transport error (e.g., ECONNRESET / broken pipe) proves peer closure.
+        return PeerTerminationOutcome(observedPeerTermination: true, bytesReceived: totalBytes)
+      }
+    }
+  }
+
+  private static func sendChunkedHTTP(
+    port: UInt16, chunks: [String], deadline: ContinuousClock.Instant
+  ) async throws -> String {
     let connection = NWConnection(
       host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
     let queue = DispatchQueue(label: "web-tests.fixture-split-client")
     defer { connection.cancel() }
 
-    try await waitForReady(connection, queue: queue)
+    try await waitForReady(connection, queue: queue, deadline: deadline)
 
     for chunk in chunks {
-      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-        connection.send(
-          content: Data(chunk.utf8),
-          completion: .contentProcessed { error in
-            if let error { continuation.resume(throwing: error) } else { continuation.resume() }
-          })
-      }
+      try await send(Data(chunk.utf8), on: connection, queue: queue, deadline: deadline)
       try await Task.sleep(for: .milliseconds(10))
     }
 
-    var received = Data()
-    while true {
-      let (chunk, isComplete) = try await withCheckedThrowingContinuation {
-        (continuation: CheckedContinuation<(Data?, Bool), any Error>) in
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, complete, error in
-          if let error {
-            continuation.resume(throwing: error)
-          } else {
-            continuation.resume(returning: (data, complete))
-          }
-        }
-      }
-      if let chunk { received.append(chunk) }
-      if isComplete { break }
-    }
+    let received = try await receiveUntilEOF(on: connection, queue: queue, deadline: deadline)
     return String(decoding: received, as: UTF8.self)
   }
 }

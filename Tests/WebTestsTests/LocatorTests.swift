@@ -84,7 +84,7 @@ struct LocatorTests {
         <button id="under" onclick="this.textContent = 'hit'">Under</button>
         <div id="veil" style="position:fixed; inset:0; background:rgb(0 0 0 / 0.2)"></div>
         """)
-      page.defaultTimeout = .milliseconds(600)
+      page.defaultTimeout = .milliseconds(1000)
       do {
         try await page.locator("#under").click()
         Issue.record("the click went through the overlay")
@@ -100,7 +100,7 @@ struct LocatorTests {
   func strictModeRefusesAmbiguousActions(engine: BrowserEngine) async throws {
     try await withPage(engine, configuration) { page in
       try await page.setContent("<button>One</button><button>Two</button>")
-      page.defaultTimeout = .milliseconds(300)
+      page.defaultTimeout = .milliseconds(800)
       do {
         try await page.getByRole(.button).click()
         Issue.record("an ambiguous click went through")

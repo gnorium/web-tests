@@ -59,7 +59,9 @@ func poll(
     } catch let error as JavaScriptError where error.isTransient {
       actual = "the page was navigating"
     } catch let error as WebTestError where deadline.hasPassed || deadline.remaining <= .milliseconds(25) {
-      actual = error.message
+      if actual == "nothing was read" {
+        actual = error.message
+      }
     }
     let sleepBudget = deadline.remaining
     if sleepBudget <= .zero {
@@ -162,7 +164,15 @@ public struct LocatorAssertions: Sendable {
   public func toBeChecked(_ checked: Bool = true) async throws {
     try await check("toBeChecked(\(checked))") { result in
       guard result["count"].int == 1 else { return .resolutionError(Locator.stateText(result)) }
-      return .matched(result["checked"].bool == checked, actual: Self.describe(result, "checked"))
+      let envelope = result["checked"]
+      guard envelope["kind"].string == "ok", let actual = envelope["value"].bool else {
+        let reason = envelope["reason"].string
+          ?? "\(result["description"].string ?? "the element") does not support checked state"
+        return .resolutionError(reason)
+      }
+      return .matched(
+        actual == checked,
+        actual: "\(result["description"].string ?? "the element") has checked = \(actual)")
     }
   }
 
@@ -241,7 +251,12 @@ public struct LocatorAssertions: Sendable {
   public func toHaveValue(_ value: String) async throws {
     try await check("toHaveValue(\(JSONValue.quoted(value)))") { result in
       guard result["count"].int == 1 else { return .resolutionError(Locator.stateText(result)) }
-      let actual = result["value"].string ?? ""
+      let envelope = result["value"]
+      guard envelope["kind"].string == "ok", let actual = envelope["value"].string else {
+        let reason = envelope["reason"].string
+          ?? "\(result["description"].string ?? "the element") does not support input value"
+        return .resolutionError(reason)
+      }
       return .matched(actual == value, actual: "its value is \(JSONValue.quoted(actual))")
     }
   }

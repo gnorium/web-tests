@@ -125,9 +125,10 @@ public func withPage(
 ) async throws {
   try configuration.requireEngine(engine, sourceLocation: sourceLocation)
 
+  let launchOptions = Browser.LaunchOptions.fromEnvironment()
   var browser: Browser
   do {
-    browser = try await BrowserPool.shared.browser(engine)
+    browser = try await BrowserPool.shared.browser(engine, options: launchOptions)
   } catch let error as BrowserUnavailable {
     try Test.cancel("\(error)", sourceLocation: sourceLocation)
   }
@@ -139,9 +140,9 @@ public func withPage(
     try Test.cancel("\(error)", sourceLocation: sourceLocation)
   } catch {
     if !browser.driver.isHealthy {
-      await BrowserPool.shared.evict(engine, browser: browser)
+      await BrowserPool.shared.evict(engine, options: launchOptions, browser: browser)
       do {
-        browser = try await BrowserPool.shared.browser(engine)
+        browser = try await BrowserPool.shared.browser(engine, options: launchOptions)
         context = try await browser.newContext(baseURL: configuration.baseURL)
       } catch let retryError as BrowserUnavailable {
         try Test.cancel("\(retryError)", sourceLocation: sourceLocation)
@@ -160,12 +161,18 @@ public func withPage(
     try await opened.setViewport(viewport)
     try await opened.clearDiagnostics()
     try await body(opened)
-    await closeUncanceled(context, browser: browser, engine: engine)
+    let cleanedUp = await closeUncanceled(
+      context, browser: browser, engine: engine, options: launchOptions)
+    if !cleanedUp {
+      Issue.record(
+        Comment(rawValue: "Browser context teardown failed or timed out for \(engine); evicted pooled browser."),
+        sourceLocation: sourceLocation)
+    }
   } catch is CancellationError {
-    await closeUncanceled(context, browser: browser, engine: engine)
+    await closeUncanceled(context, browser: browser, engine: engine, options: launchOptions)
     throw CancellationError()
   } catch let limitation as EngineLimitation {
-    await closeUncanceled(context, browser: browser, engine: engine)
+    await closeUncanceled(context, browser: browser, engine: engine, options: launchOptions)
     try Test.cancel("\(limitation)", sourceLocation: sourceLocation)
   } catch {
     var message = "\(error)"
@@ -175,9 +182,9 @@ public func withPage(
         print("web-tests: artifacts for the failure are in \(artifacts.path)")
       }
     }
-    await closeUncanceled(context, browser: browser, engine: engine)
+    await closeUncanceled(context, browser: browser, engine: engine, options: launchOptions)
     if !browser.driver.isHealthy {
-      await BrowserPool.shared.evict(engine, browser: browser)
+      await BrowserPool.shared.evict(engine, options: launchOptions, browser: browser)
     }
     // A failed #require has recorded its own issue already.
     if error is ExpectationFailedError {
@@ -203,6 +210,7 @@ internal func closeUncanceled(
   _ context: BrowserContext,
   browser: Browser,
   engine: BrowserEngine,
+  options: Browser.LaunchOptions = .fromEnvironment(),
   pool: BrowserPool = .shared,
   timeout: Duration = .seconds(10),
   onWatchdogStart: (@Sendable () -> Void)? = nil
@@ -237,8 +245,8 @@ internal func closeUncanceled(
       if won { continuation.resume(returning: true) }
     }
   }
-  if !finishedInTime || !browser.driver.isHealthy {
-    await pool.evict(engine, browser: browser)
+  if !finishedInTime || context.disposalFailed || !browser.driver.isHealthy {
+    await pool.evict(engine, options: options, browser: browser)
     return false
   }
   return true

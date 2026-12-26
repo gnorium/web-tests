@@ -20,9 +20,10 @@ final class FixtureServer: @unchecked Sendable {
   private let stateLock = NSLock()
   private var files: [String: File]
   private var connections: [ObjectIdentifier: NWConnection] = [:]
-  private var idleTimers: [ObjectIdentifier: DispatchWorkItem] = [:]
+  private var connectionTimers: [ObjectIdentifier: DispatchWorkItem] = [:]
   private var stopped = false
   private let idleTimeout: TimeInterval
+  private let responseTimeout: TimeInterval
   /// Maximum HTTP header block size accepted before returning 431.
   private static let maxHeaderBytes = 64 * 1024
   private static let headerDelimiter = Data("\r\n\r\n".utf8)
@@ -39,9 +40,10 @@ final class FixtureServer: @unchecked Sendable {
     return connections.count
   }
 
-  init(files: [String: File], idleTimeout: TimeInterval = 10) async throws {
+  init(files: [String: File], idleTimeout: TimeInterval = 10, responseTimeout: TimeInterval? = nil) async throws {
     self.files = files
     self.idleTimeout = idleTimeout
+    self.responseTimeout = responseTimeout ?? idleTimeout
     let parameters = NWParameters.tcp
     parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
     listener = try NWListener(using: parameters)
@@ -76,13 +78,13 @@ final class FixtureServer: @unchecked Sendable {
       defer { stateLock.unlock() }
       stopped = true
       let conns = Array(connections.values)
-      let timers = Array(idleTimers.values)
+      let timers = Array(connectionTimers.values)
       connections.removeAll()
-      idleTimers.removeAll()
+      connectionTimers.removeAll()
       return (conns, timers)
     }()
     for timer in activeTimers { timer.cancel() }
-    for connection in activeConnections { connection.cancel() }
+    for connection in activeConnections { connection.forceCancel() }
     listener.cancel()
   }
 
@@ -236,15 +238,19 @@ final class FixtureServer: @unchecked Sendable {
 
   private func serve(_ connection: NWConnection) {
     let id = ObjectIdentifier(connection)
+    let timer = makeTimeoutWorkItem(for: connection, id: id)
     let accepted: Bool = {
       stateLock.lock()
       defer { stateLock.unlock() }
       if stopped { return false }
       connections[id] = connection
+      connectionTimers[id] = timer
+      queue.asyncAfter(deadline: .now() + idleTimeout, execute: timer)
       return true
     }()
     guard accepted else {
-      connection.cancel()
+      timer.cancel()
+      connection.forceCancel()
       return
     }
     connection.stateUpdateHandler = { [weak self] state in
@@ -255,51 +261,64 @@ final class FixtureServer: @unchecked Sendable {
         break
       }
     }
-    let timer = DispatchWorkItem { [weak self, weak connection] in
-      self?.finishConnection(id: id)
-      connection?.cancel()
-    }
-    stateLock.lock()
-    if !stopped {
-      idleTimers[id] = timer
-      queue.asyncAfter(deadline: .now() + idleTimeout, execute: timer)
-    }
-    stateLock.unlock()
     connection.start(queue: queue)
     receiveHeaders(on: connection, id: id, buffer: Data())
   }
 
+  private func makeTimeoutWorkItem(for connection: NWConnection, id: ObjectIdentifier) -> DispatchWorkItem {
+    DispatchWorkItem { [weak self, weak connection] in
+      self?.finishConnection(id: id)
+      connection?.forceCancel()
+    }
+  }
+
+  /// Replaces the connection's active deadline atomically; returns `false` if
+  /// the server was stopped or the connection already finished.
+  @discardableResult
+  private func armConnectionTimer(
+    for connection: NWConnection, id: ObjectIdentifier, timeout: TimeInterval
+  ) -> Bool {
+    let timer = makeTimeoutWorkItem(for: connection, id: id)
+    let (armed, previous): (Bool, DispatchWorkItem?) = {
+      stateLock.lock()
+      defer { stateLock.unlock() }
+      guard !stopped, connections[id] != nil else { return (false, nil) }
+      let old = connectionTimers.updateValue(timer, forKey: id)
+      queue.asyncAfter(deadline: .now() + timeout, execute: timer)
+      return (true, old)
+    }()
+    previous?.cancel()
+    if !armed {
+      timer.cancel()
+    }
+    return armed
+  }
+
+  /// Idempotent connection cleanup: removes tracked connection & timer and
+  /// cancels any pending deadline.
   private func finishConnection(id: ObjectIdentifier) {
     let timer: DispatchWorkItem? = {
       stateLock.lock()
       defer { stateLock.unlock() }
       connections.removeValue(forKey: id)
-      return idleTimers.removeValue(forKey: id)
-    }()
-    timer?.cancel()
-  }
-
-  private func cancelIdleTimer(id: ObjectIdentifier) {
-    let timer: DispatchWorkItem? = {
-      stateLock.lock()
-      defer { stateLock.unlock() }
-      return idleTimers.removeValue(forKey: id)
+      return connectionTimers.removeValue(forKey: id)
     }()
     timer?.cancel()
   }
 
   /// Accumulates TCP chunks until the full HTTP header terminator (`\r\n\r\n`)
-  /// arrives or the bounded header limit is exceeded.
+  /// arrives or the bounded header limit is exceeded. Keeps the deadline armed
+  /// continuously through `sendRawResponse` until `.contentProcessed`.
   private func receiveHeaders(on connection: NWConnection, id: ObjectIdentifier, buffer: Data) {
     let remaining = Self.maxHeaderBytes - buffer.count + 1
     connection.receive(minimumIncompleteLength: 1, maximumLength: max(1, remaining)) { [weak self] data, _, isComplete, error in
       guard let self else {
-        connection.cancel()
+        connection.forceCancel()
         return
       }
       if error != nil {
         self.finishConnection(id: id)
-        connection.cancel()
+        connection.forceCancel()
         return
       }
       var accumulated = buffer
@@ -307,13 +326,11 @@ final class FixtureServer: @unchecked Sendable {
         accumulated.append(data)
       }
       if let delimiterRange = accumulated.range(of: Self.headerDelimiter) {
-        self.cancelIdleTimer(id: id)
         let headerData = accumulated.subdata(in: 0..<delimiterRange.lowerBound)
         self.respond(to: headerData, on: connection, id: id)
         return
       }
       if accumulated.count > Self.maxHeaderBytes {
-        self.cancelIdleTimer(id: id)
         self.sendRawResponse(
           status: "431 Request Header Fields Too Large",
           contentType: "text/plain",
@@ -323,7 +340,6 @@ final class FixtureServer: @unchecked Sendable {
         return
       }
       if isComplete {
-        self.cancelIdleTimer(id: id)
         if accumulated.isEmpty {
           self.finishConnection(id: id)
           connection.cancel()
@@ -365,15 +381,25 @@ final class FixtureServer: @unchecked Sendable {
   private func sendRawResponse(
     status: String, contentType: String, body: Data, on connection: NWConnection, id: ObjectIdentifier
   ) {
+    // Keep a response-completion deadline armed until `.contentProcessed` fires
+    // so a backpressured client that stops reading cannot retain connections.
+    guard armConnectionTimer(for: connection, id: id, timeout: responseTimeout) else {
+      connection.forceCancel()
+      return
+    }
     var head = "HTTP/1.1 \(status)\r\n"
     head += "Content-Type: \(contentType)\r\n"
     head += "Access-Control-Allow-Origin: *\r\n"
     head += "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
     connection.send(
       content: Data(head.utf8) + body,
-      completion: .contentProcessed { [weak self] _ in
+      completion: .contentProcessed { [weak self] error in
         self?.finishConnection(id: id)
-        connection.cancel()
+        if error != nil {
+          connection.forceCancel()
+        } else {
+          connection.cancel()
+        }
       })
   }
 

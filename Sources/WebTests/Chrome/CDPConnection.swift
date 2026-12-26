@@ -24,34 +24,65 @@ struct CDPError: Error, CustomStringConvertible {
 /// platform, so the package stays free of dependencies.
 final class CDPConnection: @unchecked Sendable {
   typealias Listener = @Sendable (CDPEvent) -> Void
+  typealias LateSuccessHandler = @Sendable (JSONValue) -> Void
+  typealias SendFrame = @Sendable (String, @escaping @Sendable ((any Error)?) -> Void) -> Void
+  typealias CloseTransport = @Sendable (Bool) -> Void
+
+  enum ResponseDisposition {
+    case ordinary(CheckedContinuation<JSONValue, any Error>)
+    case late(LateSuccessHandler, Task<Void, Never>?)
+    case obsolete
+  }
 
   private struct State {
     var nextID = 1
     var pending: [Int: CheckedContinuation<JSONValue, any Error>] = [:]
     var methods: [Int: String] = [:]
     var timeouts: [Int: Task<Void, Never>] = [:]
-    var lateHandlers: [Int: @Sendable (JSONValue) -> Void] = [:]
+    var lateHandlers: [Int: LateSuccessHandler] = [:]
     var lateCleanups: [Int: Task<Void, Never>] = [:]
     var listeners: [String: [UUID: Listener]] = [:]
     var closed: (any Error)?
     var invalidated = false
   }
 
-  private let session: URLSession
-  private let task: URLSessionWebSocketTask
+  private let session: URLSession?
+  private let task: URLSessionWebSocketTask?
+  private let mockSendFrame: SendFrame?
+  private let mockCloseTransport: CloseTransport?
+  private let lateHandlerTTL: Duration
   private let state = Locked(State())
   /// The key listeners are filed under for the browser's own events.
   private static let browserKey = ""
 
-  init(url: URL) {
+  init(url: URL, lateHandlerTTL: Duration = .seconds(30)) {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.timeoutIntervalForRequest = 3600
-    session = URLSession(configuration: configuration)
-    task = session.webSocketTask(with: url)
+    let session = URLSession(configuration: configuration)
+    let task = session.webSocketTask(with: url)
     // Screenshots arrive as one base64 frame, well past the 1 MB default.
     task.maximumMessageSize = 256 * 1024 * 1024
+    self.session = session
+    self.task = task
+    self.mockSendFrame = nil
+    self.mockCloseTransport = nil
+    self.lateHandlerTTL = lateHandlerTTL
     task.resume()
     receive()
+  }
+
+  /// Creates an in-memory connection backed by synthetic frame callbacks for
+  /// deterministic unit tests without spawning Chrome.
+  init(
+    lateHandlerTTL: Duration = .seconds(30),
+    sendFrame: @escaping SendFrame,
+    closeTransport: @escaping CloseTransport = { _ in }
+  ) {
+    self.session = nil
+    self.task = nil
+    self.mockSendFrame = sendFrame
+    self.mockCloseTransport = closeTransport
+    self.lateHandlerTTL = lateHandlerTTL
   }
 
   deinit {
@@ -64,7 +95,7 @@ final class CDPConnection: @unchecked Sendable {
   ///   successful reply after this call already timed out or was cancelled.
   func send(
     _ method: String, _ params: JSONValue = [:], sessionID: String? = nil, timeout: Duration = .seconds(30),
-    onLateSuccess: (@Sendable (JSONValue) -> Void)? = nil
+    onLateSuccess: LateSuccessHandler? = nil
   ) async throws -> JSONValue {
     let clampedTimeout = max(.milliseconds(1), timeout)
     let id: Int = try state.withLock { state in
@@ -92,8 +123,8 @@ final class CDPConnection: @unchecked Sendable {
             } catch {
               return
             }
-            self?.complete(
-              id, with: .failure(WebTestError("Chrome did not answer \(method) within \(clampedTimeout.secondsText).")),
+            self?.failPending(
+              id, with: WebTestError("Chrome did not answer \(method) within \(clampedTimeout.secondsText)."),
               keepLateHandler: onLateSuccess != nil)
           }
           return nil
@@ -102,12 +133,18 @@ final class CDPConnection: @unchecked Sendable {
           continuation.resume(throwing: immediateError)
           return
         }
-        task.send(.string(text)) { [weak self] error in
-          if let error { self?.complete(id, with: .failure(error)) }
+        if let mockSendFrame {
+          mockSendFrame(text) { [weak self] error in
+            if let error { self?.failPending(id, with: error, keepLateHandler: false) }
+          }
+        } else if let task {
+          task.send(.string(text)) { [weak self] error in
+            if let error { self?.failPending(id, with: error, keepLateHandler: false) }
+          }
         }
       }
     } onCancel: {
-      complete(id, with: .failure(CancellationError()), keepLateHandler: onLateSuccess != nil)
+      failPending(id, with: CancellationError(), keepLateHandler: onLateSuccess != nil)
     }
   }
 
@@ -116,13 +153,19 @@ final class CDPConnection: @unchecked Sendable {
     state.withLock { $0.closed != nil }
   }
 
+  /// Number of timed-out/cancelled requests currently retaining a late-success
+  /// cleanup handler awaiting a delayed Chrome reply or TTL expiry.
+  var pendingLateHandlerCount: Int {
+    state.withLock { $0.lateHandlers.count }
+  }
+
   /// Sends a bounded teardown command inside a detached (uncanceled) task and
   /// awaits its completion so cancelling a test task cannot skip closing a
   /// tab, browser context, or browser.
   @discardableResult
   func sendUncanceled(
     _ method: String, _ params: JSONValue = [:], sessionID: String? = nil, timeout: Duration = .seconds(5),
-    onLateSuccess: (@Sendable (JSONValue) -> Void)? = nil
+    onLateSuccess: LateSuccessHandler? = nil
   ) async throws -> JSONValue {
     try await Task.detached { [self] in
       try await self.send(method, params, sessionID: sessionID, timeout: timeout, onLateSuccess: onLateSuccess)
@@ -149,9 +192,16 @@ final class CDPConnection: @unchecked Sendable {
     terminate(with: WebTestError("The connection to Chrome is closed."), normalClosure: true)
   }
 
+  /// Delivers a synthetic CDP JSON text frame through the exact production
+  /// decoding and response-classification pipeline.
+  func receiveIncomingText(_ text: String) {
+    handle(Data(text.utf8))
+  }
+
   // MARK: - Receiving
 
   private func receive() {
+    guard let task else { return }
     task.receive { [weak self] result in
       guard let self else { return }
       switch result {
@@ -173,22 +223,38 @@ final class CDPConnection: @unchecked Sendable {
     case .data(let bytes): data = bytes
     @unknown default: return
     }
+    handle(data)
+  }
+
+  private func handle(_ data: Data) {
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: data) else { return }
 
     if let id = value["id"].int {
       let error = value["error"]
       if error.isNull {
-        let delivered = complete(id, with: .success(value["result"]))
-        if !delivered, let lateHandler = consumeLateHandler(id) {
-          let result = value["result"]
-          Task.detached { lateHandler(result) }
+        let result = value["result"]
+        switch classifyResponse(id: id, result: .success(result)) {
+        case .ordinary(let continuation):
+          continuation.resume(returning: result)
+        case .late(let handler, let expiryTask):
+          expiryTask?.cancel()
+          Task.detached { handler(result) }
+        case .obsolete:
+          break
         }
       } else {
-        _ = consumeLateHandler(id)
-        _ = complete(
-          id,
-          with: .failure(
-            CDPError(method: methodName(id), code: error["code"].int ?? 0, message: error["message"].string ?? "unknown error")))
+        let cdpError = CDPError(
+          method: methodName(id),
+          code: error["code"].int ?? 0,
+          message: error["message"].string ?? "unknown error")
+        switch classifyResponse(id: id, result: .failure(cdpError)) {
+        case .ordinary(let continuation):
+          continuation.resume(throwing: cdpError)
+        case .late(_, let expiryTask):
+          expiryTask?.cancel()
+        case .obsolete:
+          break
+        }
       }
       return
     }
@@ -204,21 +270,55 @@ final class CDPConnection: @unchecked Sendable {
     state.withLock { $0.methods[id] } ?? "command \(id)"
   }
 
-  @discardableResult
-  private func complete(
-    _ id: Int, with result: Result<JSONValue, any Error>, keepLateHandler: Bool = false
-  ) -> Bool {
+  /// Atomically classifies an incoming Chrome response under the connection
+  /// lock as ordinary (still awaited), late (caller timed out or cancelled,
+  /// returning the late-success handler and its expiry task exactly once), or
+  /// obsolete.
+  private func classifyResponse(id: Int, result: Result<JSONValue, any Error>) -> ResponseDisposition {
+    let (disposition, timeoutTask, discardedCleanup) = state.withLock {
+      state -> (ResponseDisposition, Task<Void, Never>?, Task<Void, Never>?) in
+      state.methods.removeValue(forKey: id)
+      let timeoutTask = state.timeouts.removeValue(forKey: id)
+      if let continuation = state.pending.removeValue(forKey: id) {
+        state.lateHandlers.removeValue(forKey: id)
+        let staleCleanup = state.lateCleanups.removeValue(forKey: id)
+        return (.ordinary(continuation), timeoutTask, staleCleanup)
+      }
+      let lateHandler = state.lateHandlers.removeValue(forKey: id)
+      let expiryTask = state.lateCleanups.removeValue(forKey: id)
+      if case .success = result, let lateHandler {
+        return (.late(lateHandler, expiryTask), timeoutTask, nil)
+      }
+      return (.obsolete, timeoutTask, expiryTask)
+    }
+    timeoutTask?.cancel()
+    discardedCleanup?.cancel()
+    return disposition
+  }
+
+  private func failPending(_ id: Int, with error: any Error, keepLateHandler: Bool) {
     let (continuation, timeoutTask, staleCleanup) = state.withLock {
       state -> (CheckedContinuation<JSONValue, any Error>?, Task<Void, Never>?, Task<Void, Never>?) in
+      guard let continuation = state.pending.removeValue(forKey: id) else {
+        if !keepLateHandler {
+          state.lateHandlers.removeValue(forKey: id)
+          return (nil, state.timeouts.removeValue(forKey: id), state.lateCleanups.removeValue(forKey: id))
+        }
+        return (nil, nil, nil)
+      }
       state.methods.removeValue(forKey: id)
-      let continuation = state.pending.removeValue(forKey: id)
       let timeoutTask = state.timeouts.removeValue(forKey: id)
       var staleCleanup: Task<Void, Never>?
       if keepLateHandler && state.lateHandlers[id] != nil && state.closed == nil {
         staleCleanup = state.lateCleanups.removeValue(forKey: id)
+        let ttl = lateHandlerTTL
         state.lateCleanups[id] = Task { [weak self] in
-          try? await Task.sleep(for: .seconds(30))
-          _ = self?.consumeLateHandler(id)
+          do {
+            try await Task.sleep(for: ttl)
+          } catch {
+            return
+          }
+          self?.expireLateHandler(id)
         }
       } else {
         state.lateHandlers.removeValue(forKey: id)
@@ -228,19 +328,16 @@ final class CDPConnection: @unchecked Sendable {
     }
     timeoutTask?.cancel()
     staleCleanup?.cancel()
-    if let continuation {
-      continuation.resume(with: result)
-      return true
-    }
-    return false
+    continuation?.resume(throwing: error)
   }
 
-  private func consumeLateHandler(_ id: Int) -> (@Sendable (JSONValue) -> Void)? {
-    let (handler, cleanup) = state.withLock { state -> ((@Sendable (JSONValue) -> Void)?, Task<Void, Never>?) in
-      (state.lateHandlers.removeValue(forKey: id), state.lateCleanups.removeValue(forKey: id))
+  private func expireLateHandler(_ id: Int) {
+    let cleanup = state.withLock { state -> Task<Void, Never>? in
+      guard state.pending[id] == nil else { return nil }
+      state.lateHandlers.removeValue(forKey: id)
+      return state.lateCleanups.removeValue(forKey: id)
     }
     cleanup?.cancel()
-    return handler
   }
 
   private func terminate(with error: any Error, normalClosure: Bool) {
@@ -268,8 +365,12 @@ final class CDPConnection: @unchecked Sendable {
     for task in lateCleanups { task.cancel() }
     for continuation in pending { continuation.resume(throwing: error) }
     if shouldInvalidate {
-      task.cancel(with: normalClosure ? .normalClosure : .abnormalClosure, reason: nil)
-      session.invalidateAndCancel()
+      if let mockCloseTransport {
+        mockCloseTransport(normalClosure)
+      } else {
+        task?.cancel(with: normalClosure ? .normalClosure : .abnormalClosure, reason: nil)
+        session?.invalidateAndCancel()
+      }
     }
   }
 }

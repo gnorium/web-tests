@@ -12,11 +12,15 @@ struct FieldValidationTests {
   @Test(arguments: gnorium.engines)
   func unavailableUsernameUsesMatchingBorderAndOutline(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
-    // The username is the second step's, behind a verified address.
-    let proof = try TestAdmin.registrationProof(baseURL: gnorium.baseURL)
-    try await withPage(engine, gnorium, cookies: [proof]) { page in
+    // The username is the second step's, opened through the genuine email
+    // verification handshake (`TestMailSink` -> `/auth/verify-email`).
+    let verified = try await TestAdmin.beginVerifiedRegistration(baseURL: gnorium.baseURL)
+    try await withPage(engine, gnorium, cookies: verified.cookies) { page in
       try await page.openHydrated("/auth/register")
       let input = page.locator("#username")
+      try await expect(input).toBeVisible()
+      try await expect(page.locator("#password")).toBeVisible()
+      try await expect(page.locator("#confirmPassword")).toBeVisible()
       try await input.fill("gnorium")
       let message = page.locator("#username-validation-message")
       try await expect(message).toHaveText("This username is unavailable.")
@@ -171,9 +175,13 @@ struct FieldValidationTests {
       try await expect(page.locator("#email-validation-message")).toHaveText("Enter a valid email address.")
       try await expect(page.locator("#username")).toHaveCount(0)
     }
-    let proof = try TestAdmin.registrationProof(baseURL: gnorium.baseURL)
-    try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine), cookies: [proof]) { page in
+    let verified = try await TestAdmin.beginVerifiedRegistration(baseURL: gnorium.baseURL)
+    try await withPage(engine, gnorium, viewport: Layout.desktop.viewport(for: engine), cookies: verified.cookies) { page in
       try await page.openHydrated("/auth/register")
+      try await expect(page.locator("#full-name")).toBeVisible()
+      try await expect(page.locator("#username")).toBeVisible()
+      try await expect(page.locator("#password")).toBeVisible()
+      try await expect(page.locator("#confirmPassword")).toBeVisible()
       try await page.locator("#username").fill("ab")
       try await page.locator("#password").fill("one")
       try await page.locator("#confirmPassword").fill("two")

@@ -1,5 +1,46 @@
 import Foundation
 
+/// Optional driver capability for enforcing one monotonic deadline across
+/// evaluation, input dispatch, and file-input commands (Contract C1 / F13).
+protocol DeadlineBoundedPageDriver: PageDriver {
+  func evaluate(_ expression: String, deadline: ContinuousClock.Instant?) async throws -> JSONValue
+  func dispatchMouse(_ actions: [MouseAction], deadline: ContinuousClock.Instant?) async throws
+  func tap(x: Double, y: Double, deadline: ContinuousClock.Instant?) async throws
+  func dispatchKeys(_ actions: [KeyAction], deadline: ContinuousClock.Instant?) async throws
+  func insertText(_ text: String, deadline: ContinuousClock.Instant?) async throws
+  func setInputFiles(_ expression: String, paths: [String], deadline: ContinuousClock.Instant?) async throws
+}
+
+extension ChromePage: DeadlineBoundedPageDriver {}
+
+private func remainingBudget(
+  for deadline: Deadline, action: String, location: CodeLocation?
+) throws -> Duration {
+  let remaining = deadline.remaining
+  if remaining <= .zero {
+    throw WebTestError("\(action) timed out after \(deadline.timeout.secondsText).", location: location)
+  }
+  return remaining
+}
+
+private func rejectIfExpired(
+  _ deadline: Deadline, action: String, location: CodeLocation?
+) throws {
+  if deadline.hasPassed {
+    throw WebTestError(
+      "\(action) timed out after \(deadline.timeout.secondsText): completed after deadline.",
+      location: location)
+  }
+}
+
+private func attachLocation<T>(_ location: CodeLocation?, _ operation: () async throws -> T) async throws -> T {
+  do {
+    return try await operation()
+  } catch let error as WebTestError where error.location == nil && location != nil {
+    throw WebTestError(error.message, location: location)
+  }
+}
+
 /// When diagnostic capture begins for a document on a page.
 public enum DiagnosticCoverage: String, Sendable, Hashable {
   /// Instrumentation attaches before the document's scripts and requests
@@ -130,7 +171,72 @@ public final class Page: @unchecked Sendable {
   /// Evaluates a JavaScript expression bounded by `timeout`.
   @discardableResult
   public func evaluate(_ expression: String, timeout: Duration) async throws -> JSONValue {
-    try await driver.evaluate(expression, timeout: timeout)
+    guard timeout > .zero else {
+      throw WebTestError("Script evaluation timed out after \(timeout.secondsText).")
+    }
+    return try await driver.evaluate(expression, timeout: timeout)
+  }
+
+  /// Evaluates a JavaScript expression bounded by one monotonic `deadline`.
+  @discardableResult
+  func evaluate(
+    _ expression: String, deadline: Deadline, action: String = "evaluate", location: CodeLocation? = nil
+  ) async throws -> JSONValue {
+    let remaining = try remainingBudget(for: deadline, action: action, location: location)
+    let value: JSONValue
+    if let bounded = driver as? any DeadlineBoundedPageDriver {
+      value = try await attachLocation(location) {
+        try await bounded.evaluate(expression, deadline: deadline.instant)
+      }
+    } else {
+      value = try await attachLocation(location) {
+        try await driver.evaluate(expression, timeout: remaining)
+      }
+    }
+    try rejectIfExpired(deadline, action: action, location: location)
+    return value
+  }
+
+  func tap(x: Double, y: Double, deadline: Deadline, action: String, location: CodeLocation?) async throws {
+    let remaining = try remainingBudget(for: deadline, action: action, location: location)
+    if let bounded = driver as? any DeadlineBoundedPageDriver {
+      try await attachLocation(location) {
+        try await bounded.tap(x: x, y: y, deadline: deadline.instant)
+      }
+    } else {
+      let driver = self.driver
+      try await attachLocation(location) {
+        try await withTimeout(
+          remaining,
+          error: { WebTestError("\(action) timed out after \(deadline.timeout.secondsText).", location: location) }
+        ) {
+          try await driver.tap(x: x, y: y)
+        }
+      }
+    }
+    try rejectIfExpired(deadline, action: action, location: location)
+  }
+
+  func setInputFiles(
+    _ expression: String, paths: [String], deadline: Deadline, action: String, location: CodeLocation?
+  ) async throws {
+    let remaining = try remainingBudget(for: deadline, action: action, location: location)
+    if let bounded = driver as? any DeadlineBoundedPageDriver {
+      try await attachLocation(location) {
+        try await bounded.setInputFiles(expression, paths: paths, deadline: deadline.instant)
+      }
+    } else {
+      let driver = self.driver
+      try await attachLocation(location) {
+        try await withTimeout(
+          remaining,
+          error: { WebTestError("\(action) timed out after \(deadline.timeout.secondsText).", location: location) }
+        ) {
+          try await driver.setInputFiles(expression, paths: paths)
+        }
+      }
+    }
+    try rejectIfExpired(deadline, action: action, location: location)
   }
 
   /// Evaluates a JavaScript expression and decodes its value.
@@ -179,9 +285,11 @@ public final class Page: @unchecked Sendable {
     Locator(page: self, steps: [.css(css)])
   }
 
-  /// Elements with an ARIA role (explicit or implied by the tag) and, when
-  /// given, an accessible name containing `name` (case-insensitive), or
-  /// equal to it with `exact`. Hidden elements are left out.
+  /// Elements with an ARIA role (explicit or implied by HTML-ARIA) and, when
+  /// given, an accessible name containing `name` (case-insensitive), or equal
+  /// to it with `exact` (including native `<fieldset>` legends and `<table>`
+  /// captions). Hidden, `aria-hidden`, `inert`, and modal-background elements
+  /// are excluded.
   public func getByRole(_ role: AriaRole, name: String? = nil, exact: Bool = false) -> Locator {
     Locator(page: self, steps: [.role(role.rawValue, name: name, exact: exact)])
   }
@@ -193,7 +301,8 @@ public final class Page: @unchecked Sendable {
   }
 
   /// Form controls labeled `text`: by a `<label>`, `aria-labelledby` or
-  /// `aria-label`.
+  /// `aria-label`. Hidden, `aria-hidden`, `inert`, and modal-background
+  /// elements are excluded.
   public func getByLabel(_ text: String, exact: Bool = false) -> Locator {
     Locator(page: self, steps: [.label(text, exact: exact)])
   }
@@ -353,9 +462,15 @@ public struct AriaRole: RawRepresentable, Sendable, Hashable, ExpressibleByStrin
   public static let status: AriaRole = "status"
   public static let alert: AriaRole = "alert"
   public static let switch_: AriaRole = "switch"
+  public static let group: AriaRole = "group"
+  public static let spinbutton: AriaRole = "spinbutton"
+  public static let slider: AriaRole = "slider"
 }
 
 /// The keyboard, sending real key events to whatever has focus.
+/// Modifier state lives exclusively in the driver and is committed only after
+/// dispatch acknowledgement (Contract C1 / F17); driver unwind and retirement
+/// errors propagate directly.
 public struct Keyboard: Sendable {
   let driver: any PageDriver
 
@@ -366,6 +481,12 @@ public struct Keyboard: Sendable {
     try await driver.dispatchKeys(keys.map { .down($0) } + keys.reversed().map { .up($0) })
   }
 
+  func press(_ chord: String, deadline: Deadline, action: String, location: CodeLocation?) async throws {
+    let keys = try KeyDefinition.chord(chord)
+    let actions = keys.map { KeyAction.down($0) } + keys.reversed().map { KeyAction.up($0) }
+    try await dispatchKeys(actions, deadline: deadline, action: action, location: location)
+  }
+
   /// Types `text` a key at a time, as a person would.
   public func type(_ text: String) async throws {
     for character in text {
@@ -374,9 +495,37 @@ public struct Keyboard: Sendable {
     }
   }
 
+  func type(_ text: String, deadline: Deadline, action: String, location: CodeLocation?) async throws {
+    for character in text {
+      let key = KeyDefinition.character(character)
+      try await dispatchKeys([.down(key), .up(key)], deadline: deadline, action: action, location: location)
+    }
+    try rejectIfExpired(deadline, action: action, location: location)
+  }
+
   /// Commits `text` in one go, as an input method or paste would.
   public func insertText(_ text: String) async throws {
     try await driver.insertText(text)
+  }
+
+  func insertText(_ text: String, deadline: Deadline, action: String, location: CodeLocation?) async throws {
+    let remaining = try remainingBudget(for: deadline, action: action, location: location)
+    if let bounded = driver as? any DeadlineBoundedPageDriver {
+      try await attachLocation(location) {
+        try await bounded.insertText(text, deadline: deadline.instant)
+      }
+    } else {
+      let driver = self.driver
+      try await attachLocation(location) {
+        try await withTimeout(
+          remaining,
+          error: { WebTestError("\(action) timed out after \(deadline.timeout.secondsText).", location: location) }
+        ) {
+          try await driver.insertText(text)
+        }
+      }
+    }
+    try rejectIfExpired(deadline, action: action, location: location)
   }
 
   public func down(_ key: String) async throws {
@@ -386,14 +535,43 @@ public struct Keyboard: Sendable {
   public func up(_ key: String) async throws {
     try await driver.dispatchKeys([.up(try KeyDefinition.named(key))])
   }
+
+  private func dispatchKeys(
+    _ actions: [KeyAction], deadline: Deadline, action: String, location: CodeLocation?
+  ) async throws {
+    let remaining = try remainingBudget(for: deadline, action: action, location: location)
+    if let bounded = driver as? any DeadlineBoundedPageDriver {
+      try await attachLocation(location) {
+        try await bounded.dispatchKeys(actions, deadline: deadline.instant)
+      }
+    } else {
+      let driver = self.driver
+      try await attachLocation(location) {
+        try await withTimeout(
+          remaining,
+          error: { WebTestError("\(action) timed out after \(deadline.timeout.secondsText).", location: location) }
+        ) {
+          try await driver.dispatchKeys(actions)
+        }
+      }
+    }
+    try rejectIfExpired(deadline, action: action, location: location)
+  }
 }
 
 /// The mouse, at viewport coordinates in CSS pixels.
+/// Pressed-button state lives exclusively in the driver and is committed only
+/// after dispatch acknowledgement (Contract C1 / F17); driver unwind and
+/// retirement errors propagate directly.
 public struct Mouse: Sendable {
   let driver: any PageDriver
 
   public func move(x: Double, y: Double) async throws {
     try await driver.dispatchMouse([.move(x: x, y: y)])
+  }
+
+  func move(x: Double, y: Double, deadline: Deadline, action: String, location: CodeLocation?) async throws {
+    try await dispatchMouse([.move(x: x, y: y)], deadline: deadline, action: action, location: location)
   }
 
   /// Presses `button` at the point, to drag from it.
@@ -413,11 +591,46 @@ public struct Mouse: Sendable {
   }
 
   public func click(x: Double, y: Double, button: MouseButton = .left, clickCount: Int = 1) async throws {
+    try await driver.dispatchMouse(Self.clickActions(x: x, y: y, button: button, clickCount: clickCount))
+  }
+
+  func click(
+    x: Double, y: Double, button: MouseButton = .left, clickCount: Int = 1,
+    deadline: Deadline, action: String, location: CodeLocation?
+  ) async throws {
+    try await dispatchMouse(
+      Self.clickActions(x: x, y: y, button: button, clickCount: clickCount),
+      deadline: deadline, action: action, location: location)
+  }
+
+  private static func clickActions(x: Double, y: Double, button: MouseButton, clickCount: Int) -> [MouseAction] {
     var actions: [MouseAction] = [.move(x: x, y: y)]
     for count in 1...max(1, clickCount) {
       actions.append(.down(x: x, y: y, button: button, clickCount: count))
       actions.append(.up(x: x, y: y, button: button, clickCount: count))
     }
-    try await driver.dispatchMouse(actions)
+    return actions
+  }
+
+  private func dispatchMouse(
+    _ actions: [MouseAction], deadline: Deadline, action: String, location: CodeLocation?
+  ) async throws {
+    let remaining = try remainingBudget(for: deadline, action: action, location: location)
+    if let bounded = driver as? any DeadlineBoundedPageDriver {
+      try await attachLocation(location) {
+        try await bounded.dispatchMouse(actions, deadline: deadline.instant)
+      }
+    } else {
+      let driver = self.driver
+      try await attachLocation(location) {
+        try await withTimeout(
+          remaining,
+          error: { WebTestError("\(action) timed out after \(deadline.timeout.secondsText).", location: location) }
+        ) {
+          try await driver.dispatchMouse(actions)
+        }
+      }
+    }
+    try rejectIfExpired(deadline, action: action, location: location)
   }
 }

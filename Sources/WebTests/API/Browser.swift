@@ -19,7 +19,7 @@ public final class Browser: Sendable {
   }
 
   /// Options for launching a browser.
-  public struct LaunchOptions: Sendable {
+  public struct LaunchOptions: Sendable, Hashable {
     /// Run Chrome without a window. Safari has no headless mode.
     public var headless: Bool
     /// The Chrome binary, when not the installed app.
@@ -30,13 +30,31 @@ public final class Browser: Sendable {
       self.chromePath = chromePath
     }
 
+    /// Standardizes and resolves symlinks on `chromePath`, normalizing empty
+    /// or whitespace-only values to `nil` so pool lookup, launch, and eviction
+    /// share one canonical executable identity.
+    public var normalizedChromePath: String? {
+      Self.normalizePath(chromePath)
+    }
+
+    static func normalizePath(_ raw: String?) -> String? {
+      guard let raw else { return nil }
+      let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty else { return nil }
+      return URL(fileURLWithPath: trimmed).standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
     /// `WEB_TESTS_HEADED=1` shows Chrome's window; `WEB_TESTS_CHROME`
     /// points at another Chrome binary.
     public static func fromEnvironment() -> LaunchOptions {
       let environment = ProcessInfo.processInfo.environment
+      let chromePath = environment["WEB_TESTS_CHROME"].flatMap { value -> String? in
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+      }
       return LaunchOptions(
         headless: environment["WEB_TESTS_HEADED"].map { $0.isEmpty || $0 == "0" } ?? true,
-        chromePath: environment["WEB_TESTS_CHROME"])
+        chromePath: chromePath)
     }
   }
 
@@ -45,7 +63,8 @@ public final class Browser: Sendable {
   public static func launch(_ engine: BrowserEngine, options: LaunchOptions = .init()) async throws -> Browser {
     switch engine {
     case .chrome:
-      return Browser(driver: try await ChromeBrowser.launch(executablePath: options.chromePath, headless: options.headless))
+      return Browser(
+        driver: try await ChromeBrowser.launch(executablePath: options.normalizedChromePath, headless: options.headless))
     case .safari:
       return Browser(driver: try await SafariBrowser.launch())
     }
@@ -84,6 +103,12 @@ public final class BrowserContext: Sendable {
   /// signs in without typing a password.
   public func addCookies(_ cookies: [Cookie]) async throws {
     try await driver.addCookies(cookies)
+  }
+
+  /// Whether the underlying context disposal failed after its retries, leaving
+  /// the owning browser invalidated for pool eviction.
+  public var disposalFailed: Bool {
+    (driver as? ChromeContext)?.disposalFailed ?? false
   }
 
   public func close() async {
