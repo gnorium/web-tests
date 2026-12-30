@@ -55,7 +55,7 @@ struct FieldsetSpacingTests {
                 .filter((margin) => margin !== '0px');
               return JSON.stringify({
                 label: gaps('div.field-view > .label-view'),
-                dropdown: gaps('.dropdown-view > label.dropdown-label'),
+                dropdown: gaps('.dropdown-view > .dropdown-label'),
                 combobox: gaps('.combobox-view > label.combobox-label'),
                 textInput: gaps('.text-input-view > .text-input-label-row'),
                 textArea: gaps('.text-area-field > .text-area-label-row'),

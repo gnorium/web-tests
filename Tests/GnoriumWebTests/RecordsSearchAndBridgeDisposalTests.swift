@@ -275,7 +275,7 @@ struct RecordsSearchAndBridgeDisposalTests {
           let geometry = try await page.evaluate(
             """
             (() => {
-              const section = document.querySelector('section.records-view');
+              const section = document.querySelector('section.records-content');
               const results = document.querySelector('.records-results-view');
               const status = document.querySelector('.records-results-status');
               const style = getComputedStyle(status);
