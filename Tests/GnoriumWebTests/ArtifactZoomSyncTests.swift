@@ -205,6 +205,215 @@ struct ArtifactZoomSyncTests {
     }
   }
 
+  @Test
+  func classicScrollbarPageTurnStaysAtFitWithoutDeadlock() async throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let assets = root.appendingPathComponent("gnorium-web/Public")
+    let wasm = ProcessInfo.processInfo.environment["ARTIFACT_TEST_WASM"]
+      .map { URL(fileURLWithPath: $0) } ?? assets.appendingPathComponent("client.wasm")
+    guard FileManager.default.fileExists(atPath: wasm.path),
+      FileManager.default.fileExists(atPath: assets.appendingPathComponent("loader.js").path)
+    else { try Test.cancel("Build gnorium-web's local client assets with make client first") }
+    let css = try ["layout-view.css", "tei-view.css", "artifact-view.css"].map {
+      try String(contentsOf: assets.appendingPathComponent("style-sheets/" + $0), encoding: .utf8)
+    }.joined(separator: "\n")
+    // Force classic 15px scrollbars so headless Chrome mirrors Safari/macOS mouse scrollbar geometry.
+    let html = """
+      <!doctype html><html><head><link rel="icon" href="data:,"><style>
+      \(css)
+      body { margin: 0; }
+      .artifact-view { display: flex; flex-direction: row; gap: 0; padding: 0; border: 0; width: 768px; }
+      .artifact-view .artifact-markup, .artifact-view .artifact-object { width: 384px; height: 512px; flex: none; }
+      .tei-view .tei-line, body { font-family: serif; }
+      .artifact-markup { overflow: auto; overflow-anchor: none; border-inline-end: 1px solid #ccc; box-sizing: border-box; }
+      .artifact-markup::-webkit-scrollbar { width: 15px; height: 15px; }
+      .artifact-markup::-webkit-scrollbar-thumb { background: #999; }
+      .tei-page[data-active='false'] { display: none; }
+      [data-page-id='p1'] [data-layer='rendering'] { width: 520px; height: 1000px; }
+      [data-page-id='p2'] [data-layer='rendering'] { width: 735px; height: 1000px; }
+      .frame-viewport { width: 384px; height: 512px; position: relative; overflow: hidden; }
+      .frame-tile-surface { position: absolute; inset: 0; width: 100%; height: 100%; }
+      </style></head><body>
+      <div class="artifact-view" data-manifest-url="/manifest">
+        <div class="artifact-xml-toggle" style="display:none"><button></button></div>
+        <div class="artifact-reflow-toggle" style="display:none"><button></button></div>
+        <div class="artifact-detach-toggle" style="display:none"><button></button></div>
+        <div class="artifact-markup"><div class="tei-view">
+          <div class="tei-page" data-service-id="/scan1" data-page-index="0" data-page-id="p1">
+            <div class="tei-page-text" data-layer="rendering" data-type-area="true"><div class="tei-section">
+              <span class="tei-line">Narrow page</span>
+            </div></div>
+          </div>
+          <div class="tei-page" data-service-id="/scan2" data-page-index="1" data-page-id="p2">
+            <div class="tei-page-text" data-layer="rendering" data-type-area="true"><div class="tei-section">
+              <span class="tei-line">Wider page near scrollbar threshold</span>
+            </div></div>
+          </div>
+        </div></div>
+        <div class="artifact-object"><div class="frame-view" data-service-id="/scan1">
+          <div class="frame-viewport"><div class="frame-spinner"></div></div>
+        </div></div>
+      </div><script src="/loader.js"></script></body></html>
+      """
+    let server = try await FixtureServer(files: [
+      "/": .init(contentType: "text/html", body: Data(html.utf8)),
+      "/loader.js": .init(contentType: "text/javascript", body: try Data(contentsOf: assets.appendingPathComponent("loader.js"))),
+      "/client.wasm": .init(contentType: "application/wasm", body: try Data(contentsOf: wasm)),
+      "/manifest": .init(contentType: "application/json", body: Data(#"{"canvases":[{"id":"/scan1","w":1200,"h":1600,"imgs":["/scan.svg"]},{"id":"/scan2","w":1200,"h":1600,"imgs":["/scan.svg"]}]}"#.utf8)),
+      "/scan.svg": .init(contentType: "image/svg+xml", body: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1600"><rect width="1200" height="1600" fill="white"/></svg>"#.utf8)),
+      "/style-sheets/manifest.json": .init(contentType: "application/json", body: (try? Data(contentsOf: assets.appendingPathComponent("style-sheets/manifest.json"))) ?? Data("{}".utf8)),
+      "/style-sheets/rotating-spoked-ring-sector-view.css": .init(contentType: "text/css", body: (try? Data(contentsOf: assets.appendingPathComponent("style-sheets/rotating-spoked-ring-sector-view.css"))) ?? Data()),
+    ])
+    defer { server.stop() }
+    let config = BrowserTestConfiguration(baseURL: URL(string: server.baseURL)!, engines: [.chrome], defaultTimeout: .seconds(30))
+    try await withPage(.chrome, config, viewport: .desktop) { page in
+      try await page.goto("/")
+      try await expect(page.locator("html")).toHaveAttribute("data-wasm-status", "started")
+      try await expect(page.locator(".tei-page[data-page-index='0']")).toHaveAttribute("data-active", "true")
+      let result = try await page.evaluate(#"""
+        (async () => {
+          const pane = document.querySelector('.artifact-markup');
+          const settle = async () => { for (let i = 0; i < 14; i++) await new Promise(r => requestAnimationFrame(r)); };
+          const snap = () => ({
+            atFit: pane.getAttribute('data-at-fit'),
+            sw: pane.scrollWidth, cw: pane.clientWidth,
+            sh: pane.scrollHeight, ch: pane.clientHeight,
+            overflow: getComputedStyle(pane).overflow,
+            zoom: Number(document.querySelector('.tei-page[data-active="true"] [data-layer="rendering"]').dataset.zoom),
+          });
+          const wheel = (deltaY) => {
+            const b = pane.getBoundingClientRect();
+            pane.dispatchEvent(new WheelEvent('wheel', {deltaY, clientX: b.x + 190, clientY: b.y + 250, bubbles: true, cancelable: true}));
+          };
+          await settle();
+          const p1 = snap();
+          // Turn to wider page 2 via keyboard ArrowRight while pane is at fit.
+          window.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}));
+          await settle();
+          const p2 = snap();
+          // Zoom in -> data-at-fit cleared and scrollbars active.
+          for (let i = 0; i < 6; i++) { wheel(-40); await settle(); }
+          const zoomed = snap();
+          // Zoom back out all the way -> returns cleanly to fit without deadlock.
+          for (let i = 0; i < 14; i++) { wheel(40); await settle(); }
+          const back = snap();
+          return {p1, p2, zoomed, back};
+        })()
+        """#, as: ScrollbarResult.self)
+      #expect(result.p1.atFit == "true" && result.p1.overflow == "hidden")
+      #expect(result.p2.atFit == "true" && result.p2.sw <= result.p2.cw && result.p2.sh <= result.p2.ch, "page turn must not deadlock classic scrollbars: \(result.p2)")
+      #expect(result.zoomed.atFit == nil && result.zoomed.overflow == "auto" && (result.zoomed.sw > result.zoomed.cw || result.zoomed.sh > result.zoomed.ch))
+      #expect(result.back.atFit == "true" && result.back.sw <= result.back.cw && result.back.sh <= result.back.ch)
+      try await page.expectNoErrors()
+    }
+  }
+
+  @Test
+  func registeredTextAndFrameMatchOneToOnePhysicalScale() async throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let assets = root.appendingPathComponent("gnorium-web/Public")
+    let wasm = ProcessInfo.processInfo.environment["ARTIFACT_TEST_WASM"]
+      .map { URL(fileURLWithPath: $0) } ?? assets.appendingPathComponent("client.wasm")
+    guard FileManager.default.fileExists(atPath: wasm.path),
+      FileManager.default.fileExists(atPath: assets.appendingPathComponent("loader.js").path)
+    else { try Test.cancel("Build gnorium-web's local client assets with make client first") }
+    let css = try ["layout-view.css", "tei-view.css", "artifact-view.css"].map {
+      try String(contentsOf: assets.appendingPathComponent("style-sheets/" + $0), encoding: .utf8)
+    }.joined(separator: "\n")
+    // Text block occupies ~54% of scan height/width (like Hamlet Q1 p. 18) and ~100% of Parse leaf.
+    let html = """
+      <!doctype html><html><head><link rel="icon" href="data:,"><style>
+      \(css)
+      body { margin: 0; }
+      .artifact-view { display: flex; flex-direction: row; gap: 0; padding: 0; border: 0; width: 1000px; }
+      .artifact-view .artifact-markup, .artifact-view .artifact-object { width: 500px; height: 500px; flex: none; }
+      .tei-view .tei-line, body { font-family: serif; }
+      .artifact-markup { overflow: auto; overflow-anchor: none; }
+      [data-layer='rendering'] { min-width: 500px; min-height: 500px; width: 500px; height: 500px; position: relative; }
+      .tei-text-block { display: block; width: 500px; height: 500px; }
+      .tei-line { display: block; width: 500px; height: 40px; }
+      .frame-viewport { width: 500px; height: 500px; position: relative; overflow: hidden; }
+      .frame-tile-surface { position: absolute; inset: 0; width: 100%; height: 100%; }
+      </style></head><body>
+      <div class="artifact-view" data-manifest-url="/manifest">
+        <div class="artifact-xml-toggle" style="display:none"><button></button></div>
+        <div class="artifact-reflow-toggle" style="display:none"><button></button></div>
+        <div class="artifact-detach-toggle" style="display:none"><button></button></div>
+        <div class="artifact-markup"><div class="tei-view">
+          <div class="tei-page" data-service-id="/scan" data-page-index="0"
+               data-text-block="230,230 770,230 770,770 230,770"
+               data-text-block-derived="true">
+            <div class="tei-page-text" data-layer="rendering" data-type-area="true">
+              <div class="tei-text-block">
+                <span class="tei-line">First line</span>
+                <span class="tei-line">Second line</span>
+              </div>
+            </div>
+          </div>
+        </div></div>
+        <div class="artifact-object"><div class="frame-view" data-service-id="/scan">
+          <div class="frame-viewport"><div class="frame-spinner"></div></div>
+        </div></div>
+      </div><script src="/loader.js"></script></body></html>
+      """
+    let server = try await FixtureServer(files: [
+      "/": .init(contentType: "text/html", body: Data(html.utf8)),
+      "/loader.js": .init(contentType: "text/javascript", body: try Data(contentsOf: assets.appendingPathComponent("loader.js"))),
+      "/client.wasm": .init(contentType: "application/wasm", body: try Data(contentsOf: wasm)),
+      "/manifest": .init(contentType: "application/json", body: Data(#"{"canvases":[{"id":"/scan","w":2000,"h":2000,"imgs":["/scan.svg"]}]}"#.utf8)),
+      "/scan.svg": .init(contentType: "image/svg+xml", body: Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="2000"><rect width="2000" height="2000" fill="white"/></svg>"#.utf8)),
+    ])
+    defer { server.stop() }
+    let config = BrowserTestConfiguration(baseURL: URL(string: server.baseURL)!, engines: [.chrome], defaultTimeout: .seconds(30))
+    try await withPage(.chrome, config, viewport: .desktop) { page in
+      try await page.goto("/")
+      try await expect(page.locator("html")).toHaveAttribute("data-wasm-status", "started")
+      try await expect(page.locator(".tei-page")).toHaveAttribute("data-active", "true")
+      let res = try await page.evaluate(#"""
+        (async () => {
+          const pane = document.querySelector('.artifact-markup');
+          const layer = pane.querySelector('[data-layer="rendering"]');
+          const image = document.querySelector('.frame-viewport');
+          const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(r => requestAnimationFrame(r)); };
+          const wheel = (el, deltaY) => {
+            const b = el.getBoundingClientRect();
+            el.dispatchEvent(new WheelEvent('wheel', {deltaY, clientX: b.x + 250, clientY: b.y + 250, bubbles: true, cancelable: true}));
+          };
+          const read = () => {
+            const t = document.querySelector('.frame-tile-compositor').getAttribute('transform').match(/[-\d.]+/g).map(Number);
+            const fZoom = t[2];
+            const frameFit = 500 / 2000;
+            const textBlockOnFramePx = 0.54 * 2000 * fZoom;
+            const textBlockOnParsePx = 500 * Number(layer.dataset.zoom);
+            return { frameScale: fZoom / frameFit, textZoom: Number(layer.dataset.zoom), textBlockOnFramePx, textBlockOnParsePx };
+          };
+          await settle();
+          // Zoom Frame to ~1.73x (below 1/0.54 = 1.85x): Parse must remain at 1.0x fit, NOT 1.39x.
+          for (let i = 0; i < 3; i++) { wheel(image, -40); await settle(); }
+          const mid = read();
+          // Zoom Frame to ~3.0x: Parse textblock CSS width must match Frame textblock CSS width within 3%.
+          for (let i = 0; i < 3; i++) { wheel(image, -40); await settle(); }
+          const high = read();
+          // Zoom Parse in 1 notch then back out to fit: zero zoom-out lock.
+          wheel(pane, -40); await settle();
+          const parseIn = read();
+          for (let i = 0; i < 20; i++) { wheel(pane, 40); await settle(); }
+          const back = read();
+          return { mid, high, parseIn, back };
+        })()
+        """#, as: PhysicalSyncResult.self)
+      #expect(res.mid.frameScale > 1.3 && res.mid.frameScale < 1.85)
+      #expect(abs(res.mid.textZoom - 1.0) < 0.01, "at frameScale \(res.mid.frameScale) Parse must stay at fit, got \(res.mid.textZoom)")
+      let ratio = res.high.textBlockOnParsePx / res.high.textBlockOnFramePx
+      #expect(abs(ratio - 1.0) < 0.03, "Parse vs Frame physical block size ratio must be ~1.0, got \(ratio) (\(res.high))")
+      #expect(res.parseIn.textZoom > res.high.textZoom)
+      #expect(abs(res.back.textZoom - 1.0) < 0.01 && abs(res.back.frameScale - 1.0) < 0.01, "zoom-out must return both panes to fit: \(res.back)")
+      try await page.expectNoErrors()
+    }
+  }
+
   private struct Results: Decodable {
     let before: [Double]
     let after: [Double]
@@ -214,5 +423,36 @@ struct ArtifactZoomSyncTests {
     let wordingWins: [Double]
     let expectedImageZoom: Double
     let imageWins: [Double]
+  }
+
+  private struct ScrollbarSnap: Decodable {
+    let atFit: String?
+    let sw: Double
+    let cw: Double
+    let sh: Double
+    let ch: Double
+    let overflow: String
+    let zoom: Double
+  }
+
+  private struct ScrollbarResult: Decodable {
+    let p1: ScrollbarSnap
+    let p2: ScrollbarSnap
+    let zoomed: ScrollbarSnap
+    let back: ScrollbarSnap
+  }
+
+  private struct PhysicalSyncSnap: Decodable {
+    let frameScale: Double
+    let textZoom: Double
+    let textBlockOnFramePx: Double
+    let textBlockOnParsePx: Double
+  }
+
+  private struct PhysicalSyncResult: Decodable {
+    let mid: PhysicalSyncSnap
+    let high: PhysicalSyncSnap
+    let parseIn: PhysicalSyncSnap
+    let back: PhysicalSyncSnap
   }
 }
