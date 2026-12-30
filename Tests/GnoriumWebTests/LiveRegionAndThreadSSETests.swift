@@ -3,7 +3,7 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// Audit #14 Test #23 — client-side SSE live-region generation guarding and
+/// Client-side SSE live-region generation guarding and
 /// concurrent / two-page `ThreadEvents` fragment reconciliation in headless
 /// Chrome.
 ///
@@ -23,8 +23,8 @@ import WebTestsTesting
 ///    orphaned popovers after `[⋯]` replacement, removed permissions stripped
 ///    cleanly on discard, one click producing one reaction request, and
 ///    preserved scroll position and logical focus.
-@Suite("Astra live region and thread SSE reconciliation", .serialized)
-struct AstraLiveRegionAndThreadSSETests {
+@Suite("Live region and thread SSE reconciliation", .serialized)
+struct LiveRegionAndThreadSSETests {
   /// Installs a deterministic mock `EventSource` for `/mission-control/bibliographic/stream`
   /// plus transparent `setTimeout`/`clearTimeout` reconnect-timer spies, scoped
   /// strictly to documents opened with `location.hash === hash`.
@@ -634,7 +634,7 @@ struct AstraLiveRegionAndThreadSSETests {
     try await admin.remove()
   }
 
-  /// Two-page concurrent thread regression (Audit #14 Test #23):
+  /// Two-page concurrent thread regression:
   /// Page A (reader) opens `[⋯]` on a locution and initiates a reaction while
   /// Page B (admin) discards that locution and corrects another locution to a
   /// new instance. A delayed older `?part=thread` response arrives before the

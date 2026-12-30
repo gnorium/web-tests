@@ -3,7 +3,7 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// Wave 17 WP-17H browser tests for Audit #21 Findings #4, #19, and #20:
+/// Browser tests for reader page input validation, dynamic pager sizing, and URL pagination:
 /// - Strict reader page input rejects pasted non-integer formats (`1.5`, `-2`,
 ///   `1e2`, `+3`, `12a`, `0`) and snaps back to the current page.
 /// - Reader page-number box starts sized to the initial page digits (not
@@ -13,8 +13,8 @@ import WebTestsTesting
 /// - URL-mode `PaginationHydration` honors `data-page-param`, strips configured
 ///   `data-page-strip` query keys, and replaces the fragment from
 ///   `data-page-fragment`.
-@Suite("Wave 17 reader pager", .serialized)
-struct Wave17ReaderPagerTests {
+@Suite("Reader pager", .serialized)
+struct ReaderPagerTests {
   struct ViewportCase: Sendable, CustomStringConvertible {
     let name: String
     let viewport: Viewport
@@ -165,7 +165,7 @@ struct Wave17ReaderPagerTests {
     }
   }
 
-  @Test(arguments: Wave17ReaderPagerTests.growthCases)
+  @Test(arguments: ReaderPagerTests.growthCases)
   func readerPageBoxWidthGrowsDynamicallyWhenLargeManifestArrives(testCase: ViewportCase) async throws {
     let (assets, wasm, css) = try Self.clientAssets()
     let html = Self.readerHTML(css: css, gateManifest: true)

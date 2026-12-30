@@ -3,12 +3,12 @@ import Testing
 @testable import WebTests
 @testable import WebTestsTesting
 
-/// Pure unit tests for Wave 51 `WP-51B` (`F58`, `F59`, `F60`):
+/// Pure unit tests for diagnostic collection, teardown races, and Chrome loader supersession:
 /// - Zero Safari / `safaridriver` launches (uses `SafariSessionTransport` mock).
 /// - Zero Chrome launches (uses `ChromeSession` and `BrowserDriver` mocks).
 /// - No `await` inside assertion autoclosures.
-@Suite("Wave 51 diagnostics, teardown race and Chrome loader supersession")
-struct Wave51DiagnosticsTeardownAndNavigationTests {
+@Suite("Diagnostics, teardown race and Chrome loader supersession")
+struct DiagnosticsTeardownAndNavigationTests {
 
   // MARK: - Test Doubles
 
@@ -202,7 +202,7 @@ struct Wave51DiagnosticsTeardownAndNavigationTests {
     return try await context.newPage()
   }
 
-  // MARK: - F58: Diagnostic Collection Error Propagation & Coverage Tracking
+  // MARK: - Diagnostic Collection Error Propagation & Coverage Tracking
 
   @Test
   func f58PageExpectNoErrorsFailsClosedWhenDriverDrainThrows() async throws {
@@ -325,7 +325,7 @@ struct Wave51DiagnosticsTeardownAndNavigationTests {
     #expect(disconnectMessage.contains("closed"))
   }
 
-  // MARK: - F59: Teardown Watchdog Cancellation Race Must Never Evict Healthy Browser
+  // MARK: - Teardown Watchdog Cancellation Race Must Never Evict Healthy Browser
 
   @Test
   func f59SuccessfulTeardownNeverEvictsSharedHealthyBrowserAcrossSiblingContext() async throws {
@@ -441,7 +441,7 @@ struct Wave51DiagnosticsTeardownAndNavigationTests {
     #expect(!stillCached)
   }
 
-  // MARK: - F60 & Wave 60 F11/F12: Chrome Atomic Loader Identity, Supersession & Event Barriers
+  // MARK: - Chrome Atomic Loader Identity, Supersession & Event Barriers
 
   /// Races explicit driver-processing barriers against early navigation
   /// completion/failure and an absolute monotonic deadline so tests never poll

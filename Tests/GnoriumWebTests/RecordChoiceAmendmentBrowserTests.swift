@@ -3,14 +3,13 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// Wave 35 `WP-35A` (Finding #1 [P1]):
 /// Switching the Biblio-record dropdown from record A to record B immediately
 /// disables and marks record A's `.record-choice-amendment-button` stale while
 /// B's choice POST is in flight, keeps it disabled and non-submittable if B's
 /// POST fails with HTTP 503, and re-enables a fresh amendment action only once
 /// a matching response confirms the live choice.
-@Suite("Wave 35 record choice stale amendment invalidation", .serialized)
-struct Wave35RecordChoiceAmendmentBrowserTests {
+@Suite("Record choice stale amendment invalidation", .serialized)
+struct RecordChoiceAmendmentBrowserTests {
   static let form = "/mission-control/submit/testament"
 
   @Test(arguments: [BrowserEngine.chrome])

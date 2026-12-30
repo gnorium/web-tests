@@ -3,7 +3,7 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// Wave 17 WP-17E (Audit #21 Findings #9, #12 + siblings, #17):
+/// Browser tests for records search synchronization, live status announcements, and bridge disposal:
 /// 1. Desktop sidebar and mobile slide-drawer records search forms share
 ///    request sequence, debounce timer, and table ownership, keep their
 ///    query/radio/placeholder synced, and drop out-of-order stale responses.
@@ -13,9 +13,9 @@ import WebTestsTesting
 /// 3. Permanently discarded DOM nodes across repeated Unicode grid resizes,
 ///    logo sprite promotion, and successive records searches immediately release
 ///    their JS/WASM bridge handles via `forgetIfDetached()`.
-@Suite("Wave 17 records search, live status, and bridge disposal", .serialized)
-struct Wave17RecordsSearchAndBridgeDisposalTests {
-  // MARK: - #9: Desktop vs. mobile concurrency & sibling form sync
+@Suite("Records search, live status, and bridge disposal", .serialized)
+struct RecordsSearchAndBridgeDisposalTests {
+  // MARK: - Desktop vs. mobile concurrency & sibling form sync
 
   @Test
   func desktopAndMobileSearchShareConcurrencyAndSyncForms() async throws {
@@ -232,7 +232,7 @@ struct Wave17RecordsSearchAndBridgeDisposalTests {
     }
   }
 
-  // MARK: - #17: Persistent visually-hidden live status region
+  // MARK: - Persistent visually-hidden live status region
 
   struct StatusGeometry: Decodable {
     let inRecordsView: Bool
@@ -358,7 +358,7 @@ struct Wave17RecordsSearchAndBridgeDisposalTests {
     }
   }
 
-  // MARK: - #12 + siblings: Repeated resize, logo sprite, and records search bridge disposal
+  // MARK: - Repeated resize, logo sprite, and records search bridge disposal
 
   struct BridgeSummary: Decodable {
     let removedCount: Int

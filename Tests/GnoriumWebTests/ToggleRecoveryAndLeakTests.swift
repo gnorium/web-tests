@@ -3,7 +3,7 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// Wave 17 (WP-17C, Audit #21 Findings #6 & #13):
+/// Browser tests for recovered toggle hydration and timeline replacement pruning:
 /// 1. When an admin recovers a discarded human locution while a non-admin
 ///    reader already has the thread open, `ThreadEvents.refresh()` inserts the
 ///    recovered `.locution-markdown-toggle` directly and hydrates it via
@@ -13,8 +13,8 @@ import WebTestsTesting
 /// 2. Repeated in-place `?locate=` timeline replacements across a multi-page
 ///    thread prune disconnected toggle controllers and keep newly mounted
 ///    Markdown toggles cleanly bound and responsive on every page.
-@Suite("Wave 17 toggle recovery and timeline replacement", .serialized)
-struct Wave17ToggleRecoveryAndLeakTests {
+@Suite("Toggle recovery and timeline replacement", .serialized)
+struct ToggleRecoveryAndLeakTests {
   static let rawMarkdown = "The **catchword** on folio 1 uses `italic`."
   static let renderedMarkdown = "The catchword on folio 1 uses italic."
 

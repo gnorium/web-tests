@@ -3,12 +3,12 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// Audit #21 Findings #2 & #3 — desktop sidebar collapse `inert` / ARIA
+/// Desktop sidebar collapse `inert` / ARIA
 /// synchronization across viewport breakpoints, and Settings (`#navbar-ellipsis-menu`)
 /// modal dialog semantics, background inertness, Tab focus trap, and Escape
 /// focus restoration.
-@Suite("Wave 17 sidebar and settings accessibility")
-struct Wave17SidebarAndSettingsA11yTests {
+@Suite("Sidebar and settings accessibility")
+struct SidebarAndSettingsA11yTests {
   /// Collapsing the desktop sidebar applies `inert`, syncs `aria-controls` and
   /// `aria-expanded`, and excludes hidden sidebar controls from keyboard Tab
   /// traversal; expanding removes `inert` and makes controls reachable again.

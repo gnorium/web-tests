@@ -3,12 +3,12 @@ import Testing
 @testable import WebTests
 @testable import WebTestsTesting
 
-/// Deterministic unit tests for Wave 60 `WP-60A` (`F03`, `F09`–`F11`, `F13`,
-/// `F14`, `F16`, `F17`):
+/// Deterministic unit tests for Chrome driver CDP response handling, pool eviction,
+/// navigation barriers, monotonic deadlines, and input state unwinding:
 /// - Zero Chrome launches and zero Safari launches.
 /// - All waits use deterministic signals and bounded monotonic deadlines.
-@Suite("Wave 60 Chrome driver, CDP late-success cleanup, pool and input state")
-struct Wave60ChromeDriverTests {
+@Suite("Chrome driver, CDP late-success cleanup, pool and input state")
+struct ChromeDriverTests {
 
   // MARK: - Helpers & Test Doubles
 
@@ -197,7 +197,7 @@ struct Wave60ChromeDriverTests {
     JSONValue.object(["id": JSONValue(id), "error": ["code": JSONValue(code), "message": .string(message)]]).jsonText
   }
 
-  // MARK: - F03: Atomic Response Classification & Late-Success Cleanup
+  // MARK: - Atomic Response Classification & Late-Success Cleanup
 
   @Test
   func f03CDPConnectionInvokesLateSuccessHandlerExactlyOnceAfterTimeout() async throws {
@@ -400,7 +400,7 @@ struct Wave60ChromeDriverTests {
     #expect(closes.first?.params["targetId"].string == "target-late-99")
   }
 
-  // MARK: - F09: Failed Context Disposal Invalidates Browser & Evicts From Pool
+  // MARK: - Failed Context Disposal Invalidates Browser & Evicts From Pool
 
   @Test
   func f09TwoImmediateDisposalErrorsInvalidateBrowserAndEvictFromPool() async throws {
@@ -477,7 +477,7 @@ struct Wave60ChromeDriverTests {
     #expect(launchCount.current == 2)
   }
 
-  // MARK: - F10: BrowserPool Canonical PoolKey Identity
+  // MARK: - BrowserPool Canonical PoolKey Identity
 
   @Test
   func f10BrowserPoolIsolatesByNormalizedExecutablePathAndHeadlessMode() async throws {
@@ -587,7 +587,7 @@ struct Wave60ChromeDriverTests {
     #expect(launches.current == 2)
   }
 
-  // MARK: - F11: Loaderless Timestamp-Only loadEventFired Never Completes Replacement Navigation
+  // MARK: - Loaderless Timestamp-Only loadEventFired Never Completes Replacement Navigation
 
   @Test
   func f11TimestampOnlyLoadEventFiredAndSubframeLoadNeverCompleteReplacementNavigation() async throws {
@@ -680,7 +680,7 @@ struct Wave60ChromeDriverTests {
     #expect(result.status == 204)
   }
 
-  // MARK: - F13: Monotonic Deadlines on ChromePage Input/Upload/Evaluate
+  // MARK: - Monotonic Deadlines on ChromePage Input/Upload/Evaluate
 
   @Test
   func f13MonotonicDeadlinesBoundChromePageCommandsAndRejectExpiredBudget() async throws {
@@ -746,7 +746,7 @@ struct Wave60ChromeDriverTests {
     #expect(unwind.params["key"].string == "Control")
   }
 
-  // MARK: - F14: File-Input Failure Releases Remote Object Exactly Once
+  // MARK: - File-Input Failure Releases Remote Object Exactly Once
 
   @Test
   func f14SetInputFilesReleasesRemoteObjectExactlyOnceOnEveryExit() async throws {
@@ -813,7 +813,7 @@ struct Wave60ChromeDriverTests {
     #expect(releases3.first?.params["objectId"].string == "obj-ok")
   }
 
-  // MARK: - F16: KeyDefinition Chord Parsing
+  // MARK: - KeyDefinition Chord Parsing
 
   @Test
   func f16KeyDefinitionChordAcceptsValidPlusChordsAndRejectsMalformed() throws {
@@ -836,7 +836,7 @@ struct Wave60ChromeDriverTests {
     }
   }
 
-  // MARK: - F17: Input State Committed After Ack, Unwound On Failure, Page Retired On Unwind Failure
+  // MARK: - Input State Committed After Ack, Unwound On Failure, Page Retired On Unwind Failure
 
   @Test
   func f17RejectedControlDownDoesNotPoisonNextKey() async throws {

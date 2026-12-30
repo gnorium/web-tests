@@ -3,15 +3,15 @@ import Testing
 @testable import WebTests
 @testable import WebTestsTesting
 
-/// Wave 60 `WP-60B` (`F13`[Locator/Page], `F17`[Page], `F18`–`F22`) verification suite.
+/// Locator deadline, page input state, and `InjectedScript` verification suite.
 /// Runs Chrome headless and deterministic in-process `PageDriver` mocks only (never Safari).
-@Suite("Wave 60 locator deadlines, page input state and InjectedScript semantics")
-struct Wave60LocatorAndInjectedScriptTests {
+@Suite("Locator deadlines, page input state and InjectedScript semantics")
+struct LocatorAndInjectedScriptTests {
   private static let chromeConfiguration = BrowserTestConfiguration(
     baseURL: URL(string: "about:blank")!,
     engines: [.chrome])
 
-  // MARK: - Deterministic Driver Test Doubles (F13, F17)
+  // MARK: - Deterministic Driver Test Doubles
 
   private final class RecordingDeadlinePageDriver: DeadlineBoundedPageDriver, @unchecked Sendable {
     private struct State {
@@ -206,7 +206,7 @@ struct Wave60LocatorAndInjectedScriptTests {
     return try await context.newPage()
   }
 
-  // MARK: - F13: Monotonic Deadlines Across Resolution & Dispatch
+  // MARK: - Monotonic Deadlines Across Resolution & Dispatch
 
   @Test
   func locatorActionsCarryOneMonotonicDeadlineThroughResolutionAndDispatch() async throws {
@@ -295,7 +295,7 @@ struct Wave60LocatorAndInjectedScriptTests {
     #expect(driver.mouseDeadlines.isEmpty)
   }
 
-  // MARK: - F17: Page Keyboard/Mouse Stateless Dispatch & Error Propagation
+  // MARK: - Page Keyboard/Mouse Stateless Dispatch & Error Propagation
 
   @Test
   func pageKeyboardAndMousePropagateDriverErrorsWithoutLocalStateLeak() async throws {
@@ -336,7 +336,7 @@ struct Wave60LocatorAndInjectedScriptTests {
     #expect(lastBatch.count == 3)
   }
 
-  // MARK: - F18: Effective :disabled, First-Legend Exception & Focus Verification
+  // MARK: - Effective :disabled, First-Legend Exception & Focus Verification
 
   @Test
   func disabledFieldsetFirstLegendExceptionAndFocusVerification() async throws {
@@ -395,7 +395,7 @@ struct Wave60LocatorAndInjectedScriptTests {
       }
       try await expect(page.locator("#body-btn")).toHaveText("Body Go")
 
-      // Contract C1 tagged focus envelopes.
+      // Tagged focus envelopes.
       let disabledFocus = try await page.evaluate(
         InjectedScript.call("focus", page.locator("#body-input").stepsJSON))
       #expect(disabledFocus["ok"].bool == false)
@@ -433,7 +433,7 @@ struct Wave60LocatorAndInjectedScriptTests {
     }
   }
 
-  // MARK: - F19: Tagged Checked & Value State Envelopes
+  // MARK: - Tagged Checked & Value State Envelopes
 
   @Test
   func unsupportedTargetsFailCheckedAndValueOperationsEvenWhenNegated() async throws {
@@ -454,7 +454,7 @@ struct Wave60LocatorAndInjectedScriptTests {
 
       let plain = page.locator("#plain")
 
-      // Contract C1 tagged envelopes from inspect().
+      // Tagged envelopes from inspect().
       let inspectedPlain = try await plain.inspect()
       #expect(inspectedPlain["checked"]["kind"].string == "unsupported")
       #expect(inspectedPlain["value"]["kind"].string == "unsupported")
@@ -519,7 +519,7 @@ struct Wave60LocatorAndInjectedScriptTests {
     }
   }
 
-  // MARK: - F20: HTML-ARIA Input Roles, Datalist & Inert / Modal Exclusion
+  // MARK: - HTML-ARIA Input Roles, Datalist & Inert / Modal Exclusion
 
   @Test
   func htmlAriaInputRoleMappingAndInertModalExclusion() async throws {
@@ -599,7 +599,7 @@ struct Wave60LocatorAndInjectedScriptTests {
     }
   }
 
-  // MARK: - F21: Fieldset Legend & Table Caption Accessible Names
+  // MARK: - Fieldset Legend & Table Caption Accessible Names
 
   @Test
   func accessibleNameResolvesDirectFieldsetLegendAndClippedTableCaption() async throws {
@@ -660,7 +660,7 @@ struct Wave60LocatorAndInjectedScriptTests {
     }
   }
 
-  // MARK: - F22: Nested Scrollport Clipping in toBeInViewport
+  // MARK: - Nested Scrollport Clipping in toBeInViewport
 
   @Test
   func toBeInViewportExcludesElementsClippedByNestedScrollport() async throws {

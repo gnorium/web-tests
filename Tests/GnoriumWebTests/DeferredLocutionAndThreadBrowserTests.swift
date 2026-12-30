@@ -3,13 +3,12 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// Wave 35 (`WP-35C`, Findings #7, #12, #13, #16, #17):
 /// Headless Chrome verification for deferred locution failure/retry UI,
 /// pre-deferred instance selection parity, persistent explicit instance
 /// selection across thread refreshes, and stale in-flight thread GET
 /// invalidation after inline revision rejection.
-@Suite("Wave 35 deferred locution and thread lifecycle", .serialized)
-struct Wave35DeferredLocutionAndThreadBrowserTests {
+@Suite("Deferred locution and thread lifecycle", .serialized)
+struct DeferredLocutionAndThreadBrowserTests {
   static let sessionsTable = "bibliographic_arbitration_sessions"
 
   private static func sessionTrace(text: String, roundLabel: String) -> [[String: String]] {
@@ -37,7 +36,7 @@ struct Wave35DeferredLocutionAndThreadBrowserTests {
       """)
   }
 
-  // MARK: - Finding #17 & #7: Deferred Load Failure / Missing Fragment Error & Retry + Working Raw Toggle
+  // MARK: - Deferred Load Failure / Missing Fragment Error & Retry + Working Raw Toggle
 
   @Test(arguments: [BrowserEngine.chrome])
   func deferredReplyFailureShowsErrorAndRetryLoadsSessions(engine: BrowserEngine) async throws {
@@ -143,7 +142,7 @@ struct Wave35DeferredLocutionAndThreadBrowserTests {
         try await expect(session, timeout: .seconds(15)).toHaveCount(1)
         try await expect(session).toContainText(expectedAnswer)
 
-        // Finding #7: sibling footer Raw toggle works after deferred fragment mounts.
+        // Sibling footer Raw toggle works after deferred fragment mounts.
         let rawButton = reply.locator(".reactions-raw-info .computorium-session-raw-toggle button")
         try await rawButton.click()
         try await expect(session, timeout: .seconds(15)).toHaveAttribute("data-raw-view", "true")
@@ -164,7 +163,7 @@ struct Wave35DeferredLocutionAndThreadBrowserTests {
     try await admin.remove()
   }
 
-  // MARK: - Finding #12: Instance Selection Before Deferred Fragment Arrives
+  // MARK: - Instance Selection Before Deferred Fragment Arrives
 
   @Test(arguments: [BrowserEngine.chrome])
   func instanceSelectionBeforeDeferredLoadAppliesChosenInstanceOnArrival(engine: BrowserEngine) async throws {
@@ -288,7 +287,7 @@ struct Wave35DeferredLocutionAndThreadBrowserTests {
     try await admin.remove()
   }
 
-  // MARK: - Finding #13: Explicit Instance Selection Survives Repeated Thread Refresh
+  // MARK: - Explicit Instance Selection Survives Repeated Thread Refresh
 
   @Test(arguments: [BrowserEngine.chrome])
   func explicitInstanceSwitchSurvivesRepeatedThreadRefreshWithoutSnappingBack(engine: BrowserEngine) async throws {
@@ -388,7 +387,7 @@ struct Wave35DeferredLocutionAndThreadBrowserTests {
     try await reader.remove()
   }
 
-  // MARK: - Finding #16: Stale In-Flight Thread GET Cannot Undo Successful Rejection
+  // MARK: - Stale In-Flight Thread GET Cannot Undo Successful Rejection
 
   @Test(arguments: [BrowserEngine.chrome])
   func staleInFlightThreadRefreshCannotUndoSuccessfulRejection(engine: BrowserEngine) async throws {

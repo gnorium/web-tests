@@ -3,15 +3,15 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// Wave 35 `WP-35B` Chrome headless browser tests covering:
-/// - `#2` [P1]: Switching instances on a multi-instance arbitration reply during an
+/// Chrome headless browser tests covering replay lifecycle safety:
+/// - Switching instances on a multi-instance arbitration reply during an
 ///   active replay cancels the replay cleanly without wiping or injecting frames into
 ///   the newly selected instance.
-/// - `#15` [P2]: Failing a replay SSE connection on frame 0 preserves the original
+/// - Failing a replay SSE connection on frame 0 preserves the original
 ///   transcript, restores the session's non-running status, and keeps Replay enabled
 ///   so the viewer can immediately retry.
-@Suite("Wave 35 replay lifecycle", .serialized)
-struct Wave35ReplayLifecycleBrowserTests {
+@Suite("Replay lifecycle", .serialized)
+struct ReplayLifecycleBrowserTests {
   static let sessions = "bibliographic_arbitration_sessions"
 
   @Test(arguments: [BrowserEngine.chrome])

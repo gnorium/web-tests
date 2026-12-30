@@ -6,9 +6,9 @@ import WebTestsTesting
 /// Fast authenticated fixture smoke tests verifying the full same-origin
 /// registration lifecycle (`TestMailSink` -> `/auth/verify-email` ->
 /// second-stage `/auth/register` with `confirmPassword`), browser sign-in, and
-/// both cleanup paths (`F01`, `F02`).
-@Suite("Wave 60 auth fixture smoke")
-struct Wave60AuthFixtureSmokeTests {
+/// both cleanup paths.
+@Suite("Auth fixture smoke")
+struct AuthFixtureSmokeTests {
   @Test(arguments: gnorium.engines)
   func beginVerifiedRegistrationRendersSecondStageFormInBrowser(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }

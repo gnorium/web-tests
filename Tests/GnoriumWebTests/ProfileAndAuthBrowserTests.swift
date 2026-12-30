@@ -3,24 +3,24 @@ import Testing
 import WebTests
 import WebTestsTesting
 
-/// Wave 35 `WP-35G` browser regression tests (Findings #19 & #20):
-/// 1. `#20`: On `/auth/sign-in` and `/auth/register`, non-persisted `pageshow`
+/// Browser regression tests for auth `pageshow` guards and profile double-submit locks:
+/// 1. On `/auth/sign-in` and `/auth/register`, non-persisted `pageshow`
 ///    leaves active submissions locked, whereas persisted bfcache `pageshow`
 ///    re-enables the submit control and invalidates superseded fetch
 ///    completions so stale failures or redirects never mutate live state.
-/// 2. `#19`: On `/account/profile`, native no-avatar double submits are locked
+/// 2. On `/account/profile`, native no-avatar double submits are locked
 ///    until persisted `pageshow`, editing a field while `/account/avatar/upload`
 ///    is pending suppresses silent auto-submission upon upload completion,
 ///    upload failure re-enables saving cleanly, and an unedited upload submits
 ///    once with its key.
-@Suite("Wave 35 profile submit guard and auth pageshow races", .serialized)
-struct Wave35ProfileAndAuthBrowserTests {
+@Suite("Profile submit guard and auth pageshow races", .serialized)
+struct ProfileAndAuthBrowserTests {
   /// A 6×4 red PNG (matches `AvatarTests.png`).
   static let png = Data(
     base64Encoded:
       "iVBORw0KGgoAAAANSUhEUgAAAAYAAAAECAIAAAAiZtkUAAAAEUlEQVR4nGM4ISeHhhjIFQIArqkYYZdivB4AAAAASUVORK5CYII=")!
 
-  // MARK: - #20: Sign In pageshow & request generation guards
+  // MARK: - Sign In pageshow & request generation guards
 
   @Test(arguments: [BrowserEngine.chrome])
   func signInIgnoresNonPersistedPageShowAndDropsSupersededResponses(engine: BrowserEngine) async throws {
@@ -144,7 +144,7 @@ struct Wave35ProfileAndAuthBrowserTests {
     }
   }
 
-  // MARK: - #20: Register pageshow & request generation guards
+  // MARK: - Register pageshow & request generation guards
 
   @Test(arguments: [BrowserEngine.chrome])
   func registerIgnoresNonPersistedPageShowAndDropsSupersededResponses(engine: BrowserEngine) async throws {
@@ -271,7 +271,7 @@ struct Wave35ProfileAndAuthBrowserTests {
     }
   }
 
-  // MARK: - #19: Edit Profile double-submit lock & mid-upload edit guard
+  // MARK: - Edit Profile double-submit lock & mid-upload edit guard
 
   @Test(arguments: [BrowserEngine.chrome])
   func editProfileLocksNoAvatarDoubleSubmitAndStopsAutoSubmitAfterMidUploadEdit(
