@@ -839,15 +839,22 @@ final class ChromePage: PageDriver, @unchecked Sendable {
       return state.closed
     }
     guard !alreadyClosed else { return }
-    session.removeListeners(sessionID: sessionID)
-    guard session.isHealthy else { return }
+    guard session.isHealthy else {
+      session.removeListeners(sessionID: sessionID)
+      return
+    }
     do {
       _ = try await session.sendUncanceled(
         "Target.closeTarget", ["targetId": .string(targetID)], sessionID: nil, timeout: max(.milliseconds(100), timeout))
+      session.removeListeners(sessionID: sessionID)
     } catch let error as CDPError where error.message.contains("No target with given id") {
+      session.removeListeners(sessionID: sessionID)
       return
     } catch {
-      guard session.isHealthy else { return }
+      guard session.isHealthy else {
+        session.removeListeners(sessionID: sessionID)
+        return
+      }
       state.withLock { $0.closed = false }
       FileHandle.standardError.write(
         Data("web-tests: failed to close Chrome target \(targetID): \(error)\n".utf8))

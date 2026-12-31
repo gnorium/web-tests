@@ -76,24 +76,108 @@ func withTimeout<T: Sendable>(
 }
 
 /// A one-at-a-time lock for async code: Safari allows one automation
-/// session, so contexts queue for it.
-actor AsyncGate {
-  private var busy = false
-  private var waiters: [CheckedContinuation<Void, Never>] = []
+/// session, so contexts queue for it. Waiters wake promptly on task
+/// cancellation or when the gate is closed.
+final class AsyncGate: @unchecked Sendable {
+  private struct Waiter {
+    let id: UUID
+    let continuation: CheckedContinuation<Void, any Error>
+  }
 
-  func acquire() async {
-    if !busy {
-      busy = true
-      return
+  private struct State {
+    var busy = false
+    var closedError: (any Error)?
+    var waiters: [Waiter] = []
+    var preCancelled: Set<UUID> = []
+  }
+
+  private let state = Locked(State())
+
+  var waiterCount: Int {
+    state.withLock { $0.waiters.count }
+  }
+
+  func acquire() async throws {
+    try Task.checkCancellation()
+    let immediate: Result<Bool, any Error> = state.withLock { state in
+      if let closedError = state.closedError { return .failure(closedError) }
+      if !state.busy {
+        state.busy = true
+        return .success(true)
+      }
+      return .success(false)
     }
-    await withCheckedContinuation { waiters.append($0) }
+    switch immediate {
+    case .failure(let error):
+      throw error
+    case .success(true):
+      return
+    case .success(false):
+      break
+    }
+
+    let id = UUID()
+    defer {
+      state.withLock { _ = $0.preCancelled.remove(id) }
+    }
+    try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+        let resolution: Result<Void, any Error>? = state.withLock { state in
+          if state.preCancelled.remove(id) != nil || Task.isCancelled {
+            return .failure(CancellationError())
+          }
+          if let closedError = state.closedError {
+            return .failure(closedError)
+          }
+          if !state.busy {
+            state.busy = true
+            return .success(())
+          }
+          state.waiters.append(Waiter(id: id, continuation: continuation))
+          return nil
+        }
+        if let resolution {
+          continuation.resume(with: resolution)
+        }
+      }
+    } onCancel: {
+      let cancelled: CheckedContinuation<Void, any Error>? = state.withLock { state in
+        if let index = state.waiters.firstIndex(where: { $0.id == id }) {
+          return state.waiters.remove(at: index).continuation
+        }
+        state.preCancelled.insert(id)
+        return nil
+      }
+      cancelled?.resume(throwing: CancellationError())
+    }
   }
 
   func release() {
-    if waiters.isEmpty {
-      busy = false
-    } else {
-      waiters.removeFirst().resume()
+    let next: CheckedContinuation<Void, any Error>? = state.withLock { state in
+      if state.closedError != nil {
+        state.busy = false
+        return nil
+      }
+      if state.waiters.isEmpty {
+        state.busy = false
+        return nil
+      }
+      return state.waiters.removeFirst().continuation
+    }
+    next?.resume(returning: ())
+  }
+
+  func close(with error: any Error = WebTestError("The Safari browser is closed.")) {
+    let pending: [CheckedContinuation<Void, any Error>] = state.withLock { state in
+      if state.closedError == nil {
+        state.closedError = error
+      }
+      let waiters = state.waiters
+      state.waiters.removeAll()
+      return waiters.map(\.continuation)
+    }
+    for continuation in pending {
+      continuation.resume(throwing: error)
     }
   }
 }

@@ -146,7 +146,7 @@ public actor BrowserPool {
 enum ExitCleanup {
   private struct PendingLaunch: @unchecked Sendable {
     let process: Process
-    let profileDirectory: URL
+    let profileDirectory: URL?
   }
 
   private static let drivers = Locked<[ObjectIdentifier: any BrowserDriver]>([:])
@@ -174,7 +174,11 @@ enum ExitCleanup {
     _ = drivers.withLock { $0.removeValue(forKey: ObjectIdentifier(driver)) }
   }
 
-  static func registerLaunch(process: Process, profileDirectory: URL) -> UUID {
+  static func isRegistered(_ driver: any BrowserDriver) -> Bool {
+    drivers.withLock { $0[ObjectIdentifier(driver)] != nil }
+  }
+
+  static func registerLaunch(process: Process, profileDirectory: URL? = nil) -> UUID {
     let token = UUID()
     launches.withLock { $0[token] = PendingLaunch(process: process, profileDirectory: profileDirectory) }
     ensureInstalled()
@@ -197,8 +201,10 @@ enum ExitCleanup {
         while launch.process.isRunning && Date() < deadline { usleep(20_000) }
         if launch.process.isRunning { kill(launch.process.processIdentifier, SIGKILL) }
       }
-      if launch.profileDirectory.lastPathComponent.hasPrefix("web-tests-chrome-") {
-        try? FileManager.default.removeItem(at: launch.profileDirectory)
+      if let profileDirectory = launch.profileDirectory,
+         profileDirectory.lastPathComponent.hasPrefix("web-tests-chrome-")
+      {
+        try? FileManager.default.removeItem(at: profileDirectory)
       }
     }
     for driver in drivers.withLock({ drivers in

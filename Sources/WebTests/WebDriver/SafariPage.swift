@@ -256,45 +256,89 @@ final class SafariPage: PageDriver, @unchecked Sendable {
   }
 
   func dispatchMouse(_ actions: [MouseAction]) async throws {
+    let batches = try Self.mouseActionBatches(for: actions)
+    guard !batches.isEmpty else { return }
     try await ensureFrontmost()
-    try await performMouse(actions)
+    try await sendActionBatches(batches)
     // Focus lost while the actions ran means they were most likely dropped:
     // bring Safari back and send them once more.
     if try await !hasFocus() {
       try await ensureFrontmost()
-      try await performMouse(actions)
+      try await sendActionBatches(batches)
     }
   }
 
-  private func performMouse(_ actions: [MouseAction]) async throws {
+  private func sendActionBatches(_ batches: [JSONValue]) async throws {
+    for batch in batches {
+      _ = try await session.command("POST", "actions", batch)
+    }
+  }
+
+  private static func mouseActionBatches(for actions: [MouseAction]) throws -> [JSONValue] {
+    var batches: [JSONValue] = []
     var steps: [JSONValue] = []
+
+    func flushPointerSteps() {
+      guard !steps.isEmpty else { return }
+      batches.append([
+        "actions": [[
+          "type": "pointer",
+          "id": "mouse",
+          "parameters": ["pointerType": "mouse"],
+          "actions": .array(steps),
+        ]]
+      ])
+      steps.removeAll(keepingCapacity: true)
+    }
+
     for action in actions {
       switch action {
       case .wheel(let x, let y, let deltaX, let deltaY):
+        flushPointerSteps()
+        let ix = try roundedInt(x, name: "x")
+        let iy = try roundedInt(y, name: "y")
+        let idx = try roundedInt(deltaX, name: "deltaX")
+        let idy = try roundedInt(deltaY, name: "deltaY")
         // A wheel is its own input source in WebDriver.
-        _ = try await session.command(
-          "POST", "actions",
-          ["actions": [["type": "wheel", "id": "wheel", "actions": [[
-            "type": "scroll", "x": JSONValue(Int(x.rounded())), "y": JSONValue(Int(y.rounded())), "origin": "viewport",
-            "deltaX": JSONValue(Int(deltaX.rounded())), "deltaY": JSONValue(Int(deltaY.rounded())), "duration": 0,
-          ]]]]])
+        batches.append([
+          "actions": [[
+            "type": "wheel",
+            "id": "wheel",
+            "actions": [[
+              "type": "scroll", "x": JSONValue(ix), "y": JSONValue(iy), "origin": "viewport",
+              "deltaX": JSONValue(idx), "deltaY": JSONValue(idy), "duration": 0,
+            ]],
+          ]]
+        ])
       case .move(let x, let y):
-        steps.append(Self.pointerMove(x, y))
+        steps.append(try pointerMove(x, y))
       case .down(let x, let y, let button, _):
-        steps.append(Self.pointerMove(x, y))
-        steps.append(["type": "pointerDown", "button": JSONValue(Self.buttonIndex(button))])
+        steps.append(try pointerMove(x, y))
+        steps.append(["type": "pointerDown", "button": JSONValue(buttonIndex(button))])
       case .up(let x, let y, let button, _):
-        steps.append(Self.pointerMove(x, y))
-        steps.append(["type": "pointerUp", "button": JSONValue(Self.buttonIndex(button))])
+        steps.append(try pointerMove(x, y))
+        steps.append(["type": "pointerUp", "button": JSONValue(buttonIndex(button))])
       }
     }
-    _ = try await session.command(
-      "POST", "actions",
-      ["actions": [["type": "pointer", "id": "mouse", "parameters": ["pointerType": "mouse"], "actions": .array(steps)]]])
+    flushPointerSteps()
+    return batches
   }
 
-  private static func pointerMove(_ x: Double, _ y: Double) -> JSONValue {
-    ["type": "pointerMove", "x": JSONValue(Int(x.rounded())), "y": JSONValue(Int(y.rounded())), "origin": "viewport", "duration": 0]
+  private static func roundedInt(_ value: Double, name: String) throws -> Int {
+    guard value.isFinite else {
+      throw WebTestError("Safari mouse action received non-finite \(name) value: \(value).")
+    }
+    let rounded = value.rounded()
+    guard let integer = Int(exactly: rounded) else {
+      throw WebTestError("Safari mouse action \(name) value is out of integer range: \(value).")
+    }
+    return integer
+  }
+
+  private static func pointerMove(_ x: Double, _ y: Double) throws -> JSONValue {
+    let ix = try roundedInt(x, name: "x")
+    let iy = try roundedInt(y, name: "y")
+    return ["type": "pointerMove", "x": JSONValue(ix), "y": JSONValue(iy), "origin": "viewport", "duration": 0]
   }
 
   private static func buttonIndex(_ button: MouseButton) -> Int {
@@ -310,6 +354,7 @@ final class SafariPage: PageDriver, @unchecked Sendable {
   }
 
   func dispatchKeys(_ actions: [KeyAction]) async throws {
+    guard !actions.isEmpty else { return }
     let steps: [JSONValue] = actions.map { action in
       switch action {
       case .down(let key): return ["type": "keyDown", "value": .string(key.webDriverValue)]

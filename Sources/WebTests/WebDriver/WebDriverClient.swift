@@ -21,6 +21,12 @@ struct WebDriverClient: Sendable {
     session = URLSession(configuration: configuration)
   }
 
+  /// Invalidates the underlying URLSession, cancelling any in-flight commands
+  /// and releasing session resources.
+  func close() {
+    session.invalidateAndCancel()
+  }
+
   /// Sends a command and returns its `value`.
   func command(_ method: String, _ path: String, _ body: JSONValue? = nil, timeout: TimeInterval = 120) async throws -> JSONValue {
     var request = URLRequest(url: baseURL.appendingPathComponent(path))

@@ -53,6 +53,7 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
     process.standardError = FileHandle.nullDevice
     process.standardInput = FileHandle.nullDevice
     try process.run()
+    let launchCleanupToken = ExitCleanup.registerLaunch(process: process)
 
     let client = WebDriverClient(baseURL: URL(string: "http://127.0.0.1:\(port)")!)
     let deadline = Deadline(.seconds(10))
@@ -65,6 +66,8 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
         try await Task.sleep(for: .milliseconds(100))
       }
     } catch {
+      ExitCleanup.unregisterLaunch(launchCleanupToken)
+      client.close()
       if process.isRunning {
         process.terminate()
         let end = Date().addingTimeInterval(2)
@@ -73,17 +76,24 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
       }
       throw error
     }
-    return SafariBrowser(client: client, process: process)
+    let browser = SafariBrowser(client: client, process: process)
+    ExitCleanup.register(browser)
+    ExitCleanup.unregisterLaunch(launchCleanupToken)
+    return browser
   }
 
-  private init(client: WebDriverClient, process: Process) {
+  init(client: WebDriverClient, process: Process) {
     self.client = client
     self.process = process
   }
 
   public func newContext() async throws -> any ContextDriver {
-    await gate.acquire()
+    try await gate.acquire()
     do {
+      try Task.checkCancellation()
+      guard !closed.current else {
+        throw WebTestError("The Safari browser is closed.")
+      }
       let created = try await client.command(
         "POST", "session",
         ["capabilities": ["alwaysMatch": ["browserName": "safari", "pageLoadStrategy": "normal"]]],
@@ -93,17 +103,21 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
       }
       let context = SafariContext(browser: self, sessionID: sessionID)
       do {
+        try Task.checkCancellation()
         try await context.configure()
+        try Task.checkCancellation()
       } catch {
-        _ = try? await client.command("DELETE", "session/\(sessionID)", timeout: 10)
+        await Task.detached { [client] in
+          _ = try? await client.command("DELETE", "session/\(sessionID)", timeout: 10)
+        }.value
         throw error
       }
       return context
     } catch let error as WebDriverError where error.error == "session not created" {
-      await gate.release()
+      gate.release()
       throw BrowserUnavailable(engine: .safari, reason: "\(error.message) \(Self.setupHelp)")
     } catch {
-      await gate.release()
+      gate.release()
       throw error
     }
   }
@@ -113,10 +127,14 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
   }
 
   func closeSynchronously() {
-    guard closed.withLock({ closed in
+    let shouldClose = closed.withLock { closed in
       defer { closed = true }
       return !closed
-    }) else { return }
+    }
+    ExitCleanup.unregister(self)
+    client.close()
+    gate.close()
+    guard shouldClose else { return }
     if process.isRunning {
       process.terminate()
       let deadline = Date().addingTimeInterval(3)
@@ -220,7 +238,7 @@ final class SafariContext: ContextDriver, SafariSessionTransport, @unchecked Sen
     }) else { return }
     await Task.detached { [self] in
       _ = try? await self.command("DELETE", "", timeout: 10)
-      await self.browser.gate.release()
+      self.browser.gate.release()
     }.value
   }
 }
