@@ -173,12 +173,20 @@ struct ArtifactOverlayTests {
       let (l, t, r, b) = (box[0], box[1], box[2], box[3])
       return [type, type == "block" ? "main" : "-", id, "\(l)", "\(t)", "\(r)", "\(t)", "\(r)", "\(b)", "\(l)", "\(b)"].joined(separator: " ")
     }
+    func wordGeo(_ id: String, _ block: Int, _ line: Int, _ box: [Int]) -> String {
+      let (l, t, r, b) = (box[0], box[1], box[2], box[3])
+      return [id, "\(block)", "\(line)", "\(l)", "\(t)", "\(r)", "\(t)", "\(r)", "\(b)", "\(l)", "\(b)"].joined(separator: " ")
+    }
     let wordData =
       words
       ? #" data-scan-layout=""# + [
         zone("block", "-", [300, 300, 400, 350]), zone("line", "-", [300, 300, 400, 320]), zone("word", "a1", [300, 300, 310, 320]),
         zone("word", "a2", [330, 300, 340, 320]), zone("word", "a3", [360, 300, 370, 320]), zone("word", "b1", [380, 300, 400, 320]),
         zone("line", "-", [300, 330, 400, 350]), zone("word", "b2", [300, 330, 330, 350]), zone("word", "d1", [340, 330, 370, 350]),
+      ].joined(separator: ";") + #"" data-word-geometry=""# + [
+        wordGeo("a1", 0, 0, [300, 300, 310, 320]), wordGeo("a2", 0, 0, [330, 300, 340, 320]),
+        wordGeo("a3", 0, 0, [360, 300, 370, 320]), wordGeo("b1", 0, 0, [380, 300, 400, 320]),
+        wordGeo("b2", 0, 1, [300, 330, 330, 350]), wordGeo("d1", 0, 1, [340, 330, 370, 350]),
       ].joined(separator: ";") + #"" data-word-zones="1:1 a1 a2 a3;1:2 b1 b2;1:4 d1""#
       : ""
     let blank: String =
