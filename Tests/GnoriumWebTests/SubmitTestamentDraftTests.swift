@@ -292,4 +292,63 @@ struct SubmitTestamentDraftTests {
       try await page.clearActionGateDraft()
     }
   }
+
+  /// Cross-tab draft updates stay implicit: another tab writing the same
+  /// ActionGate draft key never raises a conflict alert, leaves in-progress
+  /// edits in this tab undisturbed, and the next local edit writes directly
+  /// to the shared key with no conflict fork key.
+  @Test(arguments: gnorium.engines)
+  func crossTabDraftUpdateStaysImplicitWithNoConflictBanner(engine: BrowserEngine) async throws {
+    try await withPage(engine, gnorium) { page in
+      try await page.openHydrated(Self.form)
+      try await page.clearActionGateDraft()
+      try await page.openHydrated(Self.form)
+
+      let voiceInput = page.locator("[data-item-list='work-voice'] > [data-item-section='true']")
+        .nth(0).locator(".combobox-view input[type='text']").first
+      try await voiceInput.fill("Local tab voice")
+
+      var kept = ""
+      for _ in 0..<20 {
+        kept = try await page.readActionGateDraft()
+        if kept.contains("Local tab voice") { break }
+        try await Task.sleep(for: .milliseconds(250))
+      }
+      #expect(kept.contains("Local tab voice"))
+
+      _ = try await page.evaluate("""
+        (() => {
+          const key = \(Page.actionGateDraftKeyJS);
+          const payload = JSON.stringify({ _draftRev: 'other-tab-rev', 'work-voice-item1-text-input': 'Other tab voice' });
+          localStorage.setItem(key, payload);
+          window.dispatchEvent(new StorageEvent('storage', {
+            key,
+            newValue: payload,
+            storageArea: localStorage,
+          }));
+          return true;
+        })()
+        """, as: Bool.self)
+      try await Task.sleep(for: .milliseconds(200))
+
+      try await expect(voiceInput).toHaveValue("Local tab voice")
+      try await expect(page.locator(".action-gate-draft-conflict")).toHaveCount(0)
+
+      try await voiceInput.fill("Local tab voice refined")
+      var updated = ""
+      for _ in 0..<20 {
+        updated = try await page.readActionGateDraft()
+        if updated.contains("Local tab voice refined") { break }
+        try await Task.sleep(for: .milliseconds(250))
+      }
+      #expect(updated.contains("Local tab voice refined"))
+      try await expect(page.locator(".action-gate-draft-conflict")).toHaveCount(0)
+      let conflictKeyCount = try await page.evaluate(
+        "Object.keys(localStorage).filter((k) => k.includes(':conflict:')).length",
+        as: Int.self)
+      #expect(conflictKeyCount == 0)
+
+      try await page.clearActionGateDraft()
+    }
+  }
 }

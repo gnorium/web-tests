@@ -296,7 +296,7 @@ struct GraphTests {
         // Every hop after the first removable from its Relation modal.
         try await page.locator("#graph-query-dag #graph-edge-pill-1").click()
         try await expect(secondEdgeModal).toHaveCount(1)
-        let removes = secondEdgeModal.locator("a[aria-label='Remove this relation']")
+        let removes = secondEdgeModal.locator("button[aria-label='Remove this relation']")
         try await expect(removes).toHaveCount(1)
         try await expect(removes).toHaveText("Relation")
         try await expect(removes.locator("svg.minus-icon-view")).toHaveCount(1)

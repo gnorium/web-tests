@@ -1000,4 +1000,113 @@ struct ChromeDriverTests {
     } catch is WebTestError {}
     #expect(session2.calls.count == callsBefore)
   }
+
+  // MARK: - Exit Cleanup Unregistration & Context Disposal Listener Detachment
+
+  @Test
+  func chromeBrowserExitCleanupStaysRegisteredUntilTerminationAndCloseSynchronouslyCleansUpInFlightClose() async throws {
+    let profileDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("web-tests-chrome-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: profileDir, withIntermediateDirectories: true)
+
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    process.arguments = ["30"]
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    process.standardInput = FileHandle.nullDevice
+    try process.run()
+
+    defer {
+      if process.isRunning {
+        process.terminate()
+        let deadline = Date().addingTimeInterval(1)
+        while process.isRunning && Date() < deadline { usleep(10_000) }
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+      }
+      try? FileManager.default.removeItem(at: profileDir)
+    }
+
+    let commands = Signal<RecordedCDPCommand>()
+    let connection = CDPConnection(sendFrame: { text, done in
+      done(nil)
+      if let command = Self.decodeCommand(text) {
+        commands.push(command)
+      }
+      // Deliberately withhold a reply to Browser.close so async close() stays in flight.
+    })
+    let browser = ChromeBrowser(
+      connection: connection,
+      process: process,
+      profileDirectory: profileDir)
+    ExitCleanup.register(browser)
+    defer { ExitCleanup.unregister(browser) }
+    #expect(ExitCleanup.isRegistered(browser))
+
+    let closeTask = Task { await browser.close() }
+    _ = try await commands.wait(description: "in-flight Browser.close") { list in
+      list.contains { $0.method == "Browser.close" }
+    }
+
+    // While async close() is awaiting Browser.close, ExitCleanup MUST remain registered.
+    #expect(ExitCleanup.isRegistered(browser))
+    #expect(process.isRunning)
+    #expect(FileManager.default.fileExists(atPath: profileDir.path))
+
+    // Synchronous exit cleanup running concurrently with in-flight async close()
+    // MUST still terminate the process, delete the temp profile, and unregister.
+    browser.closeSynchronously()
+
+    #expect(!process.isRunning)
+    #expect(!FileManager.default.fileExists(atPath: profileDir.path))
+    #expect(!ExitCleanup.isRegistered(browser))
+
+    await closeTask.value
+    #expect(!ExitCleanup.isRegistered(browser))
+  }
+
+  @Test
+  func chromeContextCloseDetachesOpenPageListenersAfterDisposeEvenWhenCloseTargetFails() async throws {
+    let connBox = Locked<CDPConnection?>(nil)
+    let connection = CDPConnection(sendFrame: { text, done in
+      done(nil)
+      guard let command = Self.decodeCommand(text) else { return }
+      switch command.method {
+      case "Target.createTarget":
+        connBox.current?.receiveIncomingText(Self.replySuccess(id: command.id, result: ["targetId": "target-stuck"]))
+      case "Target.attachToTarget":
+        connBox.current?.receiveIncomingText(Self.replySuccess(id: command.id, result: ["sessionId": "session-stuck"]))
+      case "Page.getFrameTree":
+        connBox.current?.receiveIncomingText(
+          Self.replySuccess(
+            id: command.id,
+            result: ["frameTree": ["frame": ["id": "main", "loaderId": "L0", "url": "about:blank"]]]))
+      case "Target.closeTarget":
+        connBox.current?.receiveIncomingText(Self.replyError(id: command.id, message: "target busy"))
+      case "Target.disposeBrowserContext":
+        connBox.current?.receiveIncomingText(Self.replySuccess(id: command.id, result: [:]))
+      default:
+        connBox.current?.receiveIncomingText(Self.replySuccess(id: command.id, result: [:]))
+      }
+    })
+    connBox.withLock { $0 = connection }
+    defer {
+      connection.close()
+      connBox.withLock { $0 = nil }
+    }
+
+    let browser = ChromeBrowser(connection: connection)
+    let context = ChromeContext(browser: browser, contextID: "ctx-dispose")
+    let page = try await context.newPage()
+
+    #expect(connection.listenerCount(forSessionID: "session-stuck") == 1)
+
+    await context.close()
+
+    #expect(connection.listenerCount(forSessionID: "session-stuck") == 0)
+    do {
+      _ = try await page.drainDiagnostics()
+      Issue.record("Expected disposed context page to reject drainDiagnostics")
+    } catch is WebTestError {}
+  }
 }

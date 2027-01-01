@@ -51,6 +51,15 @@ enum InjectedScript {
         const root = node.getRootNode && node.getRootNode();
         return root && root.host ? root.host : null;
       };
+      const deepHit = (x, y) => {
+        let hit = document.elementFromPoint(x, y);
+        while (hit && hit.shadowRoot) {
+          const inner = hit.shadowRoot.elementFromPoint(x, y);
+          if (!inner || inner === hit) break;
+          hit = inner;
+        }
+        return hit;
+      };
       const getActiveModals = () => {
         const modals = [];
         try {
@@ -58,18 +67,40 @@ enum InjectedScript {
         } catch (e) {}
         return modals;
       };
-      const isInert = (el, modals) => {
+      const getActiveModal = (modals) => {
+        const list = modals != null ? modals : getActiveModals();
+        if (list.length <= 1) return list[0] || null;
+        const closestModal = (node) => {
+          for (let cur = node; cur; cur = parentOrHost(cur)) {
+            if (list.includes(cur)) return cur;
+          }
+          return null;
+        };
+        const hitModals = [];
+        for (const m of list) {
+          const r = m.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) continue;
+          const x = Math.min(Math.max(r.left + r.width / 2, 0), Math.max(0, innerWidth - 1));
+          const y = Math.min(Math.max(r.top + r.height / 2, 0), Math.max(0, innerHeight - 1));
+          const hit = deepHit(x, y);
+          const hitModal = hit ? closestModal(hit) : null;
+          if (hitModal && !hitModals.includes(hitModal)) hitModals.push(hitModal);
+        }
+        if (hitModals.length === 1) return hitModals[0];
+        const pool = hitModals.length > 0 ? hitModals : list;
+        const leafModals = pool.filter((m) => !pool.some((other) => other !== m && m.contains(other)));
+        return leafModals[leafModals.length - 1] || pool[pool.length - 1];
+      };
+      const isInert = (el, activeModal) => {
         for (let cur = el; cur; cur = parentOrHost(cur)) {
           if (cur.nodeType === 1 && (cur.inert === true || cur.hasAttribute('inert'))) return true;
         }
-        const modalList = modals != null ? modals : getActiveModals();
-        if (modalList.length > 0) {
-          const leafModals = modalList.filter((m) => !modalList.some((other) => other !== m && m.contains(other)));
-          let inside = false;
+        const topModal = activeModal === undefined ? getActiveModal() : activeModal;
+        if (topModal) {
           for (let cur = el; cur; cur = parentOrHost(cur)) {
-            if (leafModals.includes(cur)) { inside = true; break; }
+            if (cur === topModal) return false;
           }
-          if (!inside) return true;
+          return true;
         }
         return false;
       };
@@ -90,9 +121,9 @@ enum InjectedScript {
       };
       // Hidden from assistive technology or inert: what accessibility-oriented
       // queries (getByRole, getByLabel) exclude.
-      const isAriaHidden = (el, modals) => {
+      const isAriaHidden = (el, activeModal) => {
         if (isHiddenFromAccessibilityTree(el)) return true;
-        return isInert(el, modals);
+        return isInert(el, activeModal);
       };
 
       const describe = (el) => {
@@ -275,10 +306,10 @@ enum InjectedScript {
               for (const root of current) next.push(...root.querySelectorAll(step.selector));
               break;
             case 'role': {
-              const modals = getActiveModals();
+              const activeModal = getActiveModal();
               for (const root of current) {
                 for (const el of all(root)) {
-                  if (roleOf(el) !== step.role || isAriaHidden(el, modals)) continue;
+                  if (roleOf(el) !== step.role || isAriaHidden(el, activeModal)) continue;
                   if (step.name != null && !matchText(nameOf(el), step.name, step.exact)) continue;
                   next.push(el);
                 }
@@ -289,10 +320,10 @@ enum InjectedScript {
               for (const root of current) next.push(...byText(root, step.text, step.exact));
               break;
             case 'label': {
-              const modals = getActiveModals();
+              const activeModal = getActiveModal();
               for (const root of current) {
                 for (const el of all(root)) {
-                  if (isAriaHidden(el, modals)) continue;
+                  if (isAriaHidden(el, activeModal)) continue;
                   const label = labelOf(el);
                   if (label && matchText(label, step.text, step.exact)) next.push(el);
                 }
@@ -327,7 +358,14 @@ enum InjectedScript {
       });
       const box = (el) => {
         const rects = el.getClientRects();
-        const r = rects.length > 1 ? rects[0] : el.getBoundingClientRect();
+        let r = null;
+        for (const rect of rects) {
+          if (rect.width > 0 && rect.height > 0) {
+            r = rect;
+            break;
+          }
+        }
+        if (!r) r = el.getBoundingClientRect();
         return { x: r.left, y: r.top, width: r.width, height: r.height };
       };
       const sameBox = (a, b) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
@@ -340,10 +378,18 @@ enum InjectedScript {
         }
         return false;
       };
+      const nonFillableDetail = (el) => {
+        if (el.localName === 'select') {
+          return describe(el) + ' is a <select> element, which cannot be filled; use selectOption instead';
+        }
+        if (el.localName === 'input' && ['checkbox', 'radio', 'file', 'submit', 'button', 'reset', 'image', 'range', 'color'].includes(el.type)) {
+          return describe(el) + ' is an input of type ' + el.type + ', which cannot be filled';
+        }
+        return null;
+      };
       const isEditable = (el) => {
         if (isDisabled(el) || isInert(el)) return false;
         if (['input', 'textarea'].includes(el.localName)) return !el.readOnly;
-        if (el.localName === 'select') return true;
         return el.isContentEditable;
       };
       const deepActiveElement = () => {
@@ -365,15 +411,6 @@ enum InjectedScript {
           if (/^[+-]?\d+$/.test(raw)) return true;
         }
         return el.tabIndex >= 0;
-      };
-      const deepHit = (x, y) => {
-        let hit = document.elementFromPoint(x, y);
-        while (hit && hit.shadowRoot) {
-          const inner = hit.shadowRoot.elementFromPoint(x, y);
-          if (!inner || inner === hit) break;
-          hit = inner;
-        }
-        return hit;
       };
       const single = (steps) => {
         const elements = resolve(steps);
@@ -423,7 +460,11 @@ enum InjectedScript {
         }
         if (options.enabled && isDisabled(el)) return { status: 'notEnabled', detail: describe(el) + ' is disabled' };
         if (options.enabled && isInert(el)) return { status: 'notEnabled', detail: describe(el) + ' is inert' };
-        if (options.editable && !isEditable(el)) return { status: 'notEditable', detail: describe(el) + ' is not editable (disabled or read-only)' };
+        if (options.editable) {
+          const nonFillable = nonFillableDetail(el);
+          if (nonFillable) return { status: 'notFillable', detail: nonFillable };
+          if (!isEditable(el)) return { status: 'notEditable', detail: describe(el) + ' is not editable (disabled or read-only)' };
+        }
         const x = third.x + third.width / 2;
         const y = third.y + third.height / 2;
         if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) {
@@ -515,10 +556,11 @@ enum InjectedScript {
         if (isInert(el)) {
           return { status: 'notFocusable', ok: false, reason: 'not-focusable', detail: describe(el) + ' is inert' };
         }
-        if (el.localName === 'input' && ['checkbox', 'radio', 'file', 'submit', 'button', 'reset', 'image', 'range', 'color'].includes(el.type)) {
+        const nonFillable = nonFillableDetail(el);
+        if (nonFillable) {
           return {
             status: 'notFillable', ok: false, reason: 'not-focusable',
-            detail: describe(el) + ' is an input of type ' + el.type + ', which cannot be filled',
+            detail: nonFillable,
           };
         }
         if (!isEditable(el)) {

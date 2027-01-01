@@ -796,19 +796,17 @@ struct ReviseEditorTests {
     }
   }
 
-  /// Editing pages in an editable reader reveals the `ListSentenceView`-styled
-  /// `Modified …` jump card directly below the reader; clicking any listed page
-  /// jumps directly to that frame, and an edited selected row in the Evidence
-  /// sidebar wears a solid orange fill with white foreground.
+  /// Editing pages in an editable reader flips their Evidence sidebar roster
+  /// marks live to orange ("Modified") and reveals the roster's Filter toggle;
+  /// filtering narrows the roster to modified pages so clicking any listed row
+  /// jumps directly to that frame, and an edited selected row wears a solid
+  /// orange fill.
   @Test(arguments: [BrowserEngine.chrome])
-  func modifiedJumpCardAndOrangeSelectedRosterRow(engine: BrowserEngine) async throws {
+  func modifiedRosterMarksFilterNavigationAndOrangeSelectedRow(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
     let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
     let commit = try ScratchCommit(owner: contributor)
-    let page1 = "<div>\n  <p rend=\"x\">Page one original</p>\n</div>"
-    let page2 = "<div>\n  <p rend=\"x\">Page two original</p>\n</div>"
-    let page3 = "<div>\n  <p rend=\"x\">Page three original</p>\n</div>"
     let tei =
       #"<TEI><text><body>"#
       + #"<pb n=\"p. 1\" facs=\"https://web-tests.invalid/iiif/p1/full/1300,/0/default.jpg\"/><div>\n  <p rend=\"x\">Page one original</p>\n</div>"#
@@ -820,33 +818,48 @@ struct ReviseEditorTests {
         "UPDATE bibliographic_madrigals SET proposed_content_json = '{\"teiXml\":\"\(tei)\"}' WHERE id = '\(commit.madrigalID)'")
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
         try await page.openHydrated("\(commit.madrigalPath)/revise")
-        let modifiedCard = page.locator(".testament-modified")
-        // Hidden while zero pages are edited.
-        try await expect(modifiedCard).toBeHidden()
+        let roster = page.locator(".revise-evidence-items").filter(visible: true).first
+        let filterSlot = roster.locator(".roster-filter-slot")
+        let filterToggle = filterSlot.locator(".roster-filter-toggle")
+
+        // No jump card below the reader; filter toggle stays hidden while zero pages are edited.
+        try await expect(page.locator(".testament-modified")).toHaveCount(0)
+        try await expect(filterSlot).toBeHidden()
+        try await expect(roster.locator(".roster-row")).toHaveCount(3)
+        try await expect(roster.locator(".roster-status[data-tone='orange']")).toHaveCount(0)
         try await Self.xmlOn(page)
 
-        // Edit p. 1.
+        // Edit p. 1: row 0 flips to an orange Modified mark and reveals the Filter toggle.
         let code1 = page.locator(".artifact-markup .tei-page[data-active='true'] .tei-page-edit .code-code").first
         try await expect(code1).toBeVisible()
         try await RevisePagesTests.replaceCode(code1, with: "<div>\n  <p rend=\"x\">Page one edited</p>\n</div>", page: page)
-        try await expect(modifiedCard).toBeVisible()
-        try await expect(modifiedCard).toHaveText("Modified p. 1.")
+        try await expect(roster.locator(".roster-row[data-position='0'] .roster-status[data-tone='orange'][aria-label='Modified']")).toHaveCount(1)
+        try await expect(roster.locator(".roster-status[data-tone='orange']")).toHaveCount(1)
+        try await expect(filterSlot).toBeVisible()
 
         // Turn to p. 3 via the Evidence roster and edit p. 3.
-        try await page.locator(".roster-row[data-position='2']").first.click()
+        try await roster.locator(".roster-row[data-position='2']").click()
         try await expect(page.locator(".artifact-markup .tei-page[data-active='true']")).toHaveAttribute("data-page-index", "2")
         let code3 = page.locator(".artifact-markup .tei-page[data-active='true'] .tei-page-edit .code-code").first
         try await RevisePagesTests.replaceCode(code3, with: "<div>\n  <p rend=\"x\">Page three edited</p>\n</div>", page: page)
-        try await expect(modifiedCard).toHaveText("Modified p. 1 and p. 3.")
+        try await expect(roster.locator(".roster-status[data-tone='orange'][aria-label='Modified']")).toHaveCount(2)
+        try await expect(roster.locator(".roster-row[data-position='1'] .roster-status[data-tone='blue']")).toHaveCount(1)
 
-        // Click `p. 1` in the Modified card -> jumps directly back to frame 0 and marks it current.
-        try await modifiedCard.locator(".testament-modified-page").nth(0).click()
+        // Toggle the roster filter to show only modified pages (p. 1 and p. 3).
+        try await filterToggle.click()
+        try await expect(filterToggle).toHaveAttribute("data-pressed", "true")
+        try await expect(roster.locator(".roster-row")).toHaveCount(2)
+        try await expect(roster.locator(".roster-row[data-position='0']")).toBeVisible()
+        try await expect(roster.locator(".roster-row[data-position='2']")).toBeVisible()
+        try await expect(roster.locator(".roster-row[data-position='1']")).toHaveCount(0)
+
+        // Click p. 1 in the filtered roster -> jumps directly back to frame 0 and marks it current.
+        try await roster.locator(".roster-row[data-position='0']").click()
         try await expect(page.locator(".artifact-markup .tei-page[data-active='true']")).toHaveAttribute("data-page-index", "0")
-        try await expect(modifiedCard.locator(".testament-modified-page").nth(0)).toHaveAttribute("aria-current", "page")
+        try await expect(roster.locator(".roster-row[data-position='0']")).toHaveAttribute("aria-current", "true")
 
-        // Verify card sits directly below the reader and the selected edited roster row has solid orange fill.
+        // Verify the selected edited roster row has solid orange fill rather than blue.
         struct VisualState: Decodable {
-          let belowReader: Bool
           let rowSelectedOrange: Bool
           let rowBg: String
           let orangeBg: String
@@ -854,9 +867,9 @@ struct ReviseEditorTests {
         }
         let state = try await page.evaluate("""
           (() => {
-            const reader = document.querySelector('.testament-reader').getBoundingClientRect();
-            const card = document.querySelector('.testament-modified').getBoundingClientRect();
-            const row = document.querySelector('.roster-row[data-position="0"]');
+            const roster = [...document.querySelectorAll('.revise-evidence-items')]
+              .find(el => el.offsetParent !== null) || document.querySelector('.revise-evidence-items');
+            const row = roster.querySelector('.roster-row[data-position="0"]');
             const probeOrange = document.createElement('span');
             probeOrange.style.backgroundColor = 'var(--background-color-orange)';
             const probeBlue = document.createElement('span');
@@ -867,32 +880,32 @@ struct ReviseEditorTests {
             const blueBg = getComputedStyle(probeBlue).backgroundColor;
             probeOrange.remove(); probeBlue.remove();
             return {
-              belowReader: card.top >= reader.bottom - 1,
               rowSelectedOrange: row.classList.contains('roster-row-selected') && rowBg === orangeBg && rowBg !== blueBg,
               rowBg, orangeBg, blueBg
             };
           })()
           """, as: VisualState.self)
-        #expect(state.belowReader, "Modified card should render below .testament-reader")
         #expect(state.rowSelectedOrange, "Edited selected roster row should use solid orange (\(state.orangeBg)), got \(state.rowBg) (blue=\(state.blueBg))")
 
         if let directory = ProcessInfo.processInfo.environment["GNORIUM_SCREENSHOT_DIR"] {
-          _ = try await page.evaluate("(() => { document.querySelector('.testament-modified')?.scrollIntoView({block: 'end'}); return 1 })()")
-          try await page.screenshot(to: URL(fileURLWithPath: directory).appendingPathComponent("modified-jump-card-and-orange-roster.png"))
+          try await page.screenshot(to: URL(fileURLWithPath: directory).appendingPathComponent("modified-roster-marks-and-orange-row.png"))
         }
 
-        // Reverting both edits back to each editor's defaultValue hides the card again.
+        // Reverting both edits clears the modified marks, restores all rows, and hides the Filter toggle.
         let orig1 = try await page.evaluate(
           "document.querySelector('.artifact-markup .tei-page[data-active=\"true\"] .code-editor-input').defaultValue", as: String.self)
         try await RevisePagesTests.replaceCode(code1, with: orig1, page: page)
-        try await expect(modifiedCard).toHaveText("Modified p. 3.")
-        try await modifiedCard.locator(".testament-modified-page").nth(0).click()
+        try await expect(roster.locator(".roster-row")).toHaveCount(1)
+        try await expect(roster.locator(".roster-row[data-position='2'] .roster-status[data-tone='orange']")).toHaveCount(1)
+
+        try await roster.locator(".roster-row[data-position='2']").click()
         try await expect(page.locator(".artifact-markup .tei-page[data-active='true']")).toHaveAttribute("data-page-index", "2")
         let orig3 = try await page.evaluate(
           "document.querySelector('.artifact-markup .tei-page[data-active=\"true\"] .code-editor-input').defaultValue", as: String.self)
         try await RevisePagesTests.replaceCode(code3, with: orig3, page: page)
-        try await expect(modifiedCard).toBeHidden()
-        _ = (page1, page2, page3)
+        try await expect(filterSlot).toBeHidden()
+        try await expect(roster.locator(".roster-row")).toHaveCount(3)
+        try await expect(roster.locator(".roster-status[data-tone='orange']")).toHaveCount(0)
         try await page.expectNoErrors()
       }
       commit.remove()

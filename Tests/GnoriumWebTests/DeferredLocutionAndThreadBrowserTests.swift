@@ -526,4 +526,120 @@ struct DeferredLocutionAndThreadBrowserTests {
     scratch.remove()
     try await admin.remove()
   }
+
+  // MARK: - Implicit Cross-Tab Composer Draft Persistence
+
+  @Test(arguments: [BrowserEngine.chrome])
+  func implicitCrossTabComposerDraftShowsNoConflictBanner(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let scratch: ScratchCommit
+    do { scratch = try ScratchCommit(owner: admin) }
+    catch { try await admin.remove(after: error) }
+
+    do {
+      try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
+        try await page.openHydrated(scratch.madrigalPath)
+
+        let draftKey = try await page.evaluate("""
+          (() => {
+            const form = document.querySelector('#thread-form');
+            const scope = document.querySelector('.thread-section[data-draft-scope]')?.getAttribute('data-draft-scope')
+              || document.querySelector('.thread-view[data-draft-scope]')?.getAttribute('data-draft-scope')
+              || document.body.getAttribute('data-draft-scope')
+              || 'anon';
+            const locAnchor = form?.closest('[data-draft-key]')
+              || document.querySelector('.thread-view')?.closest('[data-draft-key]')
+              || document.querySelector('[data-draft-key]');
+            const loc = locAnchor?.getAttribute('data-draft-key') || window.location.pathname;
+            const formScope = form?.closest('.thread-view')?.getAttribute('data-section-key')
+              || document.querySelector('.thread-view[data-section-key]')?.getAttribute('data-section-key')
+              || 'thread-form';
+            const parentInput = form?.querySelector("input[name='parent']");
+            const parent = (parentInput?.value || form?.getAttribute('data-reply-parent') || '').trim();
+            const target = parent ? ('reply:' + parent) : 'top';
+            return 'gnorium:locution-draft:' + scope + ':' + loc + ':' + formScope + ':' + target;
+          })()
+          """, as: String.self)
+
+        _ = try await page.evaluate("""
+          (() => {
+            const key = \(String(data: try JSONEncoder().encode(draftKey), encoding: .utf8)!);
+            localStorage.removeItem(key);
+            return true;
+          })()
+          """, as: Bool.self)
+
+        let composer = page.locator("#thread-locution-body")
+        try await expect(composer).toHaveValue("")
+
+        // 1. Empty composer silently restores a draft saved by another tab on storage event.
+        _ = try await page.evaluate("""
+          (() => {
+            const key = \(String(data: try JSONEncoder().encode(draftKey), encoding: .utf8)!);
+            const payload = JSON.stringify({ body: 'Draft from another tab', rev: 'other-tab-rev-1' });
+            localStorage.setItem(key, payload);
+            window.dispatchEvent(new StorageEvent('storage', {
+              key,
+              newValue: payload,
+              storageArea: localStorage,
+            }));
+            return true;
+          })()
+          """, as: Bool.self)
+        try await expect(composer, timeout: .seconds(5)).toHaveValue("Draft from another tab")
+        try await expect(page.locator(".thread-draft-conflict")).toHaveCount(0)
+
+        // 2. Non-empty composer stays undisturbed when another tab updates the draft; no dirty alert appears.
+        try await composer.fill("Local edit in this tab")
+        try await expect(composer).toHaveValue("Local edit in this tab")
+        _ = try await page.evaluate("""
+          (() => {
+            const key = \(String(data: try JSONEncoder().encode(draftKey), encoding: .utf8)!);
+            const payload = JSON.stringify({ body: 'Newer edit from other tab', rev: 'other-tab-rev-2' });
+            localStorage.setItem(key, payload);
+            window.dispatchEvent(new StorageEvent('storage', {
+              key,
+              newValue: payload,
+              storageArea: localStorage,
+            }));
+            return true;
+          })()
+          """, as: Bool.self)
+        try await Task.sleep(for: .milliseconds(200))
+        try await expect(composer).toHaveValue("Local edit in this tab")
+        try await expect(page.locator(".thread-draft-conflict")).toHaveCount(0)
+
+        // 3. Subsequent local edit writes directly to the main draft key with zero conflict fork keys.
+        try await composer.fill("Local edit in this tab updated")
+        let savedAfterEdit = try await page.evaluate("""
+          (() => {
+            const key = \(String(data: try JSONEncoder().encode(draftKey), encoding: .utf8)!);
+            const conflictKeys = Object.keys(localStorage).filter((k) => k.includes(':conflict:'));
+            return JSON.stringify({ value: localStorage.getItem(key) || '', conflictCount: conflictKeys.length });
+          })()
+          """, as: String.self)
+        #expect(savedAfterEdit.contains("Local edit in this tab updated"))
+        #expect(savedAfterEdit.contains("\"conflictCount\":0"))
+        try await expect(page.locator(".thread-draft-conflict")).toHaveCount(0)
+
+        _ = try await page.evaluate("""
+          (() => {
+            const key = \(String(data: try JSONEncoder().encode(draftKey), encoding: .utf8)!);
+            localStorage.removeItem(key);
+            return true;
+          })()
+          """, as: Bool.self)
+        try await page.expectNoErrors()
+      }
+    } catch {
+      scratch.remove()
+      try await admin.remove(after: error)
+    }
+
+    scratch.remove()
+    try await admin.remove()
+  }
 }

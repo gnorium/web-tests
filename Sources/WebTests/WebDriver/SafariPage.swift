@@ -161,7 +161,15 @@ final class SafariPage: PageDriver, @unchecked Sendable {
           "POST", "execute/async", ["script": .string(script), "args": []],
           timeout: max(0.2, clamped.milliseconds / 1000))
       } catch let error as WebDriverError {
-        let transient = ["javascript error", "no such window", "script timeout", "unknown error"].contains(error.error)
+        let transient =
+          ["no such window", "script timeout", "unknown error"].contains(error.error)
+          || (error.error == "javascript error"
+            && [
+              "Execution context was destroyed",
+              "Inspected target navigated",
+              "document was unloaded",
+              "Document was unloaded",
+            ].contains { error.message.contains($0) })
         throw JavaScriptError(error.message, isTransient: transient)
       }
     }

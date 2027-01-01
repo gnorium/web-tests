@@ -188,6 +188,10 @@ final class CDPConnection: @unchecked Sendable {
     _ = state.withLock { $0.listeners.removeValue(forKey: sessionID ?? Self.browserKey) }
   }
 
+  func listenerCount(forSessionID sessionID: String?) -> Int {
+    state.withLock { $0.listeners[sessionID ?? Self.browserKey]?.count ?? 0 }
+  }
+
   func close() {
     terminate(with: WebTestError("The connection to Chrome is closed."), normalClosure: true)
   }

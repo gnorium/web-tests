@@ -130,8 +130,17 @@ public struct Locator: Sendable, CustomStringConvertible {
         throw WebTestError(
           "\(action) on \(self) timed out after \(deadline.timeout.secondsText): \(last)\(suffix)", location: location)
       }
+      var outcome: JSONValue?
       do {
-        let result = try await operation(deadline)
+        outcome = try await operation(deadline)
+      } catch let error as JavaScriptError where error.isTransient {
+        last = "the page was navigating (\(error.message))"
+      } catch let error as WebTestError where deadline.hasPassed || deadline.remaining <= .milliseconds(25) {
+        if last == "it was never checked" {
+          last = error.message
+        }
+      }
+      if let result = outcome {
         if result["status"].string == "ok" {
           if deadline.hasPassed {
             throw WebTestError(
@@ -139,13 +148,12 @@ public struct Locator: Sendable, CustomStringConvertible {
           }
           return result
         }
-        last = Self.explain(result)
-      } catch let error as JavaScriptError where error.isTransient {
-        last = "the page was navigating (\(error.message))"
-      } catch let error as WebTestError where deadline.hasPassed || deadline.remaining <= .milliseconds(25) {
-        if last == "it was never checked" {
-          last = error.message
+        if result["status"].string == "notFillable" {
+          let detail = Self.explain(result)
+          let suffix = detail.hasSuffix(".") ? "" : "."
+          throw WebTestError("\(action) on \(self) failed: \(detail)\(suffix)", location: location)
         }
+        last = Self.explain(result)
       }
       let sleepBudget = deadline.remaining
       if sleepBudget <= .zero {

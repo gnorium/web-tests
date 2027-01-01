@@ -29,6 +29,7 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
   let userAgent: String
   private let closed = Locked(false)
   private let invalidated = Locked(false)
+  private let cleanupLock = NSLock()
 
   private var processIsRunning: Bool {
     if let mockProcessRunning { return mockProcessRunning() }
@@ -211,15 +212,17 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
   /// deterministic driver unit tests without spawning Chrome.
   init(
     connection: CDPConnection,
+    process: Process? = nil,
+    profileDirectory: URL? = nil,
     userAgent: String = "MockChrome/1.0",
     createCommandTimeout: Duration = .seconds(30),
     disposalRetryDelay: Duration = .milliseconds(100),
-    isProcessRunning: @escaping @Sendable () -> Bool = { true }
+    isProcessRunning: (@Sendable () -> Bool)? = nil
   ) {
     self.connection = connection
-    self.process = nil
-    self.profileDirectory = nil
-    self.mockProcessRunning = isProcessRunning
+    self.process = process
+    self.profileDirectory = profileDirectory
+    self.mockProcessRunning = isProcessRunning ?? (process == nil ? { true } : nil)
     self.createCommandTimeout = createCommandTimeout
     self.disposalRetryDelay = disposalRetryDelay
     self.userAgent = userAgent
@@ -301,7 +304,6 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
       defer { closed = true }
       return !closed
     }
-    ExitCleanup.unregister(self)
     guard shouldClose else {
       connection.close()
       return
@@ -330,7 +332,6 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
       defer { closed = true }
       return !closed
     }
-    ExitCleanup.unregister(self)
     if unclosed, let process, process.isRunning, !connection.isClosed {
       let asked = DispatchSemaphore(value: 0)
       Task.detached { [connection] in
@@ -349,15 +350,21 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
   }
 
   private func terminateProcessAndRemoveProfile() {
-    if let process, process.isRunning {
-      process.terminate()
-      let deadline = Date().addingTimeInterval(3)
-      while process.isRunning && Date() < deadline { usleep(20_000) }
-      if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-    }
-    // Only ever the directory this launch created.
-    if let profileDirectory, profileDirectory.lastPathComponent.hasPrefix("web-tests-chrome-") {
-      try? FileManager.default.removeItem(at: profileDirectory)
+    cleanupLock.withLock {
+      if let process, process.isRunning {
+        process.terminate()
+        let deadline = Date().addingTimeInterval(3)
+        while process.isRunning && Date() < deadline { usleep(20_000) }
+        if process.isRunning {
+          let pid = process.processIdentifier
+          if pid > 0 { kill(pid, SIGKILL) }
+        }
+      }
+      // Only ever the directory this launch created.
+      if let profileDirectory, profileDirectory.lastPathComponent.hasPrefix("web-tests-chrome-") {
+        try? FileManager.default.removeItem(at: profileDirectory)
+      }
+      ExitCleanup.unregister(self)
     }
   }
 }
@@ -461,16 +468,29 @@ final class ChromeContext: ContextDriver, @unchecked Sendable {
       }
       await group.waitForAll()
     }
-    guard browser.isHealthy else { return }
+    let detachAllOpenPages = {
+      for page in openPages {
+        page.detachAfterContextDisposal()
+      }
+    }
+    guard browser.isHealthy else {
+      detachAllOpenPages()
+      return
+    }
     for attempt in 0..<2 {
       do {
         _ = try await browser.connection.sendUncanceled(
           "Target.disposeBrowserContext", ["browserContextId": .string(contextID)], timeout: .seconds(5))
+        detachAllOpenPages()
         return
       } catch let error as CDPError where error.message.contains("Failed to find context") {
+        detachAllOpenPages()
         return
       } catch {
-        guard browser.isHealthy else { return }
+        guard browser.isHealthy else {
+          detachAllOpenPages()
+          return
+        }
         if attempt == 0 {
           if browser.disposalRetryDelay > .zero {
             try? await Task.sleep(for: browser.disposalRetryDelay)
@@ -479,6 +499,7 @@ final class ChromeContext: ContextDriver, @unchecked Sendable {
         }
         failedDisposal.withLock { $0 = true }
         browser.invalidate(reason: "failed to dispose Chrome browser context \(contextID): \(error)")
+        detachAllOpenPages()
         return
       }
     }

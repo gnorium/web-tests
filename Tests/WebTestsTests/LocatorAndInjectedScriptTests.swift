@@ -692,4 +692,109 @@ struct LocatorAndInjectedScriptTests {
       try await expect(page.locator("#top-item")).not.toBeInViewport()
     }
   }
+
+  // MARK: - Non-Empty Client Rects, Select Fillability & Single Topmost Modal
+
+  @Test
+  func actionPointSkipsZeroSizedLeadingClientRectOnWrappedInlineElement() async throws {
+    try await withPage(.chrome, Self.chromeConfiguration) { page in
+      try await page.setContent(
+        """
+        <div style="width: 240px; font: 16px/1.4 sans-serif;">
+          <span>Intro</span><a id="wrapped" href="#hit" onclick="this.dataset.hit='yes'; return false;"><br>Clickable wrapped link</a>
+        </div>
+        """)
+
+      let firstRectWidth = try await page.evaluate(
+        "document.getElementById('wrapped').getClientRects()[0].width", as: Double.self)
+      #expect(firstRectWidth == 0)
+
+      try await page.locator("#wrapped").click()
+      try await expect(page.locator("#wrapped")).toHaveAttribute("data-hit", "yes")
+    }
+  }
+
+  @Test
+  func fillRejectsSelectWithSelectOptionGuidanceAndSelectIsNotEditable() async throws {
+    try await withPage(.chrome, Self.chromeConfiguration) { page in
+      try await page.setContent(
+        """
+        <select id="fruit">
+          <option value="apple" selected>Apple</option>
+          <option value="pear">Pear</option>
+        </select>
+        """)
+
+      let select = page.locator("#fruit")
+      let inspected = try await select.inspect()
+      #expect(inspected["editable"].bool == false)
+
+      let selectContents = try await page.evaluate(
+        InjectedScript.call("selectContents", select.stepsJSON))
+      #expect(selectContents["status"].string == "notFillable")
+      #expect(selectContents["detail"].string?.contains("selectOption") == true)
+
+      let start = ContinuousClock.now
+      do {
+        try await select.fill("pear", timeout: .seconds(2))
+        Issue.record("fill succeeded on a <select> element")
+      } catch let error as WebTestError {
+        let elapsed = ContinuousClock.now - start
+        #expect(elapsed < .seconds(1), "notFillable should fail immediately without waiting out timeout: \(elapsed)")
+        #expect(error.message.contains("selectOption"))
+        #expect(error.message.contains("cannot be filled"))
+      }
+      try await expect(select).toHaveValue("apple")
+    }
+  }
+
+  @Test
+  func siblingModalDialogsTreatOnlyTopmostModalAsActive() async throws {
+    try await withPage(.chrome, Self.chromeConfiguration) { page in
+      try await page.setContent(
+        """
+        <main>
+          <button id="bg-btn">Action</button>
+        </main>
+        <dialog id="modal-first">
+          <button id="first-btn" onclick="this.textContent='First Clicked'">Action</button>
+        </dialog>
+        <dialog id="modal-second">
+          <button id="second-btn" onclick="this.textContent='Second Clicked'">Action</button>
+        </dialog>
+        """)
+
+      // Open modal-first, then sibling modal-second: only modal-second is active.
+      _ = try await page.evaluate("document.getElementById('modal-first').showModal()")
+      _ = try await page.evaluate("document.getElementById('modal-second').showModal()")
+
+      try await expect(page.getByRole(.dialog)).toHaveCount(1)
+      try await expect(page.getByRole(.dialog)).toHaveAttribute("id", "modal-second")
+      try await expect(page.getByRole(.button, name: "Action")).toHaveCount(1)
+      try await expect(page.getByRole(.button, name: "Action")).toHaveAttribute("id", "second-btn")
+
+      do {
+        try await page.locator("#first-btn").click(timeout: .milliseconds(250))
+        Issue.record("click succeeded on button inside background sibling modal")
+      } catch let error as WebTestError {
+        #expect(error.message.contains("inert"))
+      }
+
+      // Closing modal-second restores modal-first as active.
+      _ = try await page.evaluate("document.getElementById('modal-second').close()")
+      try await expect(page.getByRole(.dialog)).toHaveCount(1)
+      try await expect(page.getByRole(.dialog)).toHaveAttribute("id", "modal-first")
+      try await expect(page.getByRole(.button, name: "Action")).toHaveAttribute("id", "first-btn")
+
+      // Reverse DOM order: open modal-second first, then modal-first on top.
+      _ = try await page.evaluate("document.getElementById('modal-first').close()")
+      _ = try await page.evaluate("document.getElementById('modal-second').showModal()")
+      _ = try await page.evaluate("document.getElementById('modal-first').showModal()")
+
+      try await expect(page.getByRole(.dialog)).toHaveCount(1)
+      try await expect(page.getByRole(.dialog)).toHaveAttribute("id", "modal-first")
+      try await expect(page.getByRole(.button, name: "Action")).toHaveCount(1)
+      try await expect(page.getByRole(.button, name: "Action")).toHaveAttribute("id", "first-btn")
+    }
+  }
 }

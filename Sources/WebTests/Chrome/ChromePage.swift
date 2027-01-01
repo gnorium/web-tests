@@ -833,6 +833,15 @@ final class ChromePage: PageDriver, @unchecked Sendable {
     await close(timeout: .seconds(5))
   }
 
+  /// Marks the page closed and removes its CDP session listeners after the
+  /// owning browser context has been disposed (or the browser became unhealthy),
+  /// ensuring listeners are never leaked when an earlier `Target.closeTarget`
+  /// timed out or failed.
+  func detachAfterContextDisposal() {
+    state.withLock { $0.closed = true }
+    session.removeListeners(sessionID: sessionID)
+  }
+
   func close(timeout: Duration) async {
     let alreadyClosed = state.withLock { state in
       defer { state.closed = true }

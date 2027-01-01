@@ -348,4 +348,146 @@ struct DriverLifecycleAndInputTests {
       #expect(session.recorded.isEmpty)
     }
   }
+
+  // MARK: - WebDriverClient HTTP/JSON Validation & SafariPage Error Classification
+
+  private final class StubWebDriverURLProtocol: URLProtocol, @unchecked Sendable {
+    static let handlers = Locked<[String: @Sendable (URLRequest) -> (status: Int, body: Data)]>([:])
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+      guard let url = request.url, let host = url.host,
+        let handler = Self.handlers.withLock({ $0[host] })
+      else {
+        client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+        return
+      }
+      let result = handler(request)
+      let response = HTTPURLResponse(
+        url: url,
+        statusCode: result.status,
+        httpVersion: "HTTP/1.1",
+        headerFields: ["Content-Type": "application/json; charset=utf-8"])!
+      client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+      client?.urlProtocol(self, didLoad: result.body)
+      client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+  }
+
+  private final class ThrowingSafariSession: SafariSessionTransport, @unchecked Sendable {
+    private let errorToThrow: Locked<any Error>
+
+    init(_ error: any Error) {
+      self.errorToThrow = Locked(error)
+    }
+
+    func setError(_ error: any Error) {
+      errorToThrow.withLock { $0 = error }
+    }
+
+    func command(_ method: String, _ path: String, _ body: JSONValue?, timeout: TimeInterval) async throws -> JSONValue {
+      throw errorToThrow.current
+    }
+  }
+
+  @Test
+  func webDriverClientRejectsNon2xxAndInvalidJSONWhileSurfacingWebDriverError() async throws {
+    let host = "wd-\(UUID().uuidString.lowercased()).invalid"
+    let baseURL = URL(string: "http://\(host)")!
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [StubWebDriverURLProtocol.self]
+    let session = URLSession(configuration: config)
+    let client = WebDriverClient(baseURL: baseURL, session: session)
+    defer {
+      _ = StubWebDriverURLProtocol.handlers.withLock { $0.removeValue(forKey: host) }
+      client.close()
+    }
+
+    func stub(status: Int, body: String) {
+      let data = Data(body.utf8)
+      StubWebDriverURLProtocol.handlers.withLock { $0[host] = { _ in (status, data) } }
+    }
+
+    // 1. Valid 2xx WebDriver responses succeed (including {"value": null}).
+    stub(status: 200, body: #"{"value":{"ready":true}}"#)
+    let ready = try await client.command("GET", "status")
+    #expect(ready["ready"].bool == true)
+
+    stub(status: 200, body: #"{"value":null}"#)
+    let nullValue = try await client.command("POST", "url", ["url": "about:blank"])
+    #expect(nullValue.isNull)
+
+    // 2. Structured W3C WebDriver error on HTTP 500 surfaces as WebDriverError.
+    stub(status: 500, body: #"{"value":{"error":"javascript error","message":"ReferenceError: missing"}}"#)
+    do {
+      _ = try await client.command("POST", "execute/async", [:])
+      Issue.record("Expected structured WebDriver error to throw WebDriverError")
+    } catch let error as WebDriverError {
+      #expect(error.error == "javascript error")
+      #expect(error.message == "ReferenceError: missing")
+    }
+
+    // 3. Non-2xx with non-JSON body throws WebTestError (never returns .null).
+    stub(status: 502, body: "<html>Bad Gateway</html>")
+    do {
+      _ = try await client.command("GET", "status")
+      Issue.record("Expected HTTP 502 HTML body to throw WebTestError")
+    } catch let error as WebTestError {
+      #expect(error.message.contains("HTTP 502"))
+    }
+
+    // 4. Non-2xx with JSON body lacking a WebDriver error string throws WebTestError.
+    stub(status: 500, body: #"{"value":null}"#)
+    do {
+      _ = try await client.command("GET", "status")
+      Issue.record("Expected HTTP 500 without WebDriver error to throw WebTestError")
+    } catch let error as WebTestError {
+      #expect(error.message.contains("HTTP 500"))
+    }
+
+    // 5. 2xx with invalid JSON throws WebTestError.
+    stub(status: 200, body: "not-json")
+    do {
+      _ = try await client.command("GET", "status")
+      Issue.record("Expected invalid JSON on HTTP 200 to throw WebTestError")
+    } catch let error as WebTestError {
+      #expect(error.message.contains("invalid JSON"))
+    }
+
+    // 6. 2xx JSON object missing the required "value" envelope throws WebTestError.
+    stub(status: 200, body: #"{"other":1}"#)
+    do {
+      _ = try await client.command("GET", "status")
+      Issue.record("Expected malformed WebDriver JSON missing value to throw WebTestError")
+    } catch let error as WebTestError {
+      #expect(error.message.contains("value"))
+    }
+  }
+
+  @Test
+  func safariPageEvaluateTreatsGenericJavaScriptErrorAsNonTransient() async throws {
+    let session = ThrowingSafariSession(
+      WebDriverError(error: "javascript error", message: "SyntaxError: Unexpected token"))
+    let page = SafariPage(session: session)
+
+    do {
+      _ = try await page.evaluate("1 +")
+      Issue.record("Expected generic javascript error to throw JavaScriptError")
+    } catch let error as JavaScriptError {
+      #expect(!error.isTransient)
+      #expect(error.message.contains("SyntaxError"))
+    }
+
+    session.setError(WebDriverError(error: "no such window", message: "window navigated"))
+    do {
+      _ = try await page.evaluate("document.title")
+      Issue.record("Expected no such window error to throw JavaScriptError")
+    } catch let error as JavaScriptError {
+      #expect(error.isTransient)
+    }
+  }
 }

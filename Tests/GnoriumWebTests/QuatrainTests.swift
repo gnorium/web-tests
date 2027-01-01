@@ -55,16 +55,19 @@ struct QuatrainTests {
           """, as: String.self)
         #expect(links == "Quatrains,Antiphons,Serenades", "COMPUTORIUM lists \(links)")
         try await expect(page.locator("h1").first).toHaveText("Quatrains")
-        // Its columns, then its row: the title, the overture it calibrates, its pages.
+        // Its columns, then its row: ID link, title, frames, status, testament ID, and fashioner.
         let heads = try await page.evaluate(
           "[...document.querySelectorAll('.bibliographic-quatrains-table thead th')].map(th => th.textContent.trim()).join('|')",
           as: String.self)
-        #expect(heads.hasPrefix("ID|Title|Overture|Pages|Status|Fashioned by"), "columns: \(heads)")
+        #expect(heads.hasPrefix("ID|Title|Frames|Status|Testament ID|Fashioned by"), "columns: \(heads)")
         let row = page.locator(".bibliographic-quatrains-table tbody tr").filter(hasText: scratch.quatrainID).first
+        try await expect(row.locator("a[href='\(scratch.path)']")).toHaveCount(1)
         try await expect(row).toContainText(scratch.title)
         try await expect(row).toContainText("Calibrating")
         try await expect(row).toContainText("4")
-        try await expect(row.locator("a[href='\(scratch.overturePath)']")).toHaveCount(1)
+        try await expect(row).toContainText("—")
+        try await expect(row.locator("a[href='/users/\(admin.username)']")).toHaveCount(1)
+        try await expect(row.locator("a[href='\(scratch.overturePath)']")).toHaveCount(0)
         // The lexicographic tab is empty for now.
         try await page.openHydrated("/mission-control/quatrains/lexicographic")
         try await expect(page.getByText("No lexicographic quatrains.")).toBeVisible()
