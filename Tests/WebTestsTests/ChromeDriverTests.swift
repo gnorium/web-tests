@@ -1109,4 +1109,184 @@ struct ChromeDriverTests {
       Issue.record("Expected disposed context page to reject drainDiagnostics")
     } catch is WebTestError {}
   }
+
+  @Test
+  func chromeResourceCreationLateHandlersSurviveTTLExpiryUntilReplyOrClose() async throws {
+    let commands = Signal<RecordedCDPCommand>()
+    let connBox = Locked<CDPConnection?>(nil)
+    let connection = CDPConnection(
+      lateHandlerTTL: .milliseconds(25),
+      sendFrame: { text, done in
+        done(nil)
+        guard let command = Self.decodeCommand(text) else { return }
+        commands.push(command)
+        switch command.method {
+        case "Target.disposeBrowserContext", "Target.closeTarget":
+          connBox.current?.receiveIncomingText(Self.replySuccess(id: command.id, result: [:]))
+        default:
+          break
+        }
+      })
+    connBox.withLock { $0 = connection }
+    let browser = ChromeBrowser(connection: connection, createCommandTimeout: .milliseconds(15))
+    let context = ChromeContext(browser: browser, contextID: "ctx-existing")
+    defer {
+      connection.close()
+      connBox.withLock { $0 = nil }
+    }
+
+    // 1. Timed-out createBrowserContext retains cleanup past lateHandlerTTL.
+    do {
+      _ = try await browser.newContext()
+      Issue.record("Expected newContext() to time out")
+    } catch is WebTestError {}
+    let afterContextCmd = try await commands.wait(description: "Target.createBrowserContext") {
+      $0.contains { $0.method == "Target.createBrowserContext" }
+    }
+    let createContextID = try #require(afterContextCmd.first { $0.method == "Target.createBrowserContext" }?.id)
+
+    try await Task.sleep(for: .milliseconds(70))
+    #expect(connection.pendingLateHandlerCount == 1)
+
+    connection.receiveIncomingText(
+      Self.replySuccess(id: createContextID, result: ["browserContextId": "ctx-after-ttl"]))
+    let afterDispose = try await commands.wait(description: "late Target.disposeBrowserContext after TTL") {
+      $0.contains { $0.method == "Target.disposeBrowserContext" }
+    }
+    #expect(afterDispose.first { $0.method == "Target.disposeBrowserContext" }?.params["browserContextId"].string == "ctx-after-ttl")
+    #expect(connection.pendingLateHandlerCount == 0)
+
+    // 2. Timed-out createTarget retains cleanup past lateHandlerTTL.
+    do {
+      _ = try await context.newPage()
+      Issue.record("Expected newPage() to time out")
+    } catch is WebTestError {}
+    let afterTargetCmd = try await commands.wait(description: "Target.createTarget") {
+      $0.contains { $0.method == "Target.createTarget" }
+    }
+    let createTargetID = try #require(afterTargetCmd.first { $0.method == "Target.createTarget" }?.id)
+
+    try await Task.sleep(for: .milliseconds(70))
+    #expect(connection.pendingLateHandlerCount == 1)
+
+    connection.receiveIncomingText(Self.replySuccess(id: createTargetID, result: ["targetId": "target-after-ttl"]))
+    let afterClose = try await commands.wait(description: "late Target.closeTarget after TTL") {
+      $0.contains { $0.method == "Target.closeTarget" }
+    }
+    #expect(afterClose.first { $0.method == "Target.closeTarget" }?.params["targetId"].string == "target-after-ttl")
+    #expect(connection.pendingLateHandlerCount == 0)
+
+    // 3. Connection closure clears retained creation callbacks cleanly.
+    do {
+      _ = try await browser.newContext()
+      Issue.record("Expected second newContext() to time out")
+    } catch is WebTestError {}
+    #expect(connection.pendingLateHandlerCount == 1)
+    connection.close()
+    #expect(connection.pendingLateHandlerCount == 0)
+  }
+
+  @Test
+  func chromePageInitializePreservesEarlyMainFrameLifecycleEventsAndIgnoresSubframes() async throws {
+    // 1. Main-frame load emitted BEFORE Page.getFrameTree returns is buffered and replayed.
+    let earlySession = MockChromeSession { _ in [:] }
+    earlySession.setHandler { [earlySession] call in
+      switch call.method {
+      case "Page.enable":
+        earlySession.emit(
+          method: "Page.lifecycleEvent",
+          params: ["frameId": "sub-frame", "loaderId": "L-sub", "name": "load"])
+        earlySession.emit(
+          method: "Page.lifecycleEvent",
+          params: ["frameId": "main-early", "loaderId": "L0", "name": "load"])
+        return [:]
+      case "Page.getFrameTree":
+        return ["frameTree": ["frame": ["id": "main-early", "loaderId": "L0", "url": "https://example.test/"]]]
+      default:
+        return [:]
+      }
+    }
+    let earlyPage = ChromePage(session: earlySession, targetID: "t-early-load", sessionID: "s1")
+    try await earlyPage.initialize()
+    try await earlyPage.waitForLoadState(.load, timeout: .milliseconds(300))
+
+    // 2. Subframe-only early load never satisfies main-frame load.
+    let subframeOnlySession = MockChromeSession { _ in [:] }
+    subframeOnlySession.setHandler { [subframeOnlySession] call in
+      switch call.method {
+      case "Page.enable":
+        subframeOnlySession.emit(
+          method: "Page.lifecycleEvent",
+          params: ["frameId": "sub-frame", "loaderId": "L0", "name": "load"])
+        return [:]
+      case "Page.getFrameTree":
+        return ["frameTree": ["frame": ["id": "main-only", "loaderId": "L0", "url": "https://example.test/"]]]
+      default:
+        return [:]
+      }
+    }
+    let subframeOnlyPage = ChromePage(session: subframeOnlySession, targetID: "t-sub-only", sessionID: "s1")
+    try await subframeOnlyPage.initialize()
+    do {
+      try await subframeOnlyPage.waitForLoadState(.load, timeout: .milliseconds(80))
+      Issue.record("Expected subframe-only early load to time out")
+    } catch is WebTestError {}
+  }
+
+  @Test
+  func chromePageNetworkIdleWaitsForActiveRequestsAndContinuousQuietWindow() async throws {
+    let session = MockChromeSession { call in
+      if call.method == "Page.getFrameTree" {
+        return ["frameTree": ["frame": ["id": "main", "loaderId": "L0", "url": "https://example.test/"]]]
+      }
+      return [:]
+    }
+    let chromePage = ChromePage(
+      session: session, targetID: "t-net-idle", sessionID: "s1", networkIdleQuietWindow: .milliseconds(120))
+    try await chromePage.initialize()
+
+    // Document loads and Chrome emits a historical `networkIdle` lifecycle event.
+    session.emit(method: "Page.lifecycleEvent", params: ["frameId": "main", "loaderId": "L0", "name": "load"])
+    session.emit(method: "Page.lifecycleEvent", params: ["frameId": "main", "loaderId": "L0", "name": "networkIdle"])
+
+    // A slow fetch starts after the historical networkIdle event.
+    session.emit(
+      method: "Network.requestWillBeSent",
+      params: ["requestId": "req-slow", "request": ["url": "https://example.test/api"], "documentURL": "https://example.test/"])
+
+    // Waiting for networkIdle MUST fail while req-slow is outstanding.
+    do {
+      try await chromePage.waitForLoadState(.networkIdle, timeout: .milliseconds(180))
+      Issue.record("Expected networkIdle to block while a request is still in flight")
+    } catch let error as WebTestError {
+      #expect(error.message.contains("1 network request(s) still active"))
+    }
+
+    // Start waiting for networkIdle; finish req-slow, then interrupt the quiet window with req-burst.
+    let finished = Locked(false)
+    let idleTask = Task {
+      try await chromePage.waitForLoadState(.networkIdle, timeout: .seconds(2))
+      finished.withLock { $0 = true }
+    }
+
+    try await Task.sleep(for: .milliseconds(40))
+    #expect(!finished.current)
+    session.emit(method: "Network.loadingFinished", params: ["requestId": "req-slow"])
+
+    // Interrupt 50ms into the 120ms quiet window: quiet timer must reset.
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(!finished.current)
+    session.emit(
+      method: "Network.requestWillBeSent",
+      params: ["requestId": "req-burst", "request": ["url": "https://example.test/burst"], "documentURL": "https://example.test/"])
+    session.emit(method: "Network.loadingFinished", params: ["requestId": "req-burst"])
+
+    // 50ms after req-burst finished, the reset 120ms quiet window still has not elapsed.
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(!finished.current)
+
+    // After the continuous 120ms quiet window finishes, networkIdle succeeds.
+    try await idleTask.value
+    #expect(finished.current)
+  }
 }

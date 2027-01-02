@@ -1618,4 +1618,270 @@ struct WebTestServerIsolationTests {
     let received = try await receiveUntilEOF(on: connection, queue: queue, deadline: deadline)
     return String(decoding: received, as: UTF8.self)
   }
+
+  @Test
+  func replacingDatabasePreservesAuthorityStripsDbnameAndValidatesEffectiveName() throws {
+    let targetDB = "gnorium_webtests_42_abcd1234"
+
+    let pathless = try WebTestServer.Harness.replacingDatabase(of: "postgresql://localhost:5432", with: targetDB)
+    #expect(pathless == "postgresql://localhost:5432/\(targetDB)")
+    #expect(WebTestServer.databaseName(of: pathless) == targetDB)
+
+    let withQueryOverride = try WebTestServer.Harness.replacingDatabase(
+      of: "postgresql://postgres:secret@127.0.0.1:5433/postgres?dbname=postgres&sslmode=disable",
+      with: targetDB)
+    #expect(withQueryOverride == "postgresql://postgres:secret@127.0.0.1:5433/\(targetDB)?sslmode=disable")
+    #expect(!withQueryOverride.contains("dbname="))
+    #expect(WebTestServer.databaseName(of: withQueryOverride) == targetDB)
+
+    let unixSocket = try WebTestServer.Harness.replacingDatabase(
+      of: "postgresql:///postgres?host=/tmp/pg-isolated&port=55432&dbname=postgres",
+      with: targetDB)
+    #expect(unixSocket.contains("/\(targetDB)"))
+    #expect(unixSocket.contains("host=/tmp/pg-isolated"))
+    #expect(!unixSocket.contains("dbname="))
+    #expect(WebTestServer.databaseName(of: unixSocket) == targetDB)
+
+    let ipv6 = try WebTestServer.Harness.replacingDatabase(of: "postgresql://[::1]:5432", with: targetDB)
+    #expect(ipv6 == "postgresql://[::1]:5432/\(targetDB)")
+    #expect(WebTestServer.databaseName(of: ipv6) == targetDB)
+
+    for badURL in ["", "http://localhost:5432/postgres", "not a url"] {
+      do {
+        _ = try WebTestServer.Harness.replacingDatabase(of: badURL, with: targetDB)
+        Issue.record("Expected invalid URL '\(badURL)' to throw")
+      } catch is WebTestError {}
+    }
+    for badDB in ["", "a/b", "db?x=1", "db#frag"] {
+      do {
+        _ = try WebTestServer.Harness.replacingDatabase(of: "postgresql://localhost:5432/postgres", with: badDB)
+        Issue.record("Expected invalid database name '\(badDB)' to throw")
+      } catch is WebTestError {}
+    }
+  }
+
+  @Test
+  func lifecycleCoordinatorSerializesInFlightChildLaunchesWithShutdown() throws {
+    // 1. Shutdown arriving mid-launch waits for child registration and includes that child in teardown.
+    let coordinator = WebTestServer.Harness.LifecycleCoordinator()
+    let enteredLaunch = DispatchSemaphore(value: 0)
+    let allowLaunchFinish = DispatchSemaphore(value: 0)
+    let shutdownEntered = DispatchSemaphore(value: 0)
+    let shutdownDone = DispatchSemaphore(value: 0)
+    let launcherDone = DispatchSemaphore(value: 0)
+
+    final class StateBox: @unchecked Sendable {
+      private let lock = NSLock()
+      private var aborted = false
+      private var launchedID: ObjectIdentifier? = nil
+      private var tornDownIDs: [ObjectIdentifier] = []
+      func markAborted(_ value: Bool) { lock.withLock { aborted = value } }
+      func setLaunchedID(_ id: ObjectIdentifier) { lock.withLock { launchedID = id } }
+      func setProcessIDs(_ ids: [ObjectIdentifier]) { lock.withLock { tornDownIDs = ids } }
+      var wasAborted: Bool { lock.withLock { aborted } }
+      var childID: ObjectIdentifier? { lock.withLock { launchedID } }
+      var processIDs: [ObjectIdentifier] { lock.withLock { tornDownIDs } }
+    }
+    let box = StateBox()
+
+    DispatchQueue.global().async {
+      if let outcome = try? coordinator.launchAndRegisterChild(role: .server, launch: {
+        let child = Process()
+        box.setLaunchedID(ObjectIdentifier(child))
+        enteredLaunch.signal()
+        allowLaunchFinish.wait()
+        return child
+      }), case .abortedByShutdown = outcome {
+        box.markAborted(true)
+      }
+      launcherDone.signal()
+    }
+
+    #expect(enteredLaunch.wait(timeout: .now() + .seconds(2)) == .success)
+
+    DispatchQueue.global().async {
+      shutdownEntered.signal()
+      coordinator.runShutdown { processes, _, _, _ in
+        box.setProcessIDs(processes.map(ObjectIdentifier.init))
+      }
+      shutdownDone.signal()
+    }
+
+    #expect(shutdownEntered.wait(timeout: .now() + .seconds(2)) == .success)
+    // Shutdown MUST block while child launch reservation is in flight.
+    #expect(shutdownDone.wait(timeout: .now() + .milliseconds(80)) == .timedOut)
+
+    allowLaunchFinish.signal()
+    #expect(launcherDone.wait(timeout: .now() + .seconds(2)) == .success)
+    #expect(shutdownDone.wait(timeout: .now() + .seconds(2)) == .success)
+    #expect(box.wasAborted)
+    let launchedID = try #require(box.childID)
+    #expect(box.processIDs.contains(launchedID))
+
+    // 2. Launches requested after shutdown are refused without invoking the launch closure.
+    var invokedAfterShutdown = false
+    let postOutcome = try coordinator.launchAndRegisterChild(role: .auxiliary, launch: {
+      invokedAfterShutdown = true
+      return Process()
+    })
+    #expect(!invokedAfterShutdown)
+    if case .abortedByShutdown = postOutcome {} else {
+      Issue.record("Expected launch after shutdown to return .abortedByShutdown")
+    }
+
+    // 3. Throwing launch releases reservation so waiting shutdown completes with empty processes.
+    let failCoord = WebTestServer.Harness.LifecycleCoordinator()
+    let failEntered = DispatchSemaphore(value: 0)
+    let failAllowThrow = DispatchSemaphore(value: 0)
+    let failShutdownDone = DispatchSemaphore(value: 0)
+    let failLauncherDone = DispatchSemaphore(value: 0)
+    let failBox = StateBox()
+
+    DispatchQueue.global().async {
+      _ = try? failCoord.launchAndRegisterChild(role: .quotes, launch: {
+        failEntered.signal()
+        failAllowThrow.wait()
+        throw WebTestError("spawn failed")
+      })
+      failLauncherDone.signal()
+    }
+    #expect(failEntered.wait(timeout: .now() + .seconds(2)) == .success)
+    DispatchQueue.global().async {
+      failCoord.runShutdown { processes, _, _, _ in failBox.setProcessIDs(processes.map(ObjectIdentifier.init)) }
+      failShutdownDone.signal()
+    }
+    #expect(failShutdownDone.wait(timeout: .now() + .milliseconds(80)) == .timedOut)
+    failAllowThrow.signal()
+    #expect(failLauncherDone.wait(timeout: .now() + .seconds(2)) == .success)
+    #expect(failShutdownDone.wait(timeout: .now() + .seconds(2)) == .success)
+    #expect(failBox.processIDs.isEmpty)
+  }
+
+  @Test
+  func freePortThrowsOnExhaustionAndRoutesThroughPortRetry() throws {
+    var attempts = 0
+    do {
+      _ = try WebTestServer.Harness.freePort(attempts: 5, allocate: {
+        attempts += 1
+        return attempts.isMultiple(of: 2) ? 8080 : nil
+      })
+      Issue.record("Expected freePort to throw after 5 invalid/failed attempts")
+    } catch is WebTestError {}
+    #expect(attempts == 5)
+
+    let outcome = WebTestServer.Harness.runWithPortRetry(maxAttempts: 5) { _ -> WebTestServer.Harness.PortLaunchAttempt<UInt16> in
+      do {
+        return .ready(try WebTestServer.Harness.freePort(attempts: 2, allocate: { nil }))
+      } catch {
+        return .fatal("\(error)")
+      }
+    }
+    if case .failed(let detail) = outcome {
+      #expect(detail.contains("ephemeral loopback port"))
+    } else {
+      Issue.record("Expected port exhaustion to route through PortLaunchOutcome.failed")
+    }
+  }
+
+  @Test
+  func testAdminFinalizationScopedCleanupAndScratchCleanupPreserveAllFailures() async throws {
+    let baseURL = try #require(URL(string: "http://127.0.0.1:54321"))
+
+    // 1. Missing auth_token cookie after HTTP 201 triggers account cleanup.
+    var cleanedMissingCookie = false
+    do {
+      _ = try await TestAdmin.finalizeCommittedRegistration(
+        username: "web_tests_cookie",
+        email: "web_tests_cookie@gnorium.test",
+        password: "secret",
+        baseURL: baseURL,
+        admin: true,
+        authToken: nil,
+        responseBodySnippet: "{}",
+        promoteAdmin: { Issue.record("promoteAdmin should not run without cookie") },
+        cleanup: { cleanedMissingCookie = true })
+      Issue.record("Expected missing auth_token cookie to throw")
+    } catch let error as WebTestError {
+      #expect(error.message.contains("auth_token"))
+    }
+    #expect(cleanedMissingCookie)
+
+    // 2. Role SQL failure after HTTP 201 triggers account cleanup and merges cleanup errors.
+    var cleanedRoleFailure = false
+    do {
+      _ = try await TestAdmin.finalizeCommittedRegistration(
+        username: "web_tests_role",
+        email: "web_tests_role@gnorium.test",
+        password: "secret",
+        baseURL: baseURL,
+        admin: true,
+        authToken: "tok-1",
+        responseBodySnippet: "{}",
+        promoteAdmin: { throw WebTestError("role UPDATE failed") },
+        cleanup: {
+          cleanedRoleFailure = true
+          throw WebTestError("cleanup failed too")
+        })
+      Issue.record("Expected role UPDATE failure to throw")
+    } catch let error as WebTestError {
+      #expect(error.message.contains("role UPDATE failed"))
+      #expect(error.message.contains("cleanup failed too"))
+    }
+    #expect(cleanedRoleFailure)
+
+    // 3. Nested withAsyncCleanup runs outer cleanup when inner setup or inner cleanup throws.
+    var events: [String] = []
+    do {
+      try await withAsyncCleanup("outer", cleanup: { events.append("clean:\($0)") }) { _ in
+        events.append("setup:inner")
+        throw WebTestError("second account creation failed")
+      }
+      Issue.record("Expected nested setup error to throw")
+    } catch let error as WebTestError {
+      #expect(error.message.contains("second account creation failed"))
+    }
+    #expect(events == ["setup:inner", "clean:outer"])
+
+    events.removeAll()
+    do {
+      try await withAsyncCleanup("outer", cleanup: { events.append("clean:\($0)") }) { _ in
+        try await withAsyncCleanup(
+          "inner",
+          cleanup: {
+            events.append("clean:\($0)")
+            throw WebTestError("inner removal failed")
+          }
+        ) { _ in
+          events.append("body")
+        }
+      }
+      Issue.record("Expected inner removal failure to throw")
+    } catch let error as WebTestError {
+      #expect(error.message.contains("inner removal failed"))
+    }
+    #expect(events == ["body", "clean:inner", "clean:outer"])
+
+    // 4. ScratchCleanup continues independent steps after an earlier failure and combines errors.
+    var ranSteps: [String] = []
+    do {
+      try ScratchCleanup.run { cleanup in
+        cleanup.step("step-1") {
+          ranSteps.append("step-1")
+          throw WebTestError("FK violation on step 1")
+        }
+        cleanup.step("step-2") {
+          ranSteps.append("step-2")
+        }
+        cleanup.step("step-3") {
+          ranSteps.append("step-3")
+          throw WebTestError("DB timeout on step 3")
+        }
+      }
+      Issue.record("Expected ScratchCleanup.run to throw combined failures")
+    } catch let error as WebTestError {
+      #expect(error.message.contains("FK violation on step 1"))
+      #expect(error.message.contains("DB timeout on step 3"))
+    }
+    #expect(ranSteps == ["step-1", "step-2", "step-3"])
+  }
 }

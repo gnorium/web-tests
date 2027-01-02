@@ -38,9 +38,9 @@ struct QuatrainTests {
   func theSidebarAndTheListLeadToTheQuatrain(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let scratch = try ScratchQuatrain(owner: admin)
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let scratch = try ScratchQuatrain(owner: admin)
+      defer { scratch.remove() }
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
         try await page.openHydrated("/mission-control/quatrains/bibliographic")
         // COMPUTORIUM lists its objects in order: Quatrains, Antiphons, Serenades.
@@ -78,21 +78,16 @@ struct QuatrainTests {
         try await page.expectNoHorizontalOverflow()
         try await page.expectNoErrors()
       }
-    } catch {
-      scratch.remove()
-      try await admin.remove(after: error)
     }
-    scratch.remove()
-    try await admin.remove()
   }
 
   @Test(arguments: [BrowserEngine.chrome], Layout.allCases)
   func theQuatrainPageIsItsSessionsWithTheSidebar(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let scratch = try ScratchQuatrain(owner: admin)
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let scratch = try ScratchQuatrain(owner: admin)
+      defer { scratch.remove() }
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
         try await page.openHydrated(scratch.path)
         // Calibrating: calibration's running mark (the ring sector turning:
@@ -127,12 +122,7 @@ struct QuatrainTests {
         try await page.expectNoHorizontalOverflow()
         try await page.expectNoErrors()
       }
-    } catch {
-      scratch.remove()
-      try await admin.remove(after: error)
     }
-    scratch.remove()
-    try await admin.remove()
   }
 
   /// A failed quatrain says why in one sentence and offers an admin
@@ -142,64 +132,58 @@ struct QuatrainTests {
   func aFailedQuatrainOffersContinueToAnAdminAlone(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let reader = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
-    let scratch = try ScratchQuatrain(owner: admin, status: "failed")
-    do {
-      // A plain account: the page, no Continue.
-      try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [reader.cookie]) { page in
-        try await page.openHydrated(scratch.path)
-        try await expect(page.locator(".computorium-core-header-status-chip").first).toContainText("Failed")
-        try await expect(page.getByRole(.button, name: "Continue")).toHaveCount(0)
-        try await expect(page.locator("div.computorium-core-view")).toContainText("Frame 2 cannot be measured.")
-        // It opens on the page that failed it; the failed page's mark is
-        // calibration's target mark in red: the red ring.
-        try await Self.expectRoster(
-          page,
-          [
-            ("1", "succeeded", "roster-status-done", "ring-icon-view"),
-            ("2", "failed", "roster-status-failed", "ring-icon-view"),
-            ("3", "running", "roster-status-running", "rotating-ring-sector-view"),
-            ("4", "queued", "roster-status-pending", "dotted-ring-view"),
-          ])
-        try await page.openHydrated(scratch.path + "?frame=1")
-        let colors = try await (page.locator(".computorium-core-sessions-slot").first.evaluate(
-          "(el) => [...el.querySelectorAll('.roster-status')].map(m => getComputedStyle(m).color).join('|')"
-        ).string ?? "").split(separator: "|").map(String.init)
-        let red = try await page.evaluate(
-          "(() => { const p = document.createElement('span'); p.style.color = 'var(--color-red)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()",
-          as: String.self)
-        #expect(colors.count == 4 && colors[1] == red && colors[0] != red && colors[3] != red, "marks: \(colors)")
-      }
-      // An admin: Continue, which takes the quatrain up again.
-      try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
-        try await page.openHydrated(scratch.path)
-        let continueButton = page.getByRole(.button, name: "Continue")
-        try await expect(continueButton).toHaveCount(1)
-        try await page.expectNoHorizontalOverflow()
-        try await page.expectNoErrors()
-        try await continueButton.click()
-        // The post answers before the page is read back, and the page must
-        // stay open until it has: wait for the move. Dev has no model
-        // service, so the runner may fail it again at once, for another
-        // reason than the one it had: either way it was taken up.
-        let before = "Frame 2 cannot be measured."
-        var status = try scratch.status()
-        var error = try scratch.error()
-        for _ in 0..<40 where status == "failed" && error == before {
-          try await Task.sleep(for: .milliseconds(250))
-          status = try scratch.status()
-          error = try scratch.error()
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      try await withTestAdmin(baseURL: gnorium.baseURL, admin: false) { reader in
+        let scratch = try ScratchQuatrain(owner: admin, status: "failed")
+        defer { scratch.remove() }
+        // A plain account: the page, no Continue.
+        try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [reader.cookie]) { page in
+          try await page.openHydrated(scratch.path)
+          try await expect(page.locator(".computorium-core-header-status-chip").first).toContainText("Failed")
+          try await expect(page.getByRole(.button, name: "Continue")).toHaveCount(0)
+          try await expect(page.locator("div.computorium-core-view")).toContainText("Frame 2 cannot be measured.")
+          // It opens on the page that failed it; the failed page's mark is
+          // calibration's target mark in red: the red ring.
+          try await Self.expectRoster(
+            page,
+            [
+              ("1", "succeeded", "roster-status-done", "ring-icon-view"),
+              ("2", "failed", "roster-status-failed", "ring-icon-view"),
+              ("3", "running", "roster-status-running", "rotating-ring-sector-view"),
+              ("4", "queued", "roster-status-pending", "dotted-ring-view"),
+            ])
+          try await page.openHydrated(scratch.path + "?frame=1")
+          let colors = try await (page.locator(".computorium-core-sessions-slot").first.evaluate(
+            "(el) => [...el.querySelectorAll('.roster-status')].map(m => getComputedStyle(m).color).join('|')"
+          ).string ?? "").split(separator: "|").map(String.init)
+          let red = try await page.evaluate(
+            "(() => { const p = document.createElement('span'); p.style.color = 'var(--color-red)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()",
+            as: String.self)
+          #expect(colors.count == 4 && colors[1] == red && colors[0] != red && colors[3] != red, "marks: \(colors)")
         }
-        #expect(status != "failed" || error != before, "Continue takes it up again: \(status), \(error)")
+        // An admin: Continue, which takes the quatrain up again.
+        try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
+          try await page.openHydrated(scratch.path)
+          let continueButton = page.getByRole(.button, name: "Continue")
+          try await expect(continueButton).toHaveCount(1)
+          try await page.expectNoHorizontalOverflow()
+          try await page.expectNoErrors()
+          try await continueButton.click()
+          // The post answers before the page is read back, and the page must
+          // stay open until it has: wait for the move. Dev has no model
+          // service, so the runner may fail it again at once, for another
+          // reason than the one it had: either way it was taken up.
+          let before = "Frame 2 cannot be measured."
+          var status = try scratch.status()
+          var error = try scratch.error()
+          for _ in 0..<40 where status == "failed" && error == before {
+            try await Task.sleep(for: .milliseconds(250))
+            status = try scratch.status()
+            error = try scratch.error()
+          }
+          #expect(status != "failed" || error != before, "Continue takes it up again: \(status), \(error)")
+        }
       }
-    } catch {
-      scratch.remove()
-      try await reader.remove(after: error)
-      try await admin.remove(after: error)
     }
-    scratch.remove()
-    try await reader.remove()
-    try await admin.remove()
   }
 }

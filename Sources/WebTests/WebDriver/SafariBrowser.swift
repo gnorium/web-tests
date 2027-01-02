@@ -18,16 +18,39 @@ import Foundation
 public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
   public let engine = BrowserEngine.safari
   public let capabilities = DriverCapabilities(
-    touchEmulation: false, earlyErrorCapture: false, responseStatuses: false, parallelContexts: false)
+    touchEmulation: false, earlyErrorCapture: false, responseStatuses: false, parallelContexts: false,
+    networkIdleDetection: false)
 
   let client: WebDriverClient
-  private let process: Process
+  private let process: Process?
+  private let mockProcessRunning: (@Sendable () -> Bool)?
   /// Safari allows one automation session, so one context at a time.
   let gate = AsyncGate()
   private let closed = Locked(false)
+  private let invalidated = Locked(false)
+
+  private var processIsRunning: Bool {
+    if let mockProcessRunning { return mockProcessRunning() }
+    return process?.isRunning ?? false
+  }
 
   public var isHealthy: Bool {
-    !closed.current && process.isRunning
+    !closed.current && !invalidated.current && processIsRunning
+  }
+
+  /// Marks this browser unhealthy after an unrecoverable session-disposal
+  /// failure so the pool evicts it and subsequent tests launch a fresh
+  /// `safaridriver`.
+  func invalidate(reason: String) {
+    let first = invalidated.withLock { flag -> Bool in
+      guard !flag else { return false }
+      flag = true
+      return true
+    }
+    if first {
+      FileHandle.standardError.write(
+        Data("web-tests: invalidating Safari browser: \(reason)\n".utf8))
+    }
   }
 
   /// The one-time setup Safari needs before it can be automated.
@@ -82,17 +105,23 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
     return browser
   }
 
-  init(client: WebDriverClient, process: Process) {
+  init(
+    client: WebDriverClient,
+    process: Process? = nil,
+    isProcessRunning: (@Sendable () -> Bool)? = nil
+  ) {
     self.client = client
     self.process = process
+    let fallbackRunning: (@Sendable () -> Bool)? = process == nil ? { @Sendable in true } : nil
+    self.mockProcessRunning = isProcessRunning ?? fallbackRunning
   }
 
   public func newContext() async throws -> any ContextDriver {
     try await gate.acquire()
     do {
       try Task.checkCancellation()
-      guard !closed.current else {
-        throw WebTestError("The Safari browser is closed.")
+      guard isHealthy else {
+        throw WebTestError("The Safari browser is closed or unhealthy.")
       }
       let created = try await client.command(
         "POST", "session",
@@ -107,8 +136,8 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
         try await context.configure()
         try Task.checkCancellation()
       } catch {
-        await Task.detached { [client] in
-          _ = try? await client.command("DELETE", "session/\(sessionID)", timeout: 10)
+        await Task.detached { [context] in
+          await context.disposeAfterConfigurationFailure()
         }.value
         throw error
       }
@@ -135,7 +164,7 @@ public final class SafariBrowser: BrowserDriver, @unchecked Sendable {
     client.close()
     gate.close()
     guard shouldClose else { return }
-    if process.isRunning {
+    if let process, process.isRunning {
       process.terminate()
       let deadline = Date().addingTimeInterval(3)
       while process.isRunning && Date() < deadline { usleep(20_000) }
@@ -179,10 +208,19 @@ extension SafariSessionTransport {
 /// A Safari context is a whole WebDriver session with its one window: a
 /// fresh session is Safari's only isolated profile.
 final class SafariContext: ContextDriver, SafariSessionTransport, @unchecked Sendable {
+  private struct State {
+    var page: SafariPage?
+    var closed = false
+    var disposalFailed = false
+  }
+
   let browser: SafariBrowser
   let sessionID: String
-  private let page = Locked<SafariPage?>(nil)
-  private let closed = Locked(false)
+  private let state = Locked(State())
+
+  var disposalFailed: Bool {
+    state.withLock { $0.disposalFailed }
+  }
 
   init(browser: SafariBrowser, sessionID: String) {
     self.browser = browser
@@ -199,12 +237,15 @@ final class SafariContext: ContextDriver, SafariSessionTransport, @unchecked Sen
   }
 
   func newPage() async throws -> any PageDriver {
-    try page.withLock { page in
-      if page != nil {
+    try state.withLock { state in
+      if state.closed {
+        throw WebTestError("The Safari context is closed.")
+      }
+      if state.page != nil {
         throw EngineLimitation(engine: .safari, reason: "a Safari context holds one page (its session's window).")
       }
       let created = SafariPage(context: self)
-      page = created
+      state.page = created
       return created
     }
   }
@@ -226,19 +267,48 @@ final class SafariContext: ContextDriver, SafariSessionTransport, @unchecked Sen
           ]
         ])
     }
-    if let existing = page.withLock({ $0 }) {
+    if let existing = state.withLock({ $0.page }) {
       _ = try await existing.drainDiagnostics()
     }
   }
 
+  /// Disposes the newly created session after `configure()` fails or is
+  /// cancelled, recording disposal failure and invalidating the browser before
+  /// `newContext()` releases `browser.gate`.
+  func disposeAfterConfigurationFailure() async {
+    let shouldDispose = state.withLock { state -> Bool in
+      guard !state.closed else { return false }
+      state.closed = true
+      state.page = nil
+      return true
+    }
+    guard shouldDispose else { return }
+    await deleteSession(reasonPrefix: "failed to delete Safari session after configuration error")
+  }
+
   func close() async {
-    guard closed.withLock({ closed in
-      defer { closed = true }
-      return !closed
-    }) else { return }
+    let shouldClose = state.withLock { state -> Bool in
+      guard !state.closed else { return false }
+      state.closed = true
+      state.page = nil
+      return true
+    }
+    guard shouldClose else { return }
     await Task.detached { [self] in
-      _ = try? await self.command("DELETE", "", timeout: 10)
-      self.browser.gate.release()
+      defer { self.browser.gate.release() }
+      await self.deleteSession(reasonPrefix: "failed to delete Safari session")
     }.value
+  }
+
+  private func deleteSession(reasonPrefix: String) async {
+    guard browser.isHealthy else { return }
+    do {
+      _ = try await command("DELETE", "", timeout: 10)
+    } catch let error as WebDriverError where error.error == "invalid session id" {
+      return
+    } catch {
+      state.withLock { $0.disposalFailed = true }
+      browser.invalidate(reason: "\(reasonPrefix) \(sessionID): \(error)")
+    }
   }
 }

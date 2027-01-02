@@ -797,4 +797,91 @@ struct LocatorAndInjectedScriptTests {
       try await expect(page.getByRole(.button, name: "Action")).toHaveAttribute("id", "first-btn")
     }
   }
+
+  // MARK: - Atomic Locator.evaluate Uniqueness & Pre-Invocation Retry
+
+  @Test
+  func locatorEvaluateResolvesEnforcesUniquenessAndInvokesAtomically() async throws {
+    // 1. Mock driver: single evaluation per attempt, retries only pre-invocation resolution failures.
+    let attempts = Locked(0)
+    let driver = RecordingDeadlinePageDriver(
+      evaluateHandler: { _, _ in
+        let n = attempts.withLock { count -> Int in
+          count += 1
+          return count
+        }
+        switch n {
+        case 1:
+          return ["status": "notAttached", "detail": "no element matches"]
+        case 2:
+          return ["status": "notUnique", "detail": "it matches 2 elements: <div>, <div>"]
+        default:
+          return ["status": "ok", "value": "resolved-once"]
+        }
+      })
+    let mockPage = try await Self.makeMockPage(driver)
+    let mockValue = try await mockPage.locator(".item").evaluate("el => el.textContent", timeout: .seconds(2))
+    #expect(mockValue.string == "resolved-once")
+    #expect(attempts.current == 3)
+    #expect(driver.evaluateDeadlines.count == 3)
+
+    // User error propagates immediately on first invocation without retry.
+    let errorAttempts = Locked(0)
+    let throwingDriver = RecordingDeadlinePageDriver(
+      evaluateHandler: { _, _ in
+        errorAttempts.withLock { $0 += 1 }
+        return ["status": "userError", "message": "ReferenceError: nope"]
+      })
+    let throwingPage = try await Self.makeMockPage(throwingDriver)
+    do {
+      _ = try await throwingPage.locator(".item").evaluate("el => nope()", timeout: .seconds(2))
+      Issue.record("Expected Locator.evaluate user error to throw JavaScriptError")
+    } catch let error as JavaScriptError {
+      #expect(error.message.contains("nope"))
+    }
+    #expect(errorAttempts.current == 1)
+
+    // 2. Real Chrome headless: ambiguous/vanished locators never invoke the user function,
+    //    and a throwing user function runs once without retry.
+    try await withPage(.chrome, Self.chromeConfiguration) { page in
+      try await page.setContent(
+        """
+        <div class="dup">one</div>
+        <div class="dup">two</div>
+        <div id="only">solo</div>
+        <script>window.__evalCalls = 0;</script>
+        """)
+
+      do {
+        _ = try await page.locator(".dup").evaluate("el => { window.__evalCalls++; return el.textContent; }", timeout: .milliseconds(250))
+        Issue.record("Expected ambiguous locator.evaluate to fail strict mode")
+      } catch let error as WebTestError {
+        #expect(error.message.contains("strict mode"))
+        #expect(error.message.contains("2 elements"))
+      }
+      let callsAfterAmbiguous = try await page.evaluate("window.__evalCalls", as: Int.self)
+      #expect(callsAfterAmbiguous == 0)
+
+      do {
+        _ = try await page.locator(".missing").evaluate("el => { window.__evalCalls++; return el.textContent; }", timeout: .milliseconds(200))
+        Issue.record("Expected missing locator.evaluate to time out")
+      } catch let error as WebTestError {
+        #expect(error.message.contains("no element matches"))
+      }
+      let callsAfterMissing = try await page.evaluate("window.__evalCalls", as: Int.self)
+      #expect(callsAfterMissing == 0)
+
+      do {
+        _ = try await page.locator("#only").evaluate("el => { window.__evalCalls++; throw new Error('boom-once'); }", timeout: .seconds(2))
+        Issue.record("Expected throwing function in locator.evaluate to throw JavaScriptError")
+      } catch let error as JavaScriptError {
+        #expect(error.message.contains("boom-once"))
+      }
+      let callsAfterUserError = try await page.evaluate("window.__evalCalls", as: Int.self)
+      #expect(callsAfterUserError == 1)
+
+      let text = try await page.locator("#only").evaluate("el => el.textContent", timeout: .seconds(2))
+      #expect(text.string == "solo")
+    }
+  }
 }

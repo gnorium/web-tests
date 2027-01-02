@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import WebTests
+@testable import WebTestsTesting
 
 /// Unit tests for Chrome page close listener retention, Safari lifecycle cleanup,
 /// cancellation/close-aware `AsyncGate`, and Safari WebDriver mouse input ordering
@@ -489,5 +490,176 @@ struct DriverLifecycleAndInputTests {
     } catch let error as JavaScriptError {
       #expect(error.isTransient)
     }
+  }
+
+  // MARK: - Safari Context Retain Cycle, Disposal Failure & Network-Idle Limitation
+
+  @Test
+  func safariContextCloseBreaksPageRetainCycleAndRefusesPostCloseNewPage() async throws {
+    let client = WebDriverClient { method, path, _, _ in
+      switch (method, path) {
+      case ("POST", "session"):
+        return ["sessionId": "safari-cycle-1"]
+      default:
+        return [:]
+      }
+    }
+    let browser = SafariBrowser(client: client)
+
+    weak var weakContext: SafariContext?
+    weak var weakPage: SafariPage?
+
+    do {
+      let contextDriver = try await browser.newContext()
+      let safariContext = try #require(contextDriver as? SafariContext)
+      weakContext = safariContext
+      let pageDriver = try await safariContext.newPage()
+      let safariPage = try #require(pageDriver as? SafariPage)
+      weakPage = safariPage
+
+      await safariContext.close()
+
+      do {
+        _ = try await safariContext.newPage()
+        Issue.record("Expected closed SafariContext.newPage() to throw")
+      } catch is WebTestError {}
+    }
+
+    #expect(weakPage == nil)
+    #expect(weakContext == nil)
+    #expect(browser.isHealthy)
+  }
+
+  @Test
+  func safariDisposalFailureInvalidatesBrowserBeforeGateReleaseAndEvictsFromPool() async throws {
+    let sessionPosts = Locked(0)
+    let firstClient = WebDriverClient { method, path, _, _ in
+      switch (method, path) {
+      case ("POST", "session"):
+        sessionPosts.withLock { $0 += 1 }
+        return ["sessionId": "safari-stuck-1"]
+      case ("DELETE", "session/safari-stuck-1"):
+        throw WebTestError("safaridriver refused DELETE")
+      default:
+        return [:]
+      }
+    }
+    let secondClient = WebDriverClient { method, path, _, _ in
+      switch (method, path) {
+      case ("POST", "session"):
+        return ["sessionId": "safari-fresh-2"]
+      default:
+        return [:]
+      }
+    }
+    let firstSafari = SafariBrowser(client: firstClient)
+    let secondSafari = SafariBrowser(client: secondClient)
+    let launches = Locked(0)
+    let pool = BrowserPool { _, _ in
+      let count = launches.withLock { n -> Int in
+        n += 1
+        return n
+      }
+      return Browser(driver: count == 1 ? firstSafari : secondSafari)
+    }
+
+    let options = Browser.LaunchOptions()
+    let browser1 = try await pool.browser(.safari, options: options)
+    let context = try await browser1.newContext()
+    #expect(sessionPosts.current == 1)
+
+    // Queue a second caller waiting on the single-session gate while context 1 is open.
+    let queuedContextTask = Task {
+      try await firstSafari.newContext()
+    }
+    let waiterQueued = await Self.waitUntil { firstSafari.gate.waiterCount == 1 }
+    #expect(waiterQueued)
+
+    let cleanedUp = await closeUncanceled(
+      context, browser: browser1, engine: .safari, options: options, pool: pool, timeout: .seconds(5))
+
+    #expect(!cleanedUp)
+    #expect(context.disposalFailed)
+    #expect(!firstSafari.isHealthy)
+    // The queued waiter MUST wake up seeing the invalidated browser instead of posting a second session.
+    do {
+      _ = try await queuedContextTask.value
+      Issue.record("Expected queued Safari newContext() waiter to fail after invalidation")
+    } catch is WebTestError {}
+    #expect(sessionPosts.current == 1)
+
+    let stillCached = await pool.hasCachedBrowser(.safari, options: options, matching: browser1)
+    #expect(!stillCached)
+
+    let browser2 = try await pool.browser(.safari, options: options)
+    #expect(browser2.driver === secondSafari)
+    #expect(launches.current == 2)
+  }
+
+  @Test
+  func safariFailedSessionConfigurationInvalidatesBrowserWhenCleanupDeleteFails() async throws {
+    let deleteAttempts = Locked(0)
+    let client = WebDriverClient { method, path, _, _ in
+      switch (method, path) {
+      case ("POST", "session"):
+        return ["sessionId": "safari-cfg-1"]
+      case ("POST", "session/safari-cfg-1/timeouts"):
+        throw WebTestError("timeouts rejected")
+      case ("DELETE", "session/safari-cfg-1"):
+        deleteAttempts.withLock { $0 += 1 }
+        throw WebTestError("delete failed after configure error")
+      default:
+        return [:]
+      }
+    }
+    let browser = SafariBrowser(client: client)
+
+    do {
+      _ = try await browser.newContext()
+      Issue.record("Expected newContext() to throw on timeouts failure")
+    } catch let error as WebTestError {
+      #expect(error.message.contains("timeouts rejected"))
+    }
+    #expect(deleteAttempts.current == 1)
+    #expect(!browser.isHealthy)
+
+    // Gate was released AFTER invalidation, so a subsequent call fails fast instead of hanging.
+    do {
+      _ = try await browser.newContext()
+      Issue.record("Expected subsequent newContext() on invalidated SafariBrowser to throw")
+    } catch let error as WebTestError {
+      #expect(error.message.contains("unhealthy"))
+    }
+  }
+
+  @Test
+  func safariNetworkIdleThrowsExplicitEngineLimitation() async throws {
+    let browser = SafariBrowser(client: WebDriverClient { _, _, _, _ in [:] })
+    #expect(!browser.capabilities.networkIdleDetection)
+
+    let session = RecordingSafariSession()
+    let page = SafariPage(session: session)
+
+    do {
+      try await page.waitForLoadState(.networkIdle, timeout: .seconds(1))
+      Issue.record("Expected Safari waitForLoadState(.networkIdle) to throw EngineLimitation")
+    } catch let limitation as EngineLimitation {
+      #expect(limitation.engine == .safari)
+    }
+
+    do {
+      _ = try await page.navigate(to: URL(string: "https://example.test/")!, waitUntil: .networkIdle, timeout: .seconds(1))
+      Issue.record("Expected Safari navigate(waitUntil: .networkIdle) to throw EngineLimitation")
+    } catch let limitation as EngineLimitation {
+      #expect(limitation.engine == .safari)
+    }
+
+    do {
+      _ = try await page.reload(waitUntil: .networkIdle, timeout: .seconds(1))
+      Issue.record("Expected Safari reload(waitUntil: .networkIdle) to throw EngineLimitation")
+    } catch let limitation as EngineLimitation {
+      #expect(limitation.engine == .safari)
+    }
+    #expect(session.recorded.isEmpty)
   }
 }

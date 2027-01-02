@@ -293,23 +293,68 @@ struct TestAdmin: Sendable {
       cookies: verified.cookies,
       accept: "application/json",
       referer: registerURL)
-    guard registered.statusCode == 201,
-      let token = HTTPCookie.cookies(
-        withResponseHeaderFields: stringHeaders(from: registered), for: registerURL
-      ).first(where: { $0.name == "auth_token" })?.value
-    else {
+    guard registered.statusCode == 201 else {
       throw WebTestError(
         "Registering the test admin failed with HTTP \(registered.statusCode): \(bodySnippet(registeredData))"
       )
     }
 
-    if admin {
-      try runSQL("UPDATE users SET role = 'admin' WHERE username = '\(username)' AND email = '\(email)';")
-    }
+    let token = HTTPCookie.cookies(
+      withResponseHeaderFields: stringHeaders(from: registered), for: registerURL
+    ).first(where: { $0.name == "auth_token" })?.value
 
-    return TestAdmin(
-      username: username, cookie: Cookie(name: "auth_token", value: token, url: baseURL), password: password,
-      baseURL: baseURL)
+    return try await finalizeCommittedRegistration(
+      username: username,
+      email: email,
+      password: password,
+      baseURL: baseURL,
+      admin: admin,
+      authToken: token,
+      responseBodySnippet: bodySnippet(registeredData),
+      promoteAdmin: {
+        try runSQL("UPDATE users SET role = 'admin' WHERE username = '\(username)' AND email = '\(email)';")
+      },
+      cleanup: {
+        try await removeAccount(username: username, password: password, baseURL: baseURL)
+      })
+  }
+
+  /// Establishes immediate cleanup ownership for an account whose HTTP 201
+  /// registration has already committed on the server, removing it on any
+  /// missing-cookie or role-promotion failure.
+  static func finalizeCommittedRegistration(
+    username: String,
+    email: String,
+    password: String,
+    baseURL: URL,
+    admin: Bool,
+    authToken: String?,
+    responseBodySnippet: @autoclosure () -> String,
+    promoteAdmin: () throws -> Void,
+    cleanup: () async throws -> Void
+  ) async throws -> TestAdmin {
+    do {
+      guard let token = authToken, !token.isEmpty else {
+        throw WebTestError(
+          "Registering the test admin returned HTTP 201 without an auth_token cookie: \(responseBodySnippet())"
+        )
+      }
+      if admin {
+        try promoteAdmin()
+      }
+      return TestAdmin(
+        username: username, cookie: Cookie(name: "auth_token", value: token, url: baseURL), password: password,
+        baseURL: baseURL)
+    } catch {
+      do {
+        try await cleanup()
+      } catch let cleanupError {
+        throw WebTestError(
+          "\(error)\n…and removing the partially created test account \(username) failed too: \(cleanupError)"
+        )
+      }
+      throw error
+    }
   }
 
   private init(username: String, cookie: Cookie, password: String, baseURL: URL) {
@@ -325,12 +370,18 @@ struct TestAdmin: Sendable {
   /// An account a test already deleted through the site is left as it is.
   /// Throws when the account isn't gone (never succeeds on a 0-row delete).
   func remove() async throws {
-    let state = try Self.query(Self.removalStateQuery(username))
+    try await Self.removeAccount(username: username, password: password, baseURL: baseURL)
+  }
+
+  /// Removes a committed throwaway account using only its username, password,
+  /// and server base URL, preserving the contribution/history retention rules.
+  static func removeAccount(username: String, password: String, baseURL: URL) async throws {
+    let state = try query(removalStateQuery(username))
     switch state {
     case "":
       return  // no row: already gone
     case "false false":
-      let deleted = try Self.query(Self.deleteStatement(username))
+      let deleted = try query(deleteStatement(username))
       guard deleted == "1" else {
         throw WebTestError(
           "Direct delete of throwaway account \(username) removed \(deleted.isEmpty ? "0" : deleted) rows.")
@@ -339,21 +390,21 @@ struct TestAdmin: Sendable {
       // A fresh sign-in: the test may have signed its own session out or left
       // MFA enabled on this throwaway account. Clear every MFA column
       // (including `totp_enabled_at`) so re-sign-in never hits pending-MFA.
-      try Self.runSQL(Self.clearMFAForRemovalSQL(username))
+      try runSQL(clearMFAForRemovalSQL(username))
       let deleteURL = baseURL.appendingPathComponent("account/delete")
-      let freshCookie = try await signIn()
-      let (deleted, deletedData) = try await Self.post(
+      let freshCookie = try await signIn(username: username, password: password, baseURL: baseURL)
+      let (deleted, deletedData) = try await post(
         deleteURL,
         [("password", password), ("confirm", "on")],
         cookies: [freshCookie],
         accept: "text/html",
         referer: deleteURL)
-      let now = try Self.query(
+      let now = try query(
         "SELECT (deleted_at IS NOT NULL AND email IS NULL)::text FROM users WHERE username = '\(username)';"
       )
       guard deleted.statusCode == 200, now == "true" else {
         throw WebTestError(
-          "Deleting the test account \(username) through Delete account failed (HTTP \(deleted.statusCode)): \(Self.bodySnippet(deletedData))"
+          "Deleting the test account \(username) through Delete account failed (HTTP \(deleted.statusCode)): \(bodySnippet(deletedData))"
         )
       }
     default:
@@ -399,19 +450,24 @@ struct TestAdmin: Sendable {
   /// account's (a throwaway row for a test to delete).
   @discardableResult
   func signIn() async throws -> Cookie {
+    try await Self.signIn(username: username, password: password, baseURL: baseURL)
+  }
+
+  @discardableResult
+  static func signIn(username: String, password: String, baseURL: URL) async throws -> Cookie {
     let signInURL = baseURL.appendingPathComponent("auth/sign-in")
-    let (signedIn, signedInData) = try await Self.post(
+    let (signedIn, signedInData) = try await post(
       signInURL,
       [("email-or-username", username), ("password", password)],
       accept: "application/json",
       referer: signInURL)
     guard signedIn.statusCode == 200,
       let token = HTTPCookie.cookies(
-        withResponseHeaderFields: Self.stringHeaders(from: signedIn), for: signInURL
+        withResponseHeaderFields: stringHeaders(from: signedIn), for: signInURL
       ).first(where: { $0.name == "auth_token" })?.value
     else {
       throw WebTestError(
-        "Signing the test account in again failed with HTTP \(signedIn.statusCode): \(Self.bodySnippet(signedInData))"
+        "Signing the test account in again failed with HTTP \(signedIn.statusCode): \(bodySnippet(signedInData))"
       )
     }
     return Cookie(name: "auth_token", value: token, url: baseURL)
@@ -916,4 +972,52 @@ struct TestAdmin: Sendable {
     // Letters, digits and symbols, so any password rule is met.
     Data(randomBytes(24)).base64EncodedString() + "aZ9!"
   }
+}
+
+/// Runs `body` with `resource` and always executes `cleanup(resource)` on both
+/// normal return and thrown errors. When both `body` and `cleanup` throw,
+/// `combineErrors` merges them so neither failure is hidden.
+func withAsyncCleanup<Resource, T>(
+  _ resource: Resource,
+  cleanup: (Resource) async throws -> Void,
+  combineErrors: (any Error, any Error) -> any Error = { primary, removal in
+    WebTestError("\(primary)\n…and cleanup failed too: \(removal)")
+  },
+  _ body: (Resource) async throws -> T
+) async throws -> T {
+  let result: T
+  do {
+    result = try await body(resource)
+  } catch {
+    do {
+      try await cleanup(resource)
+    } catch let cleanupError {
+      throw combineErrors(error, cleanupError)
+    }
+    throw error
+  }
+  try await cleanup(resource)
+  return result
+}
+
+/// Acquires a throwaway test account and enters its cleanup scope immediately
+/// so any subsequent throwing setup step, nested account creation, or test body
+/// failure always removes the account. Nest calls when a test needs multiple
+/// accounts so every acquired account is removed even when an inner removal
+/// fails.
+@discardableResult
+func withTestAdmin<T>(
+  baseURL: URL,
+  admin: Bool = true,
+  mailSink: TestMailSink? = nil,
+  _ body: (TestAdmin) async throws -> T
+) async throws -> T {
+  let account = try await TestAdmin.create(baseURL: baseURL, admin: admin, mailSink: mailSink)
+  return try await withAsyncCleanup(
+    account,
+    cleanup: { try await $0.remove() },
+    combineErrors: { primary, removal in
+      WebTestError("\(primary)\n…and removing the test account \(account.username) failed too: \(removal)")
+    },
+    body)
 }

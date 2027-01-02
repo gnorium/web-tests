@@ -28,10 +28,24 @@ final class CDPConnection: @unchecked Sendable {
   typealias SendFrame = @Sendable (String, @escaping @Sendable ((any Error)?) -> Void) -> Void
   typealias CloseTransport = @Sendable (Bool) -> Void
 
+  enum LateHandlerRetention: Sendable, Hashable {
+    /// Expire the callback after `lateHandlerTTL`.
+    case ttl
+    /// Keep the callback until Chrome sends a definitive response or the
+    /// connection closes (for resource-creating commands so delayed replies
+    /// cannot leak contexts or targets).
+    case untilClosed
+  }
+
   enum ResponseDisposition {
     case ordinary(CheckedContinuation<JSONValue, any Error>)
     case late(LateSuccessHandler, Task<Void, Never>?)
     case obsolete
+  }
+
+  private struct LateHandlerEntry {
+    let handler: LateSuccessHandler
+    let retention: LateHandlerRetention
   }
 
   private struct State {
@@ -39,7 +53,7 @@ final class CDPConnection: @unchecked Sendable {
     var pending: [Int: CheckedContinuation<JSONValue, any Error>] = [:]
     var methods: [Int: String] = [:]
     var timeouts: [Int: Task<Void, Never>] = [:]
-    var lateHandlers: [Int: LateSuccessHandler] = [:]
+    var lateHandlers: [Int: LateHandlerEntry] = [:]
     var lateCleanups: [Int: Task<Void, Never>] = [:]
     var listeners: [String: [UUID: Listener]] = [:]
     var closed: (any Error)?
@@ -91,11 +105,16 @@ final class CDPConnection: @unchecked Sendable {
 
   /// Sends a command and waits for its result.
   ///
-  /// - Parameter onLateSuccess: Optional cleanup invoked if Chrome sends a
-  ///   successful reply after this call already timed out or was cancelled.
+  /// - Parameters:
+  ///   - onLateSuccess: Optional cleanup invoked if Chrome sends a successful
+  ///     reply after this call already timed out or was cancelled.
+  ///   - lateHandlerRetention: Whether `onLateSuccess` expires after
+  ///     `lateHandlerTTL` or stays registered until Chrome sends a definitive
+  ///     response or the connection closes.
   func send(
     _ method: String, _ params: JSONValue = [:], sessionID: String? = nil, timeout: Duration = .seconds(30),
-    onLateSuccess: LateSuccessHandler? = nil
+    onLateSuccess: LateSuccessHandler? = nil,
+    lateHandlerRetention: LateHandlerRetention = .ttl
   ) async throws -> JSONValue {
     let clampedTimeout = max(.milliseconds(1), timeout)
     let id: Int = try state.withLock { state in
@@ -115,7 +134,7 @@ final class CDPConnection: @unchecked Sendable {
           state.pending[id] = continuation
           state.methods[id] = method
           if let onLateSuccess {
-            state.lateHandlers[id] = onLateSuccess
+            state.lateHandlers[id] = LateHandlerEntry(handler: onLateSuccess, retention: lateHandlerRetention)
           }
           state.timeouts[id] = Task { [weak self] in
             do {
@@ -165,10 +184,13 @@ final class CDPConnection: @unchecked Sendable {
   @discardableResult
   func sendUncanceled(
     _ method: String, _ params: JSONValue = [:], sessionID: String? = nil, timeout: Duration = .seconds(5),
-    onLateSuccess: LateSuccessHandler? = nil
+    onLateSuccess: LateSuccessHandler? = nil,
+    lateHandlerRetention: LateHandlerRetention = .ttl
   ) async throws -> JSONValue {
     try await Task.detached { [self] in
-      try await self.send(method, params, sessionID: sessionID, timeout: timeout, onLateSuccess: onLateSuccess)
+      try await self.send(
+        method, params, sessionID: sessionID, timeout: timeout, onLateSuccess: onLateSuccess,
+        lateHandlerRetention: lateHandlerRetention)
     }.value
   }
 
@@ -288,10 +310,10 @@ final class CDPConnection: @unchecked Sendable {
         let staleCleanup = state.lateCleanups.removeValue(forKey: id)
         return (.ordinary(continuation), timeoutTask, staleCleanup)
       }
-      let lateHandler = state.lateHandlers.removeValue(forKey: id)
+      let lateEntry = state.lateHandlers.removeValue(forKey: id)
       let expiryTask = state.lateCleanups.removeValue(forKey: id)
-      if case .success = result, let lateHandler {
-        return (.late(lateHandler, expiryTask), timeoutTask, nil)
+      if case .success = result, let lateEntry {
+        return (.late(lateEntry.handler, expiryTask), timeoutTask, nil)
       }
       return (.obsolete, timeoutTask, expiryTask)
     }
@@ -313,16 +335,23 @@ final class CDPConnection: @unchecked Sendable {
       state.methods.removeValue(forKey: id)
       let timeoutTask = state.timeouts.removeValue(forKey: id)
       var staleCleanup: Task<Void, Never>?
-      if keepLateHandler && state.lateHandlers[id] != nil && state.closed == nil {
+      if keepLateHandler, let lateEntry = state.lateHandlers[id], state.closed == nil {
         staleCleanup = state.lateCleanups.removeValue(forKey: id)
-        let ttl = lateHandlerTTL
-        state.lateCleanups[id] = Task { [weak self] in
-          do {
-            try await Task.sleep(for: ttl)
-          } catch {
-            return
+        switch lateEntry.retention {
+        case .ttl:
+          let ttl = lateHandlerTTL
+          state.lateCleanups[id] = Task { [weak self] in
+            do {
+              try await Task.sleep(for: ttl)
+            } catch {
+              return
+            }
+            self?.expireLateHandler(id)
           }
-          self?.expireLateHandler(id)
+        case .untilClosed:
+          // Keep resource-creation cleanup callbacks until Chrome sends a
+          // definitive response or the connection closes.
+          break
         }
       } else {
         state.lateHandlers.removeValue(forKey: id)
@@ -338,6 +367,7 @@ final class CDPConnection: @unchecked Sendable {
   private func expireLateHandler(_ id: Int) {
     let cleanup = state.withLock { state -> Task<Void, Never>? in
       guard state.pending[id] == nil else { return nil }
+      if case .untilClosed = state.lateHandlers[id]?.retention { return nil }
       state.lateHandlers.removeValue(forKey: id)
       return state.lateCleanups.removeValue(forKey: id)
     }

@@ -1,4 +1,6 @@
 import Foundation
+import Testing
+import WebTests
 
 /// Two Disputorium objects waiting on a commit, owned by the test's
 /// account: a pending overture, with one way to commit, and a pending
@@ -158,20 +160,32 @@ struct ScratchCommit {
     return overture == "t" && madrigal == "pending"
   }
 
-  func remove() {
-    _ = try? TestAdmin.query(
-      """
-      BEGIN;
-      DELETE FROM revisions WHERE revisable_id IN ('\(madrigalID)', '\(pendingOvertureID)');
-      DELETE FROM bibliographic_integration_nocturnes
-        WHERE bibliographic_antiphon_id = '\(chain.antiphonID)' OR bibliographic_serenade_id = '\(serenadeID)';
-      DELETE FROM bibliographic_epilogues WHERE bibliographic_serenade_id = '\(serenadeID)';
-      DELETE FROM bibliographic_serenades WHERE id = '\(serenadeID)';
-      DELETE FROM bibliographic_madrigals WHERE id = '\(madrigalID)';
-      \(chain.delete)
-      DELETE FROM bibliographic_overtures WHERE id IN ('\(pendingOvertureID)', '\(committedOvertureID)');
-      UPDATE bibliographic_figurants SET discarded_at = now(), discarded_by = '\(owner)' WHERE id IN ('\(figurantID)', '\(pendingFigurantID)');
-      COMMIT;
-      """)
+  func removeThrowing() throws {
+    try ScratchCleanup.run { cleanup in
+      cleanup.step("ScratchCommit \(madrigalID)") {
+        _ = try TestAdmin.query(
+          """
+          BEGIN;
+          DELETE FROM revisions WHERE revisable_id IN ('\(madrigalID)', '\(pendingOvertureID)');
+          DELETE FROM bibliographic_integration_nocturnes
+            WHERE bibliographic_antiphon_id = '\(chain.antiphonID)' OR bibliographic_serenade_id = '\(serenadeID)';
+          DELETE FROM bibliographic_epilogues WHERE bibliographic_serenade_id = '\(serenadeID)';
+          DELETE FROM bibliographic_serenades WHERE id = '\(serenadeID)';
+          DELETE FROM bibliographic_madrigals WHERE id = '\(madrigalID)';
+          \(chain.delete)
+          DELETE FROM bibliographic_overtures WHERE id IN ('\(pendingOvertureID)', '\(committedOvertureID)');
+          UPDATE bibliographic_figurants SET discarded_at = now(), discarded_by = '\(owner)' WHERE id IN ('\(figurantID)', '\(pendingFigurantID)');
+          COMMIT;
+          """)
+      }
+    }
+  }
+
+  func remove(sourceLocation: SourceLocation = #_sourceLocation) {
+    do {
+      try removeThrowing()
+    } catch {
+      Issue.record(Comment(rawValue: "\(error)"), sourceLocation: sourceLocation)
+    }
   }
 }

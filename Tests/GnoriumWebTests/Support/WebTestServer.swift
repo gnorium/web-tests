@@ -438,11 +438,23 @@ enum WebTestServer {
         case abortedByShutdown
       }
 
+      enum ChildRole: Equatable, Sendable {
+        case server
+        case quotes
+        case auxiliary
+      }
+
+      enum ChildLaunchOutcome {
+        case registered(Process)
+        case abortedByShutdown
+      }
+
       private let condition = NSCondition()
       private var shutdownRequested = false
       private var teardownInProgress = false
       private var shutdownCompleted = false
       private var creatingDatabaseName: String? = nil
+      private var inFlightChildLaunches = 0
       private var registeredDatabaseName: String? = nil
       private var activeMarker: RunMarker? = nil
       private var serverProcess: Process? = nil
@@ -503,10 +515,47 @@ enum WebTestServer {
         condition.unlock()
       }
 
-      func setServer(_ process: Process?) {
+      /// Reserves an in-flight child launch under the lifecycle condition lock
+      /// so shutdown refuses new launches once requested and waits for every
+      /// already-started launch to register or fail before snapshotting
+      /// processes for teardown.
+      func launchAndRegisterChild(
+        role: ChildRole,
+        launch: () throws -> Process
+      ) throws -> ChildLaunchOutcome {
         condition.lock()
-        serverProcess = process
+        if shutdownRequested {
+          condition.unlock()
+          return .abortedByShutdown
+        }
+        inFlightChildLaunches += 1
         condition.unlock()
+
+        let process: Process
+        do {
+          process = try launch()
+        } catch {
+          condition.lock()
+          inFlightChildLaunches -= 1
+          condition.broadcast()
+          condition.unlock()
+          throw error
+        }
+
+        condition.lock()
+        switch role {
+        case .server:
+          serverProcess = process
+        case .quotes:
+          quotesProcess = process
+        case .auxiliary:
+          auxiliaryServers[ObjectIdentifier(process)] = process
+        }
+        inFlightChildLaunches -= 1
+        let aborted = shutdownRequested
+        condition.broadcast()
+        condition.unlock()
+        return aborted ? .abortedByShutdown : .registered(process)
       }
 
       func clearServerIfIdentical(_ process: Process) {
@@ -515,21 +564,9 @@ enum WebTestServer {
         condition.unlock()
       }
 
-      func setQuotes(_ process: Process?) {
-        condition.lock()
-        quotesProcess = process
-        condition.unlock()
-      }
-
       func clearQuotesIfIdentical(_ process: Process) {
         condition.lock()
         if quotesProcess === process { quotesProcess = nil }
-        condition.unlock()
-      }
-
-      func registerAuxiliaryServer(_ process: Process) {
-        condition.lock()
-        auxiliaryServers[ObjectIdentifier(process)] = process
         condition.unlock()
       }
 
@@ -550,7 +587,7 @@ enum WebTestServer {
       ) {
         condition.lock()
         shutdownRequested = true
-        while creatingDatabaseName != nil {
+        while creatingDatabaseName != nil || inFlightChildLaunches > 0 {
           condition.wait()
         }
         while teardownInProgress {
@@ -722,7 +759,8 @@ enum WebTestServer {
       }
 
       do {
-        try psql(replacingDatabase(of: adminURL, with: name), "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;")
+        let targetAdminURL = try replacingDatabase(of: adminURL, with: name)
+        try psql(targetAdminURL, "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;")
       } catch {
         stop()
         refuse("could not enable pgvector on \(name): \(error)")
@@ -820,7 +858,12 @@ enum WebTestServer {
             Data("web-tests: server \(detail); retrying with a fresh port\n".utf8))
         }
       ) { (attempt) -> PortLaunchAttempt<URL> in
-        let port = freePort()
+        let port: UInt16
+        do {
+          port = try freePort()
+        } catch {
+          return .fatal("\(error)")
+        }
         let base = "http://127.0.0.1:\(port)"
         let baseURL = URL(string: base)!
         let environment = serveEnvironment(
@@ -842,20 +885,26 @@ enum WebTestServer {
         FileManager.default.createFile(atPath: log.path, contents: nil)
         let logHandle = try? FileHandle(forWritingTo: log)
         let tracked = runTrackedChildAttempt(
-          launch: { () -> Process in
-            let process = Process()
-            process.executableURL = binary
-            process.arguments = ["serve", "--env", "development", "--hostname", "127.0.0.1", "--port", "\(port)"]
-            process.currentDirectoryURL = runDirectory
-            process.environment = environment
-            if let logHandle {
-              logHandle.seekToEndOfFile()
-              process.standardOutput = logHandle
-              process.standardError = logHandle
+          launch: { () throws -> Process in
+            switch try lifecycle.launchAndRegisterChild(role: .server, launch: {
+              let process = Process()
+              process.executableURL = binary
+              process.arguments = ["serve", "--env", "development", "--hostname", "127.0.0.1", "--port", "\(port)"]
+              process.currentDirectoryURL = runDirectory
+              process.environment = environment
+              if let logHandle {
+                logHandle.seekToEndOfFile()
+                process.standardOutput = logHandle
+                process.standardError = logHandle
+              }
+              try process.run()
+              return process
+            }) {
+            case .registered(let process):
+              return process
+            case .abortedByShutdown:
+              throw WebTestError("startup interrupted by shutdown signal while launching server.")
             }
-            try process.run()
-            lifecycle.setServer(process)
-            return process
           },
           isRunning: { $0.isRunning },
           captureRecord: { process in
@@ -950,7 +999,12 @@ enum WebTestServer {
       let log = runDirectory.appendingPathComponent("server-aux-\(auxRunID.prefix(8)).log")
 
       let launchOutcome = runWithPortRetry(maxAttempts: 5) { (attempt) -> PortLaunchAttempt<(URL, Process, FileHandle?)> in
-        let port = freePort()
+        let port: UInt16
+        do {
+          port = try freePort()
+        } catch {
+          return .fatal("\(error)")
+        }
         let base = "http://127.0.0.1:\(port)"
         let baseURL = URL(string: base)!
         let environment = serveEnvironment(
@@ -972,23 +1026,32 @@ enum WebTestServer {
         }
         FileManager.default.createFile(atPath: log.path, contents: nil)
         let logHandle = try? FileHandle(forWritingTo: log)
-        let process = Process()
-        process.executableURL = binary
-        process.arguments = ["serve", "--env", "development", "--hostname", "127.0.0.1", "--port", "\(port)"]
-        process.currentDirectoryURL = runDirectory
-        process.environment = environment
-        if let logHandle {
-          logHandle.seekToEndOfFile()
-          process.standardOutput = logHandle
-          process.standardError = logHandle
-        }
+        let process: Process
         do {
-          try process.run()
+          switch try lifecycle.launchAndRegisterChild(role: .auxiliary, launch: {
+            let process = Process()
+            process.executableURL = binary
+            process.arguments = ["serve", "--env", "development", "--hostname", "127.0.0.1", "--port", "\(port)"]
+            process.currentDirectoryURL = runDirectory
+            process.environment = environment
+            if let logHandle {
+              logHandle.seekToEndOfFile()
+              process.standardOutput = logHandle
+              process.standardError = logHandle
+            }
+            try process.run()
+            return process
+          }) {
+          case .registered(let started):
+            process = started
+          case .abortedByShutdown:
+            try? logHandle?.close()
+            return .fatal("auxiliary server launch interrupted by shutdown signal")
+          }
         } catch {
           try? logHandle?.close()
           return .fatal("could not launch auxiliary server: \(error)")
         }
-        lifecycle.registerAuxiliaryServer(process)
         let readiness = waitUntilServing(
           baseURL.appendingPathComponent("health"),
           process: process,
@@ -1083,35 +1146,46 @@ enum WebTestServer {
             Data("web-tests: quotes service \(detail); retrying with a fresh port\n".utf8))
         }
       ) { (attempt) -> PortLaunchAttempt<(quotes: Quotes, record: ProcessRecord)> in
-        let port = freePort()
+        let port: UInt16
+        do {
+          port = try freePort()
+        } catch {
+          return .fatal("\(error)")
+        }
         let quotes = Quotes(url: URL(string: "http://127.0.0.1:\(port)")!, token: randomHex(32))
         FileManager.default.createFile(atPath: log.path, contents: nil)
         let logHandle = try? FileHandle(forWritingTo: log)
         let tracked = runTrackedChildAttempt(
-          launch: { () -> Process in
-            let process = Process()
-            process.executableURL = python
-            process.arguments = [
-              "-I", "-m", "uvicorn", "gnorium_python.quotes.api:app", "--host", "127.0.0.1", "--port", "\(port)",
-              "--log-level", "warning",
-            ]
-            process.currentDirectoryURL = directory
-            process.environment = [
-              "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-              "QUOTES_API_TOKEN": quotes.token,
-              "QUOTES_DB_PATH": directory.appendingPathComponent("quotes.sqlite3").path,
-              "QUOTES_READER_TOKENIZER": package.appendingPathComponent(
-                "src/gnorium_python/chat_templates/deepseek-v4.1/tokenizer.json").path,
-              runIDEnvironmentKey: runID,
-            ]
-            if let logHandle {
-              logHandle.seekToEndOfFile()
-              process.standardOutput = logHandle
-              process.standardError = logHandle
+          launch: { () throws -> Process in
+            switch try lifecycle.launchAndRegisterChild(role: .quotes, launch: {
+              let process = Process()
+              process.executableURL = python
+              process.arguments = [
+                "-I", "-m", "uvicorn", "gnorium_python.quotes.api:app", "--host", "127.0.0.1", "--port", "\(port)",
+                "--log-level", "warning",
+              ]
+              process.currentDirectoryURL = directory
+              process.environment = [
+                "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+                "QUOTES_API_TOKEN": quotes.token,
+                "QUOTES_DB_PATH": directory.appendingPathComponent("quotes.sqlite3").path,
+                "QUOTES_READER_TOKENIZER": package.appendingPathComponent(
+                  "src/gnorium_python/chat_templates/deepseek-v4.1/tokenizer.json").path,
+                runIDEnvironmentKey: runID,
+              ]
+              if let logHandle {
+                logHandle.seekToEndOfFile()
+                process.standardOutput = logHandle
+                process.standardError = logHandle
+              }
+              try process.run()
+              return process
+            }) {
+            case .registered(let process):
+              return process
+            case .abortedByShutdown:
+              throw WebTestError("startup interrupted by shutdown signal while launching quotes service.")
             }
-            try process.run()
-            lifecycle.setQuotes(process)
-            return process
           },
           isRunning: { $0.isRunning },
           captureRecord: { process in
@@ -1478,10 +1552,38 @@ enum WebTestServer {
         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    static func replacingDatabase(of url: String, with database: String) -> String {
-      let parts = url.split(separator: "?", maxSplits: 1).map(String.init)
-      guard let slash = parts[0].lastIndex(of: "/") else { return url }
-      return String(parts[0][...slash]) + database + (parts.count > 1 ? "?" + parts[1] : "")
+    /// Rewrites a PostgreSQL administrative URI to target `database`,
+    /// preserving authority and credentials, setting path `"/\(database)"`,
+    /// stripping all `dbname` query parameters, and validating the effective
+    /// database name.
+    static func replacingDatabase(of url: String, with database: String) throws -> String {
+      let trimmedDatabase = database.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmedDatabase.isEmpty,
+        !trimmedDatabase.contains("/"),
+        !trimmedDatabase.contains("?"),
+        !trimmedDatabase.contains("#")
+      else {
+        throw WebTestError("Invalid replacement database name '\(database)'.")
+      }
+      let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard var components = URLComponents(string: trimmedURL),
+        let scheme = components.scheme?.lowercased(),
+        scheme == "postgresql" || scheme == "postgres"
+      else {
+        throw WebTestError("Could not parse PostgreSQL URL '\(sanitizedURL(url))' for database replacement.")
+      }
+      components.path = "/\(trimmedDatabase)"
+      if let items = components.queryItems {
+        let filtered = items.filter { $0.name.lowercased() != "dbname" }
+        components.queryItems = filtered.isEmpty ? nil : filtered
+      }
+      components.fragment = nil
+      guard let replaced = components.string,
+        WebTestServer.databaseName(of: replaced) == trimmedDatabase
+      else {
+        throw WebTestError("Replaced PostgreSQL URL did not resolve to effective database '\(trimmedDatabase)'.")
+      }
+      return replaced
     }
 
     enum ReadinessOutcome: Equatable, Sendable {
@@ -1760,26 +1862,35 @@ enum WebTestServer {
       var value: Bool { lock.withLock { answered } }
     }
 
-    static func freePort() -> UInt16 {
-      for _ in 0..<5 {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { continue }
-        defer { close(fd) }
-        var address = sockaddr_in()
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = 0
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        let ok = withUnsafeMutablePointer(to: &address) { pointer in
-          pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddress in
-            bind(fd, socketAddress, length) == 0 && getsockname(fd, socketAddress, &length) == 0
-          }
+    static func freePort(
+      attempts: Int = 5,
+      allocate: () -> UInt16? = allocateLoopbackPort
+    ) throws -> UInt16 {
+      for _ in 0..<max(1, attempts) {
+        if let port = allocate(), port != 0, port != 8080 {
+          return port
         }
-        let port = UInt16(bigEndian: address.sin_port)
-        if ok && port != 0 && port != 8080 { return port }
       }
-      refuse("could not bind an ephemeral loopback port for the run's server.")
+      throw WebTestError("Could not bind an ephemeral loopback port for the run's server.")
+    }
+
+    private static func allocateLoopbackPort() -> UInt16? {
+      let fd = socket(AF_INET, SOCK_STREAM, 0)
+      guard fd >= 0 else { return nil }
+      defer { close(fd) }
+      var address = sockaddr_in()
+      address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+      address.sin_family = sa_family_t(AF_INET)
+      address.sin_port = 0
+      address.sin_addr.s_addr = inet_addr("127.0.0.1")
+      var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+      let ok = withUnsafeMutablePointer(to: &address) { pointer in
+        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddress in
+          bind(fd, socketAddress, length) == 0 && getsockname(fd, socketAddress, &length) == 0
+        }
+      }
+      guard ok else { return nil }
+      return UInt16(bigEndian: address.sin_port)
     }
 
     // MARK: - Ending

@@ -29,11 +29,11 @@ struct RevisePagesTests {
   func reviseOpensOnTheImageOnScreen(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
-    let commit = try ScratchCommit(owner: contributor)
-    let services = (1...3).map { "https://web-tests.invalid/iiif/p\($0)" }
-    let objectURL = "/mission-control/madrigals/bibliographic/\(commit.madrigalID)"
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL, admin: false) { contributor in
+      let commit = try ScratchCommit(owner: contributor)
+      defer { commit.remove() }
+      let services = (1...3).map { "https://web-tests.invalid/iiif/p\($0)" }
+      let objectURL = "/mission-control/madrigals/bibliographic/\(commit.madrigalID)"
       let pages = (1...3).map {
         #"<pb n=\"\#($0)\" facs=\"https://web-tests.invalid/iiif/p\#($0)/full/1300,/0/default.jpg\"/><p>Line \#($0)</p>"#
       }.joined()
@@ -91,31 +91,25 @@ struct RevisePagesTests {
           .toHaveAttribute("data-computorium-session-id", "0")
         try await expect(revise).toHaveAttribute("href", "\(objectURL)/revise")
       }
-    } catch {
-      commit.remove()
-      try await contributor.remove(after: error)
     }
-    commit.remove()
-    try await contributor.remove()
   }
 
   @Test(arguments: [BrowserEngine.chrome])
   func oneSuggestFilesFieldsAndMarkupsAsOneRevision(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let user = try contributor.column("id")
-    // The witness's pages served on this machine: the ring is checked
-    // with the image shown too, which needs an image to show.
-    let fixture = try await FixtureServer.threePageManifest()
-    defer { fixture.stop() }
-    let commit = try ScratchCommit(owner: contributor, sourceURL: fixture.baseURL + "/manifest.json")
-    func remove() {
-      _ = try? TestAdmin.query("DELETE FROM revisions WHERE requested_by_user_id = '\(user)'")
-      commit.remove()
-    }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL, admin: false) { contributor in
+      try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+        let user = try contributor.column("id")
+        // The witness's pages served on this machine: the ring is checked
+        // with the image shown too, which needs an image to show.
+        let fixture = try await FixtureServer.threePageManifest()
+        defer { fixture.stop() }
+        let commit = try ScratchCommit(owner: contributor, sourceURL: fixture.baseURL + "/manifest.json")
+        defer { commit.remove() }
+        defer {
+          _ = try? TestAdmin.query("DELETE FROM revisions WHERE requested_by_user_id = '\(user)'")
+        }
       // Two images; the digitization's required provider.
       _ = try TestAdmin.query(
         #"""
@@ -388,32 +382,23 @@ struct RevisePagesTests {
       #expect(title == "Web tests title", "and its fields: \(title)")
       let status = try TestAdmin.query("SELECT status FROM revisions WHERE id = '\(id)'")
       #expect(status == "accepted", "Accepted whole: \(status)")
-    } catch {
-      remove()
-      try await admin.remove()
-      try await contributor.remove(after: error)
+      }
     }
-    remove()
-    try await admin.remove()
-    try await contributor.remove()
   }
 
   @Test(arguments: [BrowserEngine.chrome])
   func autocompactionPairIsNestedRevisableAndMergedOnItsPalinode(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let user = try contributor.column("id")
-    let parent = "bibliographic_arbitration"
-    let slot = parent + "_autocompaction"
-    let palinode = try ScratchPromptOverture(slot: parent, owner: admin)
-    // One vignette holds the process's every prompt (user, 2026-10-17).
-    let active = try TestAdmin.query("SELECT vignette_id FROM active_prompt_vignettes WHERE slot = '\(parent)'")
-    func remove() {
-      palinode.remove()
-    }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL, admin: false) { contributor in
+      try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+        let user = try contributor.column("id")
+        let parent = "bibliographic_arbitration"
+        let slot = parent + "_autocompaction"
+        let palinode = try ScratchPromptOverture(slot: parent, owner: admin)
+        defer { palinode.remove() }
+        // One vignette holds the process's every prompt (user, 2026-10-17).
+        let active = try TestAdmin.query("SELECT vignette_id FROM active_prompt_vignettes WHERE slot = '\(parent)'")
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
         try await page.openHydrated("\(palinode.path)/revise")
         // The autocompaction prompt is one text, like the continuation's:
@@ -474,14 +459,8 @@ struct RevisePagesTests {
       }
       let still = try TestAdmin.query("SELECT vignette_id FROM active_prompt_vignettes WHERE slot = '\(parent)'")
       #expect(still == active, "Acceptance merges the working copy; activation waits for the Permit")
-    } catch {
-      remove()
-      try await admin.remove()
-      try await contributor.remove(after: error)
+      }
     }
-    remove()
-    try await admin.remove()
-    try await contributor.remove()
   }
 
   /// Each process's Prompts list its nodes in the order they come into
@@ -494,9 +473,9 @@ struct RevisePagesTests {
   func eachProcessListsItsNodesInTheirOrder(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
-    var palinodes: [ScratchPromptOverture] = []
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL, admin: false) { contributor in
+      var palinodes: [ScratchPromptOverture] = []
+      defer { palinodes.forEach { $0.remove() } }
       for slot in ["bibliographic_arbitration", "bibliographic_explication"] {
         palinodes.append(try ScratchPromptOverture(slot: slot, owner: contributor))
       }
@@ -523,12 +502,7 @@ struct RevisePagesTests {
           try await page.expectNoErrors()
         }
       }
-    } catch {
-      palinodes.forEach { $0.remove() }
-      try await contributor.remove(after: error)
     }
-    palinodes.forEach { $0.remove() }
-    try await contributor.remove()
   }
 
   /// A long text's diff box follows the caret (user, 2026-10-08): redrawn
@@ -540,11 +514,12 @@ struct RevisePagesTests {
   func passageDiffFollowsTheCaret(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
-    let commit = try ScratchCommit(owner: contributor)
-    let slot = "bibliographic_explication"
-    let palinode = try ScratchPromptOverture(slot: slot, owner: contributor)
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL, admin: false) { contributor in
+      let commit = try ScratchCommit(owner: contributor)
+      defer { commit.remove() }
+      let slot = "bibliographic_explication"
+      let palinode = try ScratchPromptOverture(slot: slot, owner: contributor)
+      defer { palinode.remove() }
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
         try await page.openHydrated("\(commit.madrigalPath)/revise")
         try await expect(page.locator(".apparatus-rule-view + .revise-bibliographic-object")).toHaveCount(1)
@@ -615,14 +590,7 @@ struct RevisePagesTests {
           """, as: String.self)
         #expect(link.contains("rel=stylesheet"), "Link: \(link)")
       }
-    } catch {
-      palinode.remove()
-      commit.remove()
-      try await contributor.remove(after: error)
     }
-    palinode.remove()
-    commit.remove()
-    try await contributor.remove()
   }
 
   /// A code editor's text replaced whole, as typed: selected, then the
@@ -647,29 +615,28 @@ struct RevisePagesTests {
   func lexicographicFieldsAreRevisedAsBibliographicOnesAre(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let user = try contributor.column("id")
-    let word = try ScratchWord(owner: contributor, pending: true)
-    // Translation is only of a record not in English: the epilogue's.
-    let french = try ScratchWord(owner: contributor, language: "fra")
-    let epilogue = UUID().uuidString
-    func remove() {
-      _ = try? TestAdmin.query(
-        """
-        BEGIN;
-        DELETE FROM revisions WHERE requested_by_user_id = '\(user)';
-        DELETE FROM lexicographic_epilogues WHERE id = '\(epilogue)';
-        COMMIT;
-        """)
-      word.remove()
-      french.remove()
-    }
-    func content() throws -> String {
-      try TestAdmin.query(
-        "SELECT proposed_content_json FROM lexicographic_madrigals WHERE id = '\(word.madrigalID)'")
-    }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL, admin: false) { contributor in
+      try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+        let user = try contributor.column("id")
+        let word = try ScratchWord(owner: contributor, pending: true)
+        defer { word.remove() }
+        // Translation is only of a record not in English: the epilogue's.
+        let french = try ScratchWord(owner: contributor, language: "fra")
+        defer { french.remove() }
+        let epilogue = UUID().uuidString
+        defer {
+          _ = try? TestAdmin.query(
+            """
+            BEGIN;
+            DELETE FROM revisions WHERE requested_by_user_id = '\(user)';
+            DELETE FROM lexicographic_epilogues WHERE id = '\(epilogue)';
+            COMMIT;
+            """)
+        }
+        func content() throws -> String {
+          try TestAdmin.query(
+            "SELECT proposed_content_json FROM lexicographic_madrigals WHERE id = '\(word.madrigalID)'")
+        }
       _ = try TestAdmin.query(
         """
         INSERT INTO lexicographic_epilogues (id, lexico_record_id, lexico_record_vignette_id, sentiment_id, tei,
@@ -850,14 +817,8 @@ struct RevisePagesTests {
         try await expect(page.locator("a[href$='/revisions/\(epilogueRevision)']").first).toBeAttached()
         try await expect(page.locator("form[action$='/accept'], form[action$='/reject']")).toHaveCount(0)
       }
-    } catch {
-      remove()
-      try await admin.remove()
-      try await contributor.remove(after: error)
+      }
     }
-    remove()
-    try await admin.remove()
-    try await contributor.remove()
   }
 
   /// An accepted revision a later accepted one built on cannot be reverted
@@ -870,18 +831,15 @@ struct RevisePagesTests {
   func aRevertALaterChangeBuiltOnSaysWhyWhenPressed(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let slot = "bibliographic_explication"
-    let palinode = try ScratchPromptOverture(slot: slot, owner: admin)
-    let palinodePath = palinode.path
-    let user = try admin.column("id")
-    let a = UUID().uuidString
-    let b = UUID().uuidString
-    let refused = "A later accepted revision changed the same lines, so revert that one first."
-    func remove() {
-      palinode.remove()
-    }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let slot = "bibliographic_explication"
+      let palinode = try ScratchPromptOverture(slot: slot, owner: admin)
+      defer { palinode.remove() }
+      let palinodePath = palinode.path
+      let user = try admin.column("id")
+      let a = UUID().uuidString
+      let b = UUID().uuidString
+      let refused = "A later accepted revision changed the same lines, so revert that one first."
       let system = try ScratchPromptOverture.inForce(slot, "system_prompt")
       let task = try ScratchPromptOverture.inForce(slot, "task_prompt")
       let afterA = system + "\nWeb tests A."
@@ -934,12 +892,7 @@ struct RevisePagesTests {
         let at = try await page.url()
         #expect(at.hasSuffix("#refused-\(a)-revert"), "At the warning: \(at)")
       }
-    } catch {
-      remove()
-      try await admin.remove(after: error)
     }
-    remove()
-    try await admin.remove()
   }
 
   /// A prompt revision that clashes with a change accepted on its palinode
@@ -952,18 +905,17 @@ struct RevisePagesTests {
   func aClashShowsBeforeAcceptanceAndRevisionsCompare(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let slot = "bibliographic_explication"
-    let palinode = try ScratchPromptOverture(slot: slot, owner: admin)
-    let path = palinode.path
-    let user = try admin.column("id")
-    let a = UUID().uuidString
-    let b = UUID().uuidString
-    let c = UUID().uuidString
-    let refused =
-      "This change clashes with one accepted or put in force since it was suggested: see its Old diff and New diff, and suggest it again."
-    func remove() { palinode.remove() }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let slot = "bibliographic_explication"
+      let palinode = try ScratchPromptOverture(slot: slot, owner: admin)
+      defer { palinode.remove() }
+      let path = palinode.path
+      let user = try admin.column("id")
+      let a = UUID().uuidString
+      let b = UUID().uuidString
+      let c = UUID().uuidString
+      let refused =
+        "This change clashes with one accepted or put in force since it was suggested: see its Old diff and New diff, and suggest it again."
       let system = try ScratchPromptOverture.inForce(slot, "system_prompt")
       let task = try ScratchPromptOverture.inForce(slot, "task_prompt")
       // A, accepted, adds a line to the system prompt; C, pending and
@@ -1043,12 +995,7 @@ struct RevisePagesTests {
         try await expect(page.locator("#\(taskPart)"), timeout: .seconds(10)).toHaveAttribute("data-expanded", "true")
         try await page.expectNoErrors()
       }
-    } catch {
-      remove()
-      try await admin.remove(after: error)
     }
-    remove()
-    try await admin.remove()
   }
 
   /// Every step of every item of a revision's "Modified" line (on the page
@@ -1095,14 +1042,13 @@ struct RevisePagesTests {
   func oneSuggestChangesSeveralPromptsAndARefusalKeepsEveryValue(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
-    let user = try contributor.column("id")
-    let arbitration = "bibliographic_arbitration"
-    let auto = arbitration + "_autocompaction"
-    let continuation = arbitration + "_continuation"
-    let palinode = try ScratchPromptOverture(slot: arbitration, owner: contributor)
-    func remove() { palinode.remove() }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL, admin: false) { contributor in
+      let user = try contributor.column("id")
+      let arbitration = "bibliographic_arbitration"
+      let auto = arbitration + "_autocompaction"
+      let continuation = arbitration + "_continuation"
+      let palinode = try ScratchPromptOverture(slot: arbitration, owner: contributor)
+      defer { palinode.remove() }
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
         try await page.openHydrated("\(palinode.path)/revise")
         // Each edit as a person makes it: the value set, its input sent.
@@ -1179,11 +1125,6 @@ struct RevisePagesTests {
         try await expect(changed).toContainText("Continuation Prompt")
         try await expect(changed).toContainText("Task Prompt")
       }
-    } catch {
-      remove()
-      try await contributor.remove(after: error)
     }
-    remove()
-    try await contributor.remove()
   }
 }

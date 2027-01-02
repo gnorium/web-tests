@@ -523,20 +523,43 @@ public struct Locator: Sendable, CustomStringConvertible {
 
   /// Evaluates `function` (a JavaScript function source taking the element)
   /// on the one match: `"el => el.scrollHeight"`.
+  ///
+  /// Resolves matches, enforces uniqueness (`length === 1`), and invokes
+  /// `function` within the same JavaScript evaluation. Only pre-invocation
+  /// resolution failures are retried; errors thrown by `function` propagate
+  /// immediately without retry.
   public func evaluate(_ function: String, timeout: Duration? = nil) async throws -> JSONValue {
     let deadline = Deadline(timeout ?? page.defaultTimeout)
-    _ = try await attached(deadline: deadline, location: nil)
-    try ensureNotExpired("evaluate", deadline: deadline, location: nil, stage: "deadline expired before evaluation")
     let expression = """
       (async () => {
         const WT = (\(InjectedScript.source))();
-        const [el] = WT.resolve(\(stepsJSON.jsonText));
-        return await (\(function))(el);
+        const elements = WT.resolve(\(stepsJSON.jsonText));
+        if (elements.length === 0) return { status: 'notAttached', detail: 'no element matches' };
+        if (elements.length > 1) {
+          return {
+            status: 'notUnique',
+            detail: 'it matches ' + elements.length + ' elements: '
+              + elements.slice(0, 5).map(WT.describe).join(', ')
+              + (elements.length > 5 ? ', …' : '')
+          };
+        }
+        try {
+          const fn = (\(function));
+          const value = await fn(elements[0]);
+          return { status: 'ok', value: value === undefined ? null : value };
+        } catch (error) {
+          return { status: 'userError', message: String(error && error.stack || error) };
+        }
       })()
       """
-    let value = try await page.evaluate(expression, deadline: deadline, action: "evaluate on \(self)")
-    try ensureNotExpired("evaluate", deadline: deadline, location: nil, stage: "completed after deadline")
-    return value
+    let result = try await waitUntilOK("evaluate", deadline: deadline, location: nil) { deadline in
+      let outcome = try await page.evaluate(expression, deadline: deadline, action: "evaluate on \(self)")
+      if outcome["status"].string == "userError" {
+        throw JavaScriptError(outcome["message"].string ?? "Locator evaluation threw an exception.")
+      }
+      return outcome
+    }
+    return result["value"]
   }
 
   /// Waits until exactly one element matches and returns what `inspect`

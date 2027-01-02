@@ -179,7 +179,9 @@ final class FixtureServer: @unchecked Sendable {
   /// header (`header.xml`), each canvas's surface with its measured text
   /// block, one page break per page carrying the image—as `document`.
   static func skeatWitness(canvases: [Int]) async throws -> (server: FixtureServer, document: String) {
-    let skeat = URL(fileURLWithPath: "/Users/Madhavik/Downloads/Gnorium/design-notes/skeat")
+    let skeat = WebTestServer.Harness.root
+      .deletingLastPathComponent()
+      .appendingPathComponent("design-notes/skeat")
     let server = try await FixtureServer(files: [:])
     let base = server.baseURL
     var files: [String: File] = [:]

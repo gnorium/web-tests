@@ -137,15 +137,41 @@ public func withPage(
   do {
     context = try await browser.newContext(baseURL: configuration.baseURL)
   } catch let error as BrowserUnavailable {
+    if !browser.driver.isHealthy {
+      await BrowserPool.shared.evict(engine, options: launchOptions, browser: browser)
+    }
     try Test.cancel("\(error)", sourceLocation: sourceLocation)
+  } catch is CancellationError {
+    if !browser.driver.isHealthy {
+      await Task.detached { [browser] in
+        await BrowserPool.shared.evict(engine, options: launchOptions, browser: browser)
+      }.value
+    }
+    throw CancellationError()
   } catch {
     if !browser.driver.isHealthy {
       await BrowserPool.shared.evict(engine, options: launchOptions, browser: browser)
+      try Task.checkCancellation()
       do {
         browser = try await BrowserPool.shared.browser(engine, options: launchOptions)
         context = try await browser.newContext(baseURL: configuration.baseURL)
       } catch let retryError as BrowserUnavailable {
+        if !browser.driver.isHealthy {
+          await BrowserPool.shared.evict(engine, options: launchOptions, browser: browser)
+        }
         try Test.cancel("\(retryError)", sourceLocation: sourceLocation)
+      } catch is CancellationError {
+        if !browser.driver.isHealthy {
+          await Task.detached { [browser] in
+            await BrowserPool.shared.evict(engine, options: launchOptions, browser: browser)
+          }.value
+        }
+        throw CancellationError()
+      } catch {
+        if !browser.driver.isHealthy {
+          await BrowserPool.shared.evict(engine, options: launchOptions, browser: browser)
+        }
+        throw error
       }
     } else {
       throw error

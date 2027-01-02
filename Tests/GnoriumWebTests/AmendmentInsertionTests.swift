@@ -21,23 +21,23 @@ struct AmendmentInsertionTests {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let work = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
-    let record = work.recordID
-    func clean() {
-      // Its Palinodes are submitted input, frozen: they stay.
-      _ = try? TestAdmin.query(
-        """
-        BEGIN;
-        DELETE FROM inferred_citation_jobs WHERE record_id = '\(record)';
-        DELETE FROM biblio_record_vignettes WHERE biblio_record_id = '\(record)' AND id <> '\(work.versionID)';
-        DELETE FROM revisions WHERE revisable_id IN
-          (SELECT id FROM bibliographic_madrigals WHERE biblio_record_id = '\(record)' AND id <> '\(work.madrigalID)');
-        DELETE FROM bibliographic_madrigals WHERE biblio_record_id = '\(record)' AND id <> '\(work.madrigalID)';
-        COMMIT;
-        """)
-    }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let work = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
+      defer { work.remove() }
+      let record = work.recordID
+      defer {
+        // Its Palinodes are submitted input, frozen: they stay.
+        _ = try? TestAdmin.query(
+          """
+          BEGIN;
+          DELETE FROM inferred_citation_jobs WHERE record_id = '\(record)';
+          DELETE FROM biblio_record_vignettes WHERE biblio_record_id = '\(record)' AND id <> '\(work.versionID)';
+          DELETE FROM revisions WHERE revisable_id IN
+            (SELECT id FROM bibliographic_madrigals WHERE biblio_record_id = '\(record)' AND id <> '\(work.madrigalID)');
+          DELETE FROM bibliographic_madrigals WHERE biblio_record_id = '\(record)' AND id <> '\(work.madrigalID)';
+          COMMIT;
+          """)
+      }
       // A printed witness with a copy: a volume node is offered
       // for it, and its copy hangs from its edition.
       let stood = try TestAdmin.query(
@@ -178,14 +178,7 @@ struct AmendmentInsertionTests {
         try await page.expectNoErrors()
         try await page.expectNoHorizontalOverflow()
       }
-    } catch {
-      clean()
-      work.remove()
-      try await admin.remove(after: error)
     }
-    clean()
-    work.remove()
-    try await admin.remove()
   }
 
   /// Editing an edition's external note while its initial container selector
@@ -198,16 +191,20 @@ struct AmendmentInsertionTests {
     try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let work = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let work = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
+      defer { work.remove() }
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
         try await page.addInitScript(
           """
           (() => {
             const realFetch = window.fetch.bind(window);
             window.__heldContainerResolvers = [];
+            window.__containerFieldLoads = [];
             window.__holdContainer = true;
+            document.addEventListener('container-field-load', (event) => {
+              window.__containerFieldLoads.push(event.detail || '');
+            });
             window.fetch = function(input, init) {
               const url = typeof input === 'string' ? input : (input && input.url) || '';
               if (window.__holdContainer && url.includes('/container')) {
@@ -225,6 +222,13 @@ struct AmendmentInsertionTests {
         let workNode = page.locator("[data-testament-node='work']").first
         let editionFormID = try #require(try await editionNode.getAttribute("data-testament-form"))
 
+        let editableContainers = page.locator(".container-field-view[data-container-editable='true']")
+        let containerCount = try await editableContainers.count()
+        #expect(containerCount >= 1, "Expected at least one editable container field on the amendment page")
+        try await expect(
+          page.locator(".container-field-view[data-container-editable='true'][data-container-state='loading']")
+        ).toHaveCount(containerCount)
+
         // Open the edition row if collapsed so its external Note textarea is interactable.
         let editionSummary = editionNode.locator(":scope > .record-node-view > .accordion-view > .accordion-details > .accordion-summary")
         if (try await editionNode.locator(":scope > .record-node-view > .accordion-view > .accordion-details").getAttribute("data-expanded")) == "false" {
@@ -238,7 +242,7 @@ struct AmendmentInsertionTests {
         let submitBtn = page.locator(".record-actions button[type='submit']")
         try await expect(submitBtn).toHaveAttribute("form", editionFormID)
 
-        // Release the delayed initial container response(s).
+        // Release the delayed initial container response(s) and await actual application.
         let released = try await page.evaluate(
           """
           (() => {
@@ -249,7 +253,15 @@ struct AmendmentInsertionTests {
           })()
           """, as: Int.self)
         #expect(released >= 1, "Initial container request should have been held and released")
-        try await Task.sleep(for: .milliseconds(600))
+        try await expect(editableContainers.first, timeout: .seconds(15)).toHaveAttribute("data-container-state", "ready")
+        try await expect(
+          page.locator(".container-field-view[data-container-editable='true']:not([data-container-state='ready'])"),
+          timeout: .seconds(15)
+        ).toHaveCount(0)
+        let loadedCount = try await page.evaluate("window.__containerFieldLoads.length", as: Int.self)
+        #expect(
+          loadedCount >= released,
+          "Expected container-field-load for every released container request (\(loadedCount) < \(released))")
 
         // Edition must stay selected, work stays frozen, note stays dirty, Submit targets editionFormID.
         try await expect(workNode).toHaveAttribute("data-testament-frozen", "true")
@@ -258,12 +270,7 @@ struct AmendmentInsertionTests {
         try await expect(submitBtn).toHaveAttribute("form", editionFormID)
         try await page.expectNoErrors()
       }
-    } catch {
-      work.remove()
-      try await admin.remove(after: error)
     }
-    work.remove()
-    try await admin.remove()
   }
 
   /// A canceled amendment submission that injected `data-draft-rows` hidden
@@ -275,9 +282,9 @@ struct AmendmentInsertionTests {
     try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let work = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let work = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
+      defer { work.remove() }
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
         try await page.openHydrated("\(work.path)/amendments/new")
         let editionNode = page.locator(".testament-outliner-node[data-testament-node^='edition-']").first
@@ -312,12 +319,7 @@ struct AmendmentInsertionTests {
         try await expect(editionNode).toHaveAttribute("data-testament-frozen", "false")
         try await page.expectNoErrors()
       }
-    } catch {
-      work.remove()
-      try await admin.remove(after: error)
     }
-    work.remove()
-    try await admin.remove()
   }
 
   /// Opening a collapsed Support accordion on an existing origin step after
@@ -329,14 +331,15 @@ struct AmendmentInsertionTests {
     try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let source = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
-    let target = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
-    let originStepUUID = UUID().uuidString
-    func cleanOrigins() {
-      _ = try? TestAdmin.query("DELETE FROM biblio_record_origins WHERE biblio_record_id = '\(target.recordID)';")
-    }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let source = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
+      defer { source.remove() }
+      let target = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
+      defer { target.remove() }
+      let originStepUUID = UUID().uuidString
+      defer {
+        _ = try? TestAdmin.query("DELETE FROM biblio_record_origins WHERE biblio_record_id = '\(target.recordID)';")
+      }
       // Seed an existing origin step on `target` so its Supported by accordion begins closed.
       _ = try TestAdmin.query(
         """
@@ -367,16 +370,25 @@ struct AmendmentInsertionTests {
         try await page.writeActionGateDraft(
           #"{"_version":"\#(target.versionID)","rows:supports":"\#(supportListKey)|sup1=","rows:quote-sources":"\#(recordFieldName)|\#(source.recordID)|\#(editionKey)"}"#)
 
-        // Instrument quote-record fetches on reload to verify no empty-record fetch fires when opened.
+        // Instrument quote-record fetches on reload to track in-flight requests and
+        // detect any stale empty-record fetch when the accordion opens.
         try await page.addInitScript(
           """
           (() => {
             const realFetch = window.fetch.bind(window);
             window.__emptyQuoteRecordFetches = [];
+            window.__inFlightQuoteRecordFetches = 0;
             window.fetch = function(input, init) {
               const url = typeof input === 'string' ? input : (input && input.url) || '';
-              if (url.includes('name=\(recordFieldName)') && !url.includes('record=')) {
+              const isQuoteRecordFetch = url.includes('name=\(recordFieldName)');
+              if (isQuoteRecordFetch && !url.includes('record=')) {
                 window.__emptyQuoteRecordFetches.push(url);
+              }
+              if (isQuoteRecordFetch) {
+                window.__inFlightQuoteRecordFetches += 1;
+                return realFetch(input, init).finally(() => {
+                  window.__inFlightQuoteRecordFetches -= 1;
+                });
               }
               return realFetch(input, init);
             };
@@ -390,17 +402,42 @@ struct AmendmentInsertionTests {
         try await expect(recordInput, timeout: .seconds(15)).toHaveValue(source.recordID)
         try await expect(nodeInput, timeout: .seconds(15)).toHaveValue(editionKey)
 
-        // Open the origin modal and expand its collapsed Supported by accordion.
+        // Open the origin modal via its DAG node so the collapsed Support accordion is visible.
+        let originRow = page.locator(".origin-field-view [data-origin-row='true'][data-origin-key='\(existingOriginKey)']")
+        try await expect(originRow).toHaveCount(1)
+        let originDAGNode = page.locator(".origin-field-view .graph-dag-node[data-origin-step-key='\(existingOriginKey)']")
+        try await expect(originDAGNode).toHaveCount(1)
+        try await originDAGNode.click()
+        let originModal = originRow.locator("dialog.origin-field-modal")
+        try await expect(originModal).toHaveAttribute("open")
+
+        // Require a unique collapsed Supported by summary, open it through the locator API,
+        // and await expansion and any resulting hydration completion.
+        let supportView = originModal.locator(".supported-by-view[data-supported-by-key='\(supportListKey)']")
+        try await expect(supportView).toHaveCount(1)
+        let supportDetails = supportView.locator(":scope > .supported-by-accordion > .accordion-details")
+        try await expect(supportDetails).toHaveCount(1)
+        try await expect(supportDetails).toHaveAttribute("data-expanded", "false")
+        let supportSummary = supportDetails.locator(":scope > .accordion-summary")
+        try await expect(supportSummary).toHaveCount(1)
+        try await supportSummary.click()
+        try await expect(supportDetails).toHaveAttribute("data-expanded", "true")
+        try await expect(supportDetails, timeout: .seconds(15)).toHaveAttribute("data-open-finished", "true")
+
+        let quoteRecordSlot = supportView.locator(".quote-passage-record[data-quote-record-name='\(recordFieldName)']")
+        try await expect(quoteRecordSlot).toHaveCount(1)
+        try await expect(quoteRecordSlot).toBeVisible()
+        try await expect(quoteRecordSlot).not.toHaveAttribute("data-quote-rebuilding", "true")
+        let settleDeadline = ContinuousClock.now + .seconds(10)
+        while try await page.evaluate("window.__inFlightQuoteRecordFetches", as: Int.self) > 0 {
+          if ContinuousClock.now >= settleDeadline {
+            throw WebTestError("Timed out waiting for quote-record fetches to settle after opening Support accordion.")
+          }
+          try await Task.sleep(for: .milliseconds(50))
+        }
         _ = try await page.evaluate(
-          """
-          (() => {
-            const view = document.querySelector(".supported-by-view[data-supported-by-key='\(supportListKey)']");
-            const summary = view && view.querySelector('.accordion-summary');
-            if (summary) summary.click();
-            return !!summary;
-          })()
-          """, as: Bool.self)
-        try await Task.sleep(for: .milliseconds(600))
+          "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(1))))",
+          as: Int.self)
 
         // Both restored record and node survive and no empty-record request superseded them.
         try await expect(recordInput).toHaveValue(source.recordID)
@@ -411,15 +448,6 @@ struct AmendmentInsertionTests {
         try await page.clearActionGateDraft()
         try await page.expectNoErrors()
       }
-    } catch {
-      cleanOrigins()
-      target.remove()
-      source.remove()
-      try await admin.remove(after: error)
     }
-    cleanOrigins()
-    target.remove()
-    source.remove()
-    try await admin.remove()
   }
 }

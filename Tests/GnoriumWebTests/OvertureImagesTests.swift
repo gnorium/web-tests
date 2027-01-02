@@ -34,11 +34,9 @@ struct OvertureImagesTests {
     try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let scratch: ScratchCommit
-    do { scratch = try ScratchCommit(owner: admin, sourceURL: fixture.baseURL + "/manifest.json") }
-    catch { try await admin.remove(after: error) }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let scratch = try ScratchCommit(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
+      defer { scratch.remove() }
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
         try await page.openHydrated(scratch.overturePath)
         let viewer = page.locator(".disputorium-core-object .artifact-view").first
@@ -144,12 +142,7 @@ struct OvertureImagesTests {
         try await page.expectNoErrors()
       }
       #expect(try scratch.stillPending(), "nothing was committed")
-    } catch {
-      scratch.remove()
-      try await admin.remove(after: error)
     }
-    scratch.remove()
-    try await admin.remove()
   }
 
   /// The solid kind tabs: the active tab's pill sits under it on load, and
@@ -158,8 +151,7 @@ struct OvertureImagesTests {
   func kindTabsCarryTheSlidingPill(engine: BrowserEngine, layout: Layout) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
       try await withPage(engine, gnorium, viewport: layout.viewport(for: engine), cookies: [admin.cookie]) { page in
         try await page.openHydrated("/mission-control/prompts/bibliographic")
         let list = page.locator(".tabs-solid .tabs-list").first
@@ -191,10 +183,7 @@ struct OvertureImagesTests {
         try await page.expectNoHorizontalOverflow()
         try await page.expectNoErrors()
       }
-    } catch {
-      try await admin.remove(after: error)
     }
-    try await admin.remove()
   }
 
   /// A prompt revision's page opened at one of its prompts (user,
@@ -207,76 +196,64 @@ struct OvertureImagesTests {
   func aPromptRevisionsPageOpensAtItsPrompt(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let user = try contributor.column("id")
-    let slot = "bibliographic_calibration"
-    let palinode: ScratchPromptOverture
-    do { palinode = try ScratchPromptOverture(slot: slot, owner: admin) }
-    catch {
-      try await contributor.remove()
-      try await admin.remove(after: error)
-    }
-    func remove() { palinode.remove() }
-    do {
-      try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
-        // A contributor's suggestion of the system prompt alone.
-        try await page.openHydrated("\(palinode.path)/revise")
-        let prompts = page.locator(".prompt-revision-fields-process[data-process='\(slot)']")
-        try await prompts.locator("#prompt-revision-process-\(slot) .accordion-summary").first.click()
-        try await prompts.locator("#prompt-revision-system-accordion-\(slot) .accordion-summary").first.click()
-        try await expect(prompts.locator("#prompt-revision-system-accordion-\(slot)"))
-          .toHaveAttribute("data-open-finished", "true")
-        try await prompts.locator("#prompt-revision-system-accordion-\(slot) .prompt-text-markdown-toggle button").first.click()
-        _ = try await page.evaluate(
-          """
-          (() => {
-            const area = document.querySelector("textarea[name='prompt-system-\(slot)']")
-            area.value = area.value + '\\nWeb tests legend suggestion.'
-            area.dispatchEvent(new Event('input', { bubbles: true }))
-            return true
-          })()
-          """, as: Bool.self)
-        try await expect(prompts.locator(".field-diff-diff").first).toContainText("Web tests legend suggestion.")
-        try await page.locator(".revision-form button[type='submit']").click()
-        try await expect(page, timeout: .seconds(15)).toHaveURL(
-          "the overture at its locution", where: { url in url.path == palinode.path })
-      }
-      let id = try TestAdmin.query("SELECT upper(id::text) FROM revisions WHERE requested_by_user_id = '\(user)'")
-      try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
-        // Accepted from the thread.
-        try await page.openHydrated(palinode.path)
-        let accept = page.locator("#revision-\(id) form[action$='/accept'] button")
-        try await expect(accept).toBeVisible()
-        try await accept.click()
-        try await expect(page, timeout: .seconds(15)).toHaveURL(
-          "the overture at its locution",
-          where: { url in url.path == palinode.path && (url.fragment ?? "").hasPrefix("revision-") })
-        try await expect(page.locator("#revision-\(id)-verdict-1")).toContainText("as accepted")
-        try await expect(page.locator("#prompt-overture-body")).toContainText("Web tests legend suggestion.")
+    try await withTestAdmin(baseURL: gnorium.baseURL, admin: false) { contributor in
+      try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+        let user = try contributor.column("id")
+        let slot = "bibliographic_calibration"
+        let palinode = try ScratchPromptOverture(slot: slot, owner: admin)
+        defer { palinode.remove() }
+        try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
+          // A contributor's suggestion of the system prompt alone.
+          try await page.openHydrated("\(palinode.path)/revise")
+          let prompts = page.locator(".prompt-revision-fields-process[data-process='\(slot)']")
+          try await prompts.locator("#prompt-revision-process-\(slot) .accordion-summary").first.click()
+          try await prompts.locator("#prompt-revision-system-accordion-\(slot) .accordion-summary").first.click()
+          try await expect(prompts.locator("#prompt-revision-system-accordion-\(slot)"))
+            .toHaveAttribute("data-open-finished", "true")
+          try await prompts.locator("#prompt-revision-system-accordion-\(slot) .prompt-text-markdown-toggle button").first.click()
+          _ = try await page.evaluate(
+            """
+            (() => {
+              const area = document.querySelector("textarea[name='prompt-system-\(slot)']")
+              area.value = area.value + '\\nWeb tests legend suggestion.'
+              area.dispatchEvent(new Event('input', { bubbles: true }))
+              return true
+            })()
+            """, as: Bool.self)
+          try await expect(prompts.locator(".field-diff-diff").first).toContainText("Web tests legend suggestion.")
+          try await page.locator(".revision-form button[type='submit']").click()
+          try await expect(page, timeout: .seconds(15)).toHaveURL(
+            "the overture at its locution", where: { url in url.path == palinode.path })
+        }
+        let id = try TestAdmin.query("SELECT upper(id::text) FROM revisions WHERE requested_by_user_id = '\(user)'")
+        try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
+          // Accepted from the thread.
+          try await page.openHydrated(palinode.path)
+          let accept = page.locator("#revision-\(id) form[action$='/accept'] button")
+          try await expect(accept).toBeVisible()
+          try await accept.click()
+          try await expect(page, timeout: .seconds(15)).toHaveURL(
+            "the overture at its locution",
+            where: { url in url.path == palinode.path && (url.fragment ?? "").hasPrefix("revision-") })
+          try await expect(page.locator("#revision-\(id)-verdict-1")).toContainText("as accepted")
+          try await expect(page.locator("#prompt-overture-body")).toContainText("Web tests legend suggestion.")
 
-        // Opened at the task prompt: its accordion opened and in view, the
-        // system prompt's open on its diff as before.
-        try await page.openHydrated("\(palinode.path)/revisions/\(id)#prompt-change-\(slot)-task")
-        try await expect(page.locator("#prompt-change-\(slot)-system")).toHaveAttribute("data-expanded", "true")
-        try await expect(page.locator("#prompt-change-\(slot)-task")).toHaveAttribute("data-expanded", "true")
-        try await expect(page.locator("#prompt-change-\(slot)-task")).toHaveAttribute("data-open-finished", "true")
-        let inView = try await page.evaluate(
-          """
-          (() => {
-            const box = document.getElementById('prompt-change-\(slot)-task').getBoundingClientRect()
-            return box.top >= 0 && box.top < window.innerHeight
-          })()
-          """, as: Bool.self)
-        #expect(inView, "The task prompt's accordion is scrolled into view")
+          // Opened at the task prompt: its accordion opened and in view, the
+          // system prompt's open on its diff as before.
+          try await page.openHydrated("\(palinode.path)/revisions/\(id)#prompt-change-\(slot)-task")
+          try await expect(page.locator("#prompt-change-\(slot)-system")).toHaveAttribute("data-expanded", "true")
+          try await expect(page.locator("#prompt-change-\(slot)-task")).toHaveAttribute("data-expanded", "true")
+          try await expect(page.locator("#prompt-change-\(slot)-task")).toHaveAttribute("data-open-finished", "true")
+          let inView = try await page.evaluate(
+            """
+            (() => {
+              const box = document.getElementById('prompt-change-\(slot)-task').getBoundingClientRect()
+              return box.top >= 0 && box.top < window.innerHeight
+            })()
+            """, as: Bool.self)
+          #expect(inView, "The task prompt's accordion is scrolled into view")
+        }
       }
-    } catch {
-      remove()
-      try await contributor.remove()
-      try await admin.remove(after: error)
     }
-    remove()
-    try await contributor.remove()
-    try await admin.remove()
   }
 }

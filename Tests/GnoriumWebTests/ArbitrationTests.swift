@@ -59,33 +59,32 @@ struct ArbitrationTests {
     }
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
-    let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let reading = try ScratchReading(owner: contributor, tei: Self.tei(fixture), sourceURL: fixture.baseURL + "/manifest.json")
-    let objectID = reading.madrigalID
-    let contributorID = try contributor.column("id")
-    let adminID = try admin.column("id")
-    func remove() {
-      // The Commit stamps the seed vignette with its first committing
-      // object and admin (PromptCommits.apply): the throwaway admin's stamp
-      // goes with the account, as the row stood before.
-      _ = try? TestAdmin.query("""
-        BEGIN;
-        UPDATE prompt_vignettes SET committed_object_type = NULL, committed_object_id = NULL, committed_by_user_id = NULL,
-          committed_at = NULL WHERE committed_by_user_id = '\(adminID)';
-        DELETE FROM model_calls WHERE bibliographic_arbitration_session_id IN (
-          SELECT id FROM bibliographic_arbitration_sessions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)'
-        );
-        DELETE FROM locutions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)' AND kind = 'reply';
-        UPDATE locutions SET arbitration_session_id = NULL WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)';
-        \(SessionTrace.delete(table: Self.sessions, where: "locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)'"))
-        DELETE FROM bibliographic_arbitration_sessions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)';
-        DELETE FROM locutions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)';
-        COMMIT;
-        """)
-      reading.remove()
-    }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL, admin: false) { contributor in
+      try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+        let reading = try ScratchReading(owner: contributor, tei: Self.tei(fixture), sourceURL: fixture.baseURL + "/manifest.json")
+        defer { reading.remove() }
+        let objectID = reading.madrigalID
+        let contributorID = try contributor.column("id")
+        let adminID = try admin.column("id")
+        defer {
+          // The Commit stamps the seed vignette with its first committing
+          // object and admin (PromptCommits.apply): the throwaway admin's stamp
+          // goes with the account, as the row stood before.
+          _ = try? TestAdmin.query("""
+            BEGIN;
+            UPDATE prompt_vignettes SET committed_object_type = NULL, committed_object_id = NULL, committed_by_user_id = NULL,
+              committed_at = NULL WHERE committed_by_user_id = '\(adminID)';
+            DELETE FROM model_calls WHERE bibliographic_arbitration_session_id IN (
+              SELECT id FROM bibliographic_arbitration_sessions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)'
+            );
+            DELETE FROM locutions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)' AND kind = 'reply';
+            UPDATE locutions SET arbitration_session_id = NULL WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)';
+            \(SessionTrace.delete(table: Self.sessions, where: "locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)'"))
+            DELETE FROM bibliographic_arbitration_sessions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)';
+            DELETE FROM locutions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(objectID)';
+            COMMIT;
+            """)
+        }
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [contributor.cookie]) { page in
         // Image 2 is laid in blank: pending explication, it has no box
         // to tick, and the page on screen is never read unticked (user,
@@ -736,14 +735,8 @@ struct ArbitrationTests {
         #expect(try TestAdmin.query("SELECT count(*) FROM bibliographic_arbitration_sessions WHERE locutable_id = '\(objectID)'") == "1")
         try await page.expectNoHorizontalOverflow()
       }
-    } catch {
-      remove()
-      try? await admin.remove()
-      try await contributor.remove(after: error)
+      }
     }
-    remove()
-    try await admin.remove()
-    try await contributor.remove()
   }
 
   /// The madrigal page, its arbitration session running, with an
@@ -1396,14 +1389,13 @@ struct ArbitrationTests {
     try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let reading = try ScratchReading(owner: admin, tei: Self.teiThreeRead(fixture), sourceURL: fixture.baseURL + "/manifest.json")
-    let objectID = reading.madrigalID
-    func remove() {
-      _ = try? TestAdmin.query("DELETE FROM locutions WHERE locutable_id = '\(objectID)'")
-      reading.remove()
-    }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let reading = try ScratchReading(owner: admin, tei: Self.teiThreeRead(fixture), sourceURL: fixture.baseURL + "/manifest.json")
+      defer { reading.remove() }
+      let objectID = reading.madrigalID
+      defer {
+        _ = try? TestAdmin.query("DELETE FROM locutions WHERE locutable_id = '\(objectID)'")
+      }
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
         try await page.openHydrated(reading.path)
         try await expect(page.locator(".prompt-previews-slot"), timeout: .seconds(20))
@@ -1483,12 +1475,7 @@ struct ArbitrationTests {
           .toHaveCount(2)
         try await page.expectNoErrors()
       }
-    } catch {
-      remove()
-      try await admin.remove(after: error)
     }
-    remove()
-    try await admin.remove()
   }
 
   /// A call ticks the thread's locutions (user, 2026-10-15): one box on
@@ -1503,14 +1490,13 @@ struct ArbitrationTests {
     try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let reading = try ScratchReading(owner: admin, tei: Self.teiThreeRead(fixture), sourceURL: fixture.baseURL + "/manifest.json")
-    let objectID = reading.madrigalID
-    func remove() {
-      _ = try? TestAdmin.query("DELETE FROM locutions WHERE locutable_id = '\(objectID)'")
-      reading.remove()
-    }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let reading = try ScratchReading(owner: admin, tei: Self.teiThreeRead(fixture), sourceURL: fixture.baseURL + "/manifest.json")
+      defer { reading.remove() }
+      let objectID = reading.madrigalID
+      defer {
+        _ = try? TestAdmin.query("DELETE FROM locutions WHERE locutable_id = '\(objectID)'")
+      }
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
         try await page.openHydrated(reading.path)
         let body = page.locator("#thread-locution-body")
@@ -1588,12 +1574,7 @@ struct ArbitrationTests {
         try await expect(page.locator("#locution-\(firstID) .locution-attachments")).toHaveCount(0)
         try await page.expectNoErrors()
       }
-    } catch {
-      remove()
-      try await admin.remove(after: error)
     }
-    remove()
-    try await admin.remove()
   }
 
   /// A crop box on an attached image (user, 2026-10-10): in attach mode
@@ -1606,14 +1587,13 @@ struct ArbitrationTests {
     try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let reading = try ScratchReading(owner: admin, tei: Self.teiThreeRead(fixture), sourceURL: fixture.baseURL + "/manifest.json")
-    let objectID = reading.madrigalID
-    func remove() {
-      _ = try? TestAdmin.query("DELETE FROM locutions WHERE locutable_id = '\(objectID)'")
-      reading.remove()
-    }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let reading = try ScratchReading(owner: admin, tei: Self.teiThreeRead(fixture), sourceURL: fixture.baseURL + "/manifest.json")
+      defer { reading.remove() }
+      let objectID = reading.madrigalID
+      defer {
+        _ = try? TestAdmin.query("DELETE FROM locutions WHERE locutable_id = '\(objectID)'")
+      }
       try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
         try await page.openHydrated(reading.path)
         let viewer = page.locator(".artifact-view").first
@@ -1676,12 +1656,7 @@ struct ArbitrationTests {
           .toBeAttached()
         try await page.expectNoErrors()
       }
-    } catch {
-      remove()
-      try await admin.remove(after: error)
     }
-    remove()
-    try await admin.remove()
   }
 
   @Test(arguments: [BrowserEngine.chrome])
@@ -1690,17 +1665,16 @@ struct ArbitrationTests {
     try gnorium.requireEngine(engine)
     let fixture = try await FixtureServer.threePageManifest()
     defer { fixture.stop() }
-    let contributor = try await TestAdmin.create(baseURL: gnorium.baseURL, admin: false)
-    let scratch = try ScratchCommit(owner: contributor, sourceURL: fixture.baseURL + "/manifest.json")
-    let word = try ScratchWord(owner: contributor, language: "fra")
-    let epilogue = UUID().uuidString
-    let user = try contributor.column("id")
-    func remove() {
-      _ = try? TestAdmin.query("DELETE FROM lexicographic_epilogues WHERE id = '\(epilogue)'")
-      word.remove()
-      scratch.remove()
-    }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL, admin: false) { contributor in
+      let scratch = try ScratchCommit(owner: contributor, sourceURL: fixture.baseURL + "/manifest.json")
+      defer { scratch.remove() }
+      let word = try ScratchWord(owner: contributor, language: "fra")
+      defer { word.remove() }
+      let epilogue = UUID().uuidString
+      let user = try contributor.column("id")
+      defer {
+        _ = try? TestAdmin.query("DELETE FROM lexicographic_epilogues WHERE id = '\(epilogue)'")
+      }
       _ = try TestAdmin.query("""
         INSERT INTO lexicographic_epilogues (id, lexico_record_id, lexico_record_vignette_id, sentiment_id, tei,
           target, status, submitted_by_user_id, summary, value_translation_json)
@@ -1755,12 +1729,7 @@ struct ArbitrationTests {
           try await page.expectNoHorizontalOverflow()
         }
       }
-    } catch {
-      remove()
-      try await contributor.remove(after: error)
     }
-    remove()
-    try await contributor.remove()
   }
 
   /// When a watched arbitration session executes `evaluate_revision`,
@@ -1772,26 +1741,24 @@ struct ArbitrationTests {
   func evaluateRevisionToolRefreshesTheThreadLive(engine: BrowserEngine) async throws {
     if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
     try gnorium.requireEngine(engine)
-    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
-    let scratch: ScratchCommit
-    do { scratch = try ScratchCommit(owner: admin) } catch { try await admin.remove(after: error) }
-    let madrigalID = scratch.madrigalID
-    let callID = UUID().uuidString
-    let sessionID = UUID().uuidString
-    let replyID = UUID().uuidString
-    func remove() {
-      _ = try? TestAdmin.query("""
-        BEGIN;
-        DELETE FROM locutions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)' AND kind = 'reply';
-        UPDATE locutions SET arbitration_session_id = NULL WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)';
-        \(SessionTrace.delete(table: Self.sessions, where: "locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)'"))
-        DELETE FROM bibliographic_arbitration_sessions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)';
-        DELETE FROM locutions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)';
-        COMMIT;
-        """)
-      scratch.remove()
-    }
-    do {
+    try await withTestAdmin(baseURL: gnorium.baseURL) { admin in
+      let scratch = try ScratchCommit(owner: admin)
+      defer { scratch.remove() }
+      let madrigalID = scratch.madrigalID
+      let callID = UUID().uuidString
+      let sessionID = UUID().uuidString
+      let replyID = UUID().uuidString
+      defer {
+        _ = try? TestAdmin.query("""
+          BEGIN;
+          DELETE FROM locutions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)' AND kind = 'reply';
+          UPDATE locutions SET arbitration_session_id = NULL WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)';
+          \(SessionTrace.delete(table: Self.sessions, where: "locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)'"))
+          DELETE FROM bibliographic_arbitration_sessions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)';
+          DELETE FROM locutions WHERE locutable_type = 'bibliographic_madrigal' AND locutable_id = '\(madrigalID)';
+          COMMIT;
+          """)
+      }
       let adminID = try admin.column("id")
       let revisionID = try scratch.addOpenRevision()
       _ = try TestAdmin.query("""
@@ -1886,11 +1853,6 @@ struct ArbitrationTests {
         #expect(try await page.evaluate("window.__notReloaded === true", as: Bool.self), "Thread refreshed without reloading")
         try await page.expectNoErrors()
       }
-    } catch {
-      remove()
-      try await admin.remove(after: error)
     }
-    remove()
-    try await admin.remove()
   }
 }

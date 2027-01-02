@@ -16,7 +16,8 @@ protocol ChromeSession: AnyObject, Sendable {
 public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Sendable {
   public let engine = BrowserEngine.chrome
   public let capabilities = DriverCapabilities(
-    touchEmulation: true, earlyErrorCapture: true, responseStatuses: true, parallelContexts: true)
+    touchEmulation: true, earlyErrorCapture: true, responseStatuses: true, parallelContexts: true,
+    networkIdleDetection: true)
 
   let connection: CDPConnection
   private let process: Process?
@@ -246,7 +247,8 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
             self?.invalidate(reason: "failed to dispose late Chrome browser context \(lateID): \(error)")
           }
         }
-      })
+      },
+      lateHandlerRetention: .untilClosed)
     guard let id = result["browserContextId"].string else {
       throw WebTestError("Chrome created a browser context without an id.")
     }
@@ -393,13 +395,20 @@ final class ChromeContext: ContextDriver, @unchecked Sendable {
     let target = try await connection.sendUncanceled(
       "Target.createTarget", ["url": "about:blank", "browserContextId": .string(contextID)],
       timeout: browser.createCommandTimeout,
-      onLateSuccess: { value in
+      onLateSuccess: { [weak browser] value in
         guard let lateTargetID = value["targetId"].string, !connection.isClosed else { return }
         Task.detached {
-          _ = try? await connection.send(
-            "Target.closeTarget", ["targetId": .string(lateTargetID)], timeout: .seconds(5))
+          do {
+            _ = try await connection.send(
+              "Target.closeTarget", ["targetId": .string(lateTargetID)], timeout: .seconds(5))
+          } catch let error as CDPError where error.message.contains("No target with given id") {
+            return
+          } catch {
+            browser?.invalidate(reason: "failed to close late Chrome target \(lateTargetID): \(error)")
+          }
         }
-      })
+      },
+      lateHandlerRetention: .untilClosed)
     guard let targetID = target["targetId"].string else {
       throw WebTestError("Chrome opened a tab without a target id.")
     }

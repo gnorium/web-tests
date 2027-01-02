@@ -33,12 +33,20 @@ public struct DriverCapabilities: Sendable, Hashable {
   public var responseStatuses: Bool
   /// Several contexts may be open at once. Safari allows one session.
   public var parallelContexts: Bool
+  /// Reliable engine-level observation of all in-flight network requests for
+  /// `LoadState.networkIdle`. Safari over classic WebDriver has no network
+  /// event stream and cannot observe in-flight requests reliably.
+  public var networkIdleDetection: Bool
 
-  public init(touchEmulation: Bool, earlyErrorCapture: Bool, responseStatuses: Bool, parallelContexts: Bool) {
+  public init(
+    touchEmulation: Bool, earlyErrorCapture: Bool, responseStatuses: Bool, parallelContexts: Bool,
+    networkIdleDetection: Bool = true
+  ) {
     self.touchEmulation = touchEmulation
     self.earlyErrorCapture = earlyErrorCapture
     self.responseStatuses = responseStatuses
     self.parallelContexts = parallelContexts
+    self.networkIdleDetection = networkIdleDetection
   }
 }
 
@@ -61,9 +69,16 @@ public extension BrowserDriver {
 
 /// One isolated profile in a browser.
 public protocol ContextDriver: AnyObject, Sendable {
+  /// Whether context disposal failed after its retries, leaving the owning
+  /// browser invalidated for pool eviction.
+  var disposalFailed: Bool { get }
   func newPage() async throws -> any PageDriver
   func addCookies(_ cookies: [Cookie]) async throws
   func close() async
+}
+
+public extension ContextDriver {
+  var disposalFailed: Bool { false }
 }
 
 /// One tab. Every call is the raw engine operation; waiting and retrying live
@@ -120,7 +135,14 @@ public extension PageDriver {
 public enum LoadState: String, Sendable, Hashable {
   /// The `load` event: the document and its subresources.
   case load
-  /// `load`, then no network request for half a second.
+  /// `load`, then zero active network requests and a continuous 500 ms quiet
+  /// window (reset on any new network activity).
+  ///
+  /// Requires engine-level network request observation
+  /// (`DriverCapabilities.networkIdleDetection`). Safari over classic WebDriver
+  /// only exposes completed resource-timing entries and cannot reliably observe
+  /// in-flight requests, so requesting `.networkIdle` on Safari throws
+  /// `EngineLimitation`.
   case networkIdle
 }
 

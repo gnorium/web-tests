@@ -10,8 +10,33 @@ struct WebDriverError: Error, CustomStringConvertible {
 
 /// W3C WebDriver (classic) over HTTP: JSON in, `{"value": …}` out.
 struct WebDriverClient: Sendable {
+  typealias MockCommand = @Sendable (String, String, JSONValue?, TimeInterval) async throws -> JSONValue
+  typealias MockClose = @Sendable () -> Void
+
+  private final class LifecycleState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var closed = false
+
+    func markClosed() -> Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      if closed { return false }
+      closed = true
+      return true
+    }
+
+    var isClosed: Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      return closed
+    }
+  }
+
   let baseURL: URL
-  private let session: URLSession
+  private let session: URLSession?
+  private let mockCommand: MockCommand?
+  private let mockClose: MockClose?
+  private let lifecycle = LifecycleState()
 
   init(baseURL: URL, session: URLSession? = nil) {
     self.baseURL = baseURL
@@ -23,16 +48,45 @@ struct WebDriverClient: Sendable {
       configuration.timeoutIntervalForResource = 300
       self.session = URLSession(configuration: configuration)
     }
+    self.mockCommand = nil
+    self.mockClose = nil
+  }
+
+  /// Creates an in-memory WebDriver client backed by synthetic command
+  /// callbacks for deterministic unit tests without launching `safaridriver`.
+  init(
+    baseURL: URL = URL(string: "http://127.0.0.1:1")!,
+    command: @escaping MockCommand,
+    close: @escaping MockClose = {}
+  ) {
+    self.baseURL = baseURL
+    self.session = nil
+    self.mockCommand = command
+    self.mockClose = close
   }
 
   /// Invalidates the underlying URLSession, cancelling any in-flight commands
   /// and releasing session resources.
   func close() {
-    session.invalidateAndCancel()
+    guard lifecycle.markClosed() else { return }
+    if let mockClose {
+      mockClose()
+    } else {
+      session?.invalidateAndCancel()
+    }
   }
 
   /// Sends a command and returns its `value`.
   func command(_ method: String, _ path: String, _ body: JSONValue? = nil, timeout: TimeInterval = 120) async throws -> JSONValue {
+    if lifecycle.isClosed {
+      throw WebTestError("WebDriver client has been closed.")
+    }
+    if let mockCommand {
+      return try await mockCommand(method, path, body, timeout)
+    }
+    guard let session else {
+      throw WebTestError("WebDriver client has no transport session.")
+    }
     var request = URLRequest(url: baseURL.appendingPathComponent(path))
     request.httpMethod = method
     request.timeoutInterval = timeout

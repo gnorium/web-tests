@@ -105,10 +105,10 @@ public final class BrowserContext: Sendable {
     try await driver.addCookies(cookies)
   }
 
-  /// Whether the underlying context disposal failed after its retries, leaving
-  /// the owning browser invalidated for pool eviction.
+  /// Whether the underlying context disposal failed, leaving the owning
+  /// browser invalidated for pool eviction.
   public var disposalFailed: Bool {
-    (driver as? ChromeContext)?.disposalFailed ?? false
+    driver.disposalFailed
   }
 
   public func close() async {

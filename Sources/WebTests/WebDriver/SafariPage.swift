@@ -28,7 +28,13 @@ final class SafariPage: PageDriver, @unchecked Sendable {
 
   // MARK: - Navigation
 
+  private static let networkIdleLimitationReason =
+    "no reliable network-idle observation over classic WebDriver; resource timing reports only completed resources and cannot observe in-flight requests."
+
   func navigate(to url: URL, waitUntil: LoadState, timeout: Duration) async throws -> NavigationResult {
+    if waitUntil == .networkIdle {
+      throw EngineLimitation(engine: .safari, reason: Self.networkIdleLimitationReason)
+    }
     if state.withLock({ $0.hasNavigated }) {
       try await collect()
     }
@@ -46,6 +52,9 @@ final class SafariPage: PageDriver, @unchecked Sendable {
   }
 
   func reload(waitUntil: LoadState, timeout: Duration) async throws -> NavigationResult {
+    if waitUntil == .networkIdle {
+      throw EngineLimitation(engine: .safari, reason: Self.networkIdleLimitationReason)
+    }
     if state.withLock({ $0.hasNavigated }) {
       try await collect()
     }
@@ -59,6 +68,9 @@ final class SafariPage: PageDriver, @unchecked Sendable {
   }
 
   func waitForLoadState(_ state: LoadState, timeout: Duration) async throws {
+    if state == .networkIdle {
+      throw EngineLimitation(engine: .safari, reason: Self.networkIdleLimitationReason)
+    }
     let deadline = Deadline(timeout)
     while try await evaluate("document.readyState").string != "complete" {
       if deadline.hasPassed { throw WebTestError("Timed out after \(timeout.secondsText) waiting for load.") }
@@ -68,26 +80,11 @@ final class SafariPage: PageDriver, @unchecked Sendable {
   }
 
   private func afterLoad(_ state: LoadState, timeout: Duration) async throws -> NavigationResult {
+    if state == .networkIdle {
+      throw EngineLimitation(engine: .safari, reason: Self.networkIdleLimitationReason)
+    }
     _ = try await evaluate(Self.captureScript)
     self.state.withLock { $0.captureInstalled = true }
-    if state == .networkIdle {
-      // No network events in WebDriver: idle is the resource timeline
-      // standing still for half a second.
-      let deadline = Deadline(timeout)
-      var count = -1
-      var stableSince = ContinuousClock.now
-      while true {
-        let now = try await evaluate("performance.getEntriesByType('resource').length").int ?? 0
-        if now != count {
-          count = now
-          stableSince = .now
-        } else if ContinuousClock.now - stableSince >= .milliseconds(500) {
-          break
-        }
-        if deadline.hasPassed { throw WebTestError("Timed out after \(timeout.secondsText) waiting for the network to go idle.") }
-        try await Task.sleep(for: .milliseconds(100))
-      }
-    }
     let status = try? await evaluate(
       "(performance.getEntriesByType('navigation')[0] || {}).responseStatus ?? null"
     ).int

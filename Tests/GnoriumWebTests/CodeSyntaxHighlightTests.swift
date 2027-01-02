@@ -14,8 +14,10 @@ struct CodeSyntaxHighlightTests {
   /// Skeat's page 5, as read (design-notes/canvas-5-markup.xml), its own
   /// page break left out.
   static func skeat() throws -> String {
-    let text = try String(
-      contentsOfFile: "/Users/Madhavik/Downloads/Gnorium/design-notes/canvas-5-markup.xml", encoding: .utf8)
+    let fixtureURL = WebTestServer.Harness.root
+      .deletingLastPathComponent()
+      .appendingPathComponent("design-notes/canvas-5-markup.xml")
+    let text = try String(contentsOf: fixtureURL, encoding: .utf8)
     return text.replacingOccurrences(of: #"<pb n="5"/>"#, with: "")
   }
 
