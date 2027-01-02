@@ -16,6 +16,8 @@ struct ScratchWork {
   let suffix: String
   let recordID: String
   let versionID: String
+  /// Its figurant's id (the leaf witness key in `shape_json` and `testament_id` in citations).
+  let figurantID: String
   /// Its overture's id (committed).
   let overtureID: String
   /// The madrigal its version was permitted from.
@@ -64,6 +66,7 @@ struct ScratchWork {
     path = "/biblio-records/eng/\(slug)/report"
     recordID = ids["record"]!
     versionID = ids["version"]!
+    figurantID = ids["figurant"]!
     overtureID = ids["overture"]!
     madrigalID = ids["madrigal"]!
     self.ids = ids
@@ -74,6 +77,7 @@ struct ScratchWork {
       {"sourceUrl":\(encoded),"sourceType":"iiif-manifest","title":"\(title)",\
       "voices":[{"name":"\(author)","role":"author"}\(coauthor.map { #",{"name":"\#($0)","role":"author"}"# } ?? "")],\
       "language":"eng","class":"report","edition":"First edition","year":1958,"genres":[],"isTranslation":false,\
+      "workLicense":"pdm",\
       "translationChain":[],"activityStatements":[],"citations":[]}
       """
     // As at submission, the Figurant and the permitted tree share the

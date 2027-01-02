@@ -65,7 +65,7 @@ struct BibliographicExplicationSessionsTests {
         // One session for the chunk, not a row for each of its pages (the
         // sidebar is drawn twice, for wide screens and the phone's menu).
         // The roster is Evidence, as the Disputorium's (user, 2026-10-09).
-        try await expect(page.locator(".computorium-core-sidebar-processes-heading").first).toHaveText("Evidence")
+        try await expect(page.locator(".computorium-core-sidebar-processes-heading").first).toHaveText("EVIDENCE")
         let rows = page.locator(".computorium-core-sessions-slot").first.locator(".roster-row")
         try await expect(rows).toHaveCount(1)
         try await expect(rows.first).toHaveAttribute("data-computorium-session-label", "1–2")
@@ -75,6 +75,7 @@ struct BibliographicExplicationSessionsTests {
         // phone, so its inset is read, not its box.
         let roster = page.locator(".computorium-core-sessions-slot").first
         let search = roster.locator(".roster-search-input .search-input")
+        let expectedBlockPadding = layout == .phone ? "8px" : "12px"
         let large = try await search.evaluate(
           """
           (el) => { const root = el.closest('.roster-view');
@@ -83,9 +84,9 @@ struct BibliographicExplicationSessionsTests {
             const style = getComputedStyle(el);
             return !!row && !!slot && slot.hidden
               && el.closest('.search-input-view').dataset.size === 'large'
-              && el.placeholder === 'Search evidence' && el.getAttribute('aria-label') === 'Search evidence'
+              && el.placeholder === 'Search frames' && el.getAttribute('aria-label') === 'Search frames'
               && style.fontSize === '16px'
-              && style.paddingTop === '12px' && style.paddingBottom === '12px'
+              && style.paddingTop === '\(expectedBlockPadding)' && style.paddingBottom === '\(expectedBlockPadding)'
               && style.paddingRight === '12px'
               && style.lineHeight === '22px'; }
           """).bool == true
@@ -363,7 +364,8 @@ struct BibliographicExplicationSessionsTests {
         let replay = page.locator(".replay-btn")
         let snapshot = """
           (() => {
-            const root = document.querySelector('.computorium-session-output-content');
+            const root = document.querySelector('.computorium-session-body:not([hidden]) .computorium-session-output-content')
+              || document.querySelector('.computorium-session-output-content');
             const text = selector => [...root.querySelectorAll(selector)].map(e => e.textContent.trim().replace(/\\s+/g, ' '));
             return JSON.stringify({
               thinking: text('.computorium-session-output-thinking-body .markdown-view'),
@@ -381,31 +383,37 @@ struct BibliographicExplicationSessionsTests {
         try await expect(session.locator(".computorium-session-output-thinking")).toHaveCount(2)
         try await expect(session.locator(".computorium-session-tool-call")).toHaveCount(1)
         for attempt in 1...2 {
-          // Observe the real click after hydration's handler, before any SSE
-          // callback can run. This catches stale cards even on a busy machine.
+          // Replay preserves the original finished body untouched until the first
+          // replay frame arrives, then mounts a separate visible replay surface
+          // (`data-replay-surface='true'`) in running state and fills it at replay pace.
           try await page.evaluate("""
             (() => {
-              const root = document.querySelector('.computorium-session-output-content');
               const session = document.querySelector('.computorium-session-view');
-              window.replayStart = null;
+              const replayRoot = () =>
+                document.querySelector(".computorium-session-body[data-replay-surface='true'] .computorium-session-output-content");
+              window.replayMountedRunning = false;
               window.replayFilledWhileRunning = false;
+              let sawRunning = false;
               document.querySelector('.replay-btn').addEventListener('click', () => {
-                window.replayStart = { children: root.childElementCount, text: root.textContent,
-                  status: session.dataset.computoriumSessionStatus };
                 const observer = new MutationObserver(() => {
-                  if (session.dataset.computoriumSessionStatus === 'running' && root.textContent.trim()
-                      && !root.textContent.includes('Replay finished with')) window.replayFilledWhileRunning = true;
-                  if (session.dataset.computoriumSessionStatus === 'succeeded') observer.disconnect();
+                  const cur = replayRoot();
+                  if (session.dataset.computoriumSessionStatus === 'running' && cur) {
+                    sawRunning = true;
+                    window.replayMountedRunning = true;
+                    if (cur.textContent.trim() && !cur.textContent.includes('Replay finished with')) {
+                      window.replayFilledWhileRunning = true;
+                    }
+                  }
+                  if (sawRunning && session.dataset.computoriumSessionStatus === 'succeeded') observer.disconnect();
                 });
                 observer.observe(session, { childList: true, subtree: true, characterData: true, attributes: true });
               }, { once: true });
             })()
             """)
           try await replay.click()
-          let empty = try await page.evaluate("window.replayStart.children === 0 && window.replayStart.text === '' && window.replayStart.status === 'running'", as: Bool.self)
-          #expect(empty, "Replay \(attempt) synchronously clears every finished block into an empty running shell")
           try await expect(replay, timeout: .seconds(20)).toBeEnabled()
           try await expect(session).toHaveAttribute("data-computorium-session-status", "succeeded")
+          #expect(try await page.evaluate("window.replayMountedRunning", as: Bool.self), "Replay \(attempt) mounts a fresh replay surface in running state")
           #expect(try await page.evaluate("window.replayFilledWhileRunning", as: Bool.self), "Stored trace fills the running card at replay pace")
           #expect(try await page.evaluate(snapshot, as: String.self) == finished, "Replay \(attempt) finishes with the original thinking, tools, compaction and output")
           // As live: the tool, Tools and compaction cards arrive closed and
@@ -413,8 +421,9 @@ struct BibliographicExplicationSessionsTests {
           // (user, 2026-10-10).
           #expect(try await page.evaluate("""
             (() => {
-              const closed = [...document.querySelectorAll(':is(.computorium-session-tool-call, .computorium-session-tools-rendered, .computorium-session-compaction) details, details:is(.computorium-session-tool-call, .computorium-session-tools-rendered, .computorium-session-compaction)')]
-              const thinking = [...document.querySelectorAll('.computorium-session-output-thinking details, details.computorium-session-output-thinking')]
+              const scope = document.querySelector('.computorium-session-body:not([hidden])') || document;
+              const closed = [...scope.querySelectorAll(':is(.computorium-session-tool-call, .computorium-session-tools-rendered, .computorium-session-compaction) details, details:is(.computorium-session-tool-call, .computorium-session-tools-rendered, .computorium-session-compaction)')]
+              const thinking = [...scope.querySelectorAll('.computorium-session-output-thinking details, details.computorium-session-output-thinking')]
               return closed.length > 0 && closed.every(d => !d.open) && thinking.length > 0 && thinking.every(d => d.open)
             })()
             """, as: Bool.self), "Replay \(attempt) leaves cards as live leaves them: thinking open, the rest closed")
@@ -523,9 +532,11 @@ struct BibliographicExplicationSessionsTests {
               ? session.lastElementChild.previousElementSibling : session.lastElementChild;
             if (!foot?.classList.contains('computorium-session-controls')) out.push('controls not at the foot');
             if (Math.abs(raw.left - card.left) > 1) out.push('raw not at the start: ' + (raw.left - card.left));
-            // The instances' pager right after the context bar, a gap apart,
-            // not at the end edge (user, 2026-10-21).
-            if (Math.abs(instances.left - bar.right - 16) > 1) out.push('instance pager ' + (instances.left - bar.right) + ' from the context bar');
+            // The instances' pager right after the context bar (or the byline
+            // when the context bar is hidden because no token usage is known),
+            // a gap apart, not at the end edge (user, 2026-10-21; empty bar hidden 2026-12-28).
+            const anchorRight = bar.width > 0 ? bar.right : info.right;
+            if (Math.abs(instances.left - anchorRight - 16) > 1) out.push('instance pager ' + (instances.left - anchorRight) + ' from the preceding control');
             if (Math.abs((info.top + info.bottom) / 2 - (instances.top + instances.bottom) / 2) > 1) out.push('info and instance pager not on one line');
             if (instances.right > card.right - 16) out.push('instance pager at the end edge');
             // Raw, then the info icon, its context bar, then the instances' pager.
@@ -687,7 +698,7 @@ struct BibliographicExplicationSessionsTests {
         let check = """
           (() => {
             const out = [];
-            const boxes = document.querySelectorAll('.computorium-session-output-content .computorium-session-continuation-prompt');
+            const boxes = document.querySelectorAll('.computorium-session-body:not([hidden]) .computorium-session-output-content .computorium-session-continuation-prompt');
             if (boxes.length !== 1) return 'boxes ' + boxes.length;
             const box = boxes[0];
             if (box.tagName !== 'FIELDSET' || !box.classList.contains('computorium-session-prompt-fieldset')) out.push('not a prompt fieldset');
@@ -718,7 +729,7 @@ struct BibliographicExplicationSessionsTests {
         let toggle = page.locator(".computorium-session-controls .computorium-session-raw-toggle button").first
         try await toggle.click()
         try await expect(session).toHaveAttribute("data-raw-view", "true")
-        try await expect(page.locator(".computorium-session-continuation-prompt pre.computorium-session-prompt-body")).toBeVisible()
+        try await expect(page.locator(".computorium-session-body:not([hidden]) .computorium-session-continuation-prompt pre.computorium-session-prompt-body")).toBeVisible()
         // Rendered again before the replay, which keeps the session's Raw as
         // it is.
         try await toggle.click()
@@ -736,7 +747,7 @@ struct BibliographicExplicationSessionsTests {
         _ = try await page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
         try await toggle.click()
         try await expect(session).toHaveAttribute("data-raw-view", "true")
-        try await expect(page.locator(".computorium-session-continuation-prompt pre.computorium-session-prompt-body")).toBeVisible()
+        try await expect(page.locator(".computorium-session-body:not([hidden]) .computorium-session-continuation-prompt pre.computorium-session-prompt-body")).toBeVisible()
         try await page.expectNoErrors()
       }
     } catch {
@@ -814,6 +825,129 @@ struct BibliographicExplicationSessionsTests {
       try await admin.remove(after: error)
     }
     remove(nocturneID: passedNocturneID, antiphonID: antiphonID, work: work)
+    try await admin.remove()
+  }
+
+  /// When a pending process page starts with zero sessions and live execution
+  /// mounts the first multi-session view, `.computorium-session-header` (title
+  /// and evidence pager) must mount alongside `.computorium-core-session-focus`
+  /// with working next, previous, and numeric session navigation.
+  @Test(arguments: [BrowserEngine.chrome])
+  func firstLiveSessionMountInstallsSessionHeaderAndWorkingEvidencePager(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let work = try ScratchWork(owner: admin)
+    let antiphonID = UUID().uuidString
+    let nocturne1ID = UUID().uuidString
+    let nocturne2ID = UUID().uuidString
+    do {
+      let user = try admin.column("id")
+      // Start with a pending antiphon that has ZERO nocturnes (empty session mount).
+      _ = try TestAdmin.query(
+        """
+        INSERT INTO bibliographic_antiphons (id, bibliographic_madrigal_id, requested_by_user_id, image_service_ids_json, processing_status)
+          VALUES ('\(antiphonID)', '\(work.madrigalID)', '\(user)', '[]', 'pending');
+        """)
+
+      let path = "/mission-control/antiphons/bibliographic/\(antiphonID)"
+      try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
+        try await page.addInitScript(
+          """
+          (() => {
+            if (!location.search.includes('live-first-mount=1')) return;
+            window.__mockStreams = [];
+            window.EventSource = class MockProcessEventSource {
+              constructor(url) {
+                this.url = String(url);
+                this.handlers = {};
+                this.closed = false;
+                window.__mockStreams.push(this);
+              }
+              addEventListener(type, fn) { (this.handlers[type] ??= []).push(fn); }
+              emit(type, data) {
+                if (this.closed) return;
+                for (const fn of (this.handlers[type] ?? [])) fn({ data });
+              }
+              close() { this.closed = true; }
+            };
+          })()
+          """)
+
+        try await page.openHydrated("\(path)?live-first-mount=1")
+        try await expect(page.locator(".computorium-core-sessions-empty")).toHaveCount(1)
+        try await expect(page.locator(".computorium-session-header")).toHaveCount(0)
+
+        // Now populate two real nocturnes in Postgres so the live reload fetches a multi-session SSR page.
+        _ = try TestAdmin.query(
+          """
+          BEGIN;
+          UPDATE bibliographic_antiphons SET processing_status = 'explicating' WHERE id = '\(antiphonID)';
+          INSERT INTO bibliographic_explication_nocturnes (id, bibliographic_antiphon_id, submission_id, process, frame, instance_count)
+            VALUES (md5('head:' || ('\(antiphonID)'):: text || ':1')::uuid, '\(antiphonID)', (SELECT batch_id FROM bibliographic_overtures WHERE id = '\(work.overtureID)'), 'explication', '1', 1);
+          INSERT INTO bibliographic_explication_nocturne_instances (id, nocturne_id, instance, provider, model, result, nocturne_batch_id, duration_ms, created_at)
+            VALUES ('\(nocturne1ID)', md5('head:' || ('\(antiphonID)'):: text || ':1')::uuid, 1, 'DeepSeek', 'deepseek-flash', 'passed', gen_random_uuid(), 100, now() - interval '10 seconds');
+          \(try SessionTrace.append([["type": "text", "content": "Session one body."]], table: Self.nocturnes, id: nocturne1ID))
+          INSERT INTO bibliographic_explication_nocturnes (id, bibliographic_antiphon_id, submission_id, process, frame, instance_count)
+            VALUES (md5('head:' || ('\(antiphonID)'):: text || ':2')::uuid, '\(antiphonID)', (SELECT batch_id FROM bibliographic_overtures WHERE id = '\(work.overtureID)'), 'explication', '2', 1);
+          INSERT INTO bibliographic_explication_nocturne_instances (id, nocturne_id, instance, provider, model, result, nocturne_batch_id, duration_ms, created_at)
+            VALUES ('\(nocturne2ID)', md5('head:' || ('\(antiphonID)'):: text || ':2')::uuid, 1, 'DeepSeek', 'deepseek-flash', 'passed', gen_random_uuid(), 100, now());
+          \(try SessionTrace.append([["type": "text", "content": "Session two body."]], table: Self.nocturnes, id: nocturne2ID))
+          COMMIT;
+          """)
+
+        // Emit a chunk on the mocked watch EventSource to trigger reloadIfEmptySessionMounted().
+        let emitted = try await page.evaluate(
+          """
+          (async () => {
+            for (let i = 0; i < 40 && window.__mockStreams.length === 0; i++) {
+              await new Promise(r => setTimeout(r, 50));
+            }
+            const stream = window.__mockStreams[0];
+            if (!stream) return false;
+            stream.emit('start', '{}');
+            stream.emit('chunk', JSON.stringify({ type: 'thinking', image: '1', text: 'First session live.' }));
+            return true;
+          })()
+          """, as: Bool.self)
+        #expect(emitted)
+
+        // Session header, title, and evidence pager must mount visibly alongside the session body.
+        let header = page.locator(".computorium-session-header")
+        try await expect(header, timeout: .seconds(15)).toBeVisible()
+        try await expect(header.locator(".computorium-session-title-image")).toBeVisible()
+        let pager = header.locator(".computorium-session-page-nav")
+        try await expect(pager).toBeVisible()
+        try await expect(pager.locator(".page-box")).toHaveValue("1")
+
+        // Next button navigates to session 2, Previous returns to session 1, numeric input jumps to 2.
+        try await pager.locator(".pagination-next").click()
+        try await expect(page, timeout: .seconds(15)).toHaveURL("session 2") {
+          ($0.query ?? "").contains("frame=2")
+        }
+        try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
+        try await expect(page.locator(".computorium-session-header .page-box")).toHaveValue("2")
+
+        try await page.locator(".computorium-session-header .pagination-prev").click()
+        try await expect(page, timeout: .seconds(15)).toHaveURL("session 1") {
+          ($0.query ?? "").contains("frame=1")
+        }
+        try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
+        try await expect(page.locator(".computorium-session-header .page-box")).toHaveValue("1")
+
+        let pageInput = page.locator("#computorium-session-page-input")
+        try await pageInput.fill("2")
+        try await pageInput.press("Enter")
+        try await expect(page, timeout: .seconds(15)).toHaveURL("numeric session 2") {
+          ($0.query ?? "").contains("frame=2")
+        }
+        try await page.expectNoErrors()
+      }
+    } catch {
+      remove(nocturneID: nocturne1ID, antiphonID: antiphonID, work: work)
+      try await admin.remove(after: error)
+    }
+    remove(nocturneID: nocturne1ID, antiphonID: antiphonID, work: work)
     try await admin.remove()
   }
 

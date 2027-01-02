@@ -222,7 +222,8 @@ public final class ChromeBrowser: BrowserDriver, ChromeSession, @unchecked Senda
     self.connection = connection
     self.process = process
     self.profileDirectory = profileDirectory
-    self.mockProcessRunning = isProcessRunning ?? (process == nil ? { true } : nil)
+    let fallbackRunning: (@Sendable () -> Bool)? = process == nil ? { @Sendable in true } : nil
+    self.mockProcessRunning = isProcessRunning ?? fallbackRunning
     self.createCommandTimeout = createCommandTimeout
     self.disposalRetryDelay = disposalRetryDelay
     self.userAgent = userAgent

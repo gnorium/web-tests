@@ -25,22 +25,25 @@ struct EntriesAndCitationsTests {
   static func read(_ work: ScratchWork) -> String {
     """
     INSERT INTO citation_extractions (id, biblio_record_vignette_id, testament_id, permitted_at, citations_version, count, extracted_at)
-      VALUES (gen_random_uuid(), '\(work.versionID)', '\(work.recordID)', now(), 'tei-bibl-ref-mentioned-v3', 0, now());
+      VALUES (gen_random_uuid(), '\(work.versionID)', '\(work.figurantID)', now(), 'tei-bibl-ref-mentioned-v3', 0, now());
     """
   }
 
   /// `count` citations of `cited` (a biblio-record or a lexico-record) by `citing`'s version, in running text.
-  static func cite(_ count: Int, by citing: ScratchWork, work: String? = nil, word: String? = nil, entry: String? = nil)
+  static func cite(
+    _ count: Int, by citing: ScratchWork, work: String? = nil, word: String? = nil, entry: String? = nil,
+    startLine: Int = 1
+  )
     -> String
   {
-    (1...count).map { line in
+    (startLine..<(startLine + count)).map { line in
       """
       INSERT INTO citations (id, biblio_record_vignette_id, biblio_record_id, testament_id, permitted_at, frame_id, page,
         start_line, start_word, start_surface, end_line, end_word, end_surface, element, kind, surface, parts_json,
         language_code, status, cited_biblio_record_id, cited_lexico_record_id, resolved_at, created_at,
         entry_heading, entry_head)
         VALUES (gen_random_uuid(), '\(citing.versionID)', '\(citing.recordID)',
-          '\(citing.recordID)', now(), 'c', 2, \(line), 1, 'Cited', \(line), 1, 'Cited',
+          '\(citing.figurantID)', now(), 'c', 2, \(line), 1, 'Cited', \(line), 1, 'Cited',
           '\(word == nil ? "bibl" : "mentioned")', '\(word == nil ? "work" : "word")', 'Cited \(line)', '{}', 'eng',
           'resolved', \(work.map { "'\($0)'" } ?? "NULL"), \(word.map { "'\($0)'" } ?? "NULL"),
           now(), now(), \(entry.map { "'\($0)'" } ?? "NULL"), false);
@@ -55,7 +58,7 @@ struct EntriesAndCitationsTests {
       start_line, start_word, start_surface, end_line, end_word, end_surface, kind, heading, parts_json, language_code,
       status, lexico_record_id, biblio_record_id, resolved_at, created_at)
       VALUES (gen_random_uuid(), '\(canon.versionID)', '\(canon.recordID)',
-        '\(canon.recordID)', now(), 'c', 3, 1, 1, '\(heading)', 1, 1, '\(heading)',
+        '\(canon.figurantID)', now(), 'c', 3, 1, 1, '\(heading)', 1, 1, '\(heading)',
         '\(word == nil ? "bibliographic" : "lexicographic")', '\(heading)', '{}', 'eng', 'resolved',
         \(word.map { "'\($0)'" } ?? "NULL"), \(work.map { "'\($0)'" } ?? "NULL"), now(), now());
     """

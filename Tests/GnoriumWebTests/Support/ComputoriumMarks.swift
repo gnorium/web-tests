@@ -26,7 +26,7 @@ enum ComputoriumMarks {
           : translation
           ? { pending: '.disc-icon-view', running: '.rotating-ring-sector-with-disc-view', done: '.ringed-disc-icon-view',
               stale: '.ringed-disc-icon-view', failed: '.ringed-disc-icon-view' }
-          : { pending: '.ring-icon-view', running: '.rotating-sector-view', done: '.disc-icon-view',
+          : { pending: '.ring-icon-view', running: '.rotating-disc-sector-view', done: '.disc-icon-view',
               stale: '.ring-icon-view', failed: '.disc-icon-view' };
         const failures = [];
         // The header chip keeps its own vocabulary (never the roster's):
@@ -91,21 +91,22 @@ enum ComputoriumMarks {
     case "arbitration":
       switch arbitrated {
       case "calibrated": return ".rotating-ring-sector-view"
-      case "explicated": return ".rotating-sector-view"
+      case "explicated": return ".rotating-disc-sector-view"
       case "translated": return ".rotating-ring-sector-with-disc-view"
       default: return ".rotating-dotted-ring-sector-view"
       }
-    default: return ".rotating-sector-view"
+    default: return ".rotating-disc-sector-view"
     }
   }
 
   /// Every Thinking card's running mark in `scope` is `process`'s
-  /// in-progress mark, never another process's.
+  /// in-progress mark, never another process's; finished thinking cards omit
+  /// unused animated spinners and render their done mark.
   static func checkThinking(
     _ page: Page, process: String, arbitrated: String = "postulated", scope: String = ".computorium-session-view"
   ) async throws {
     let shapes = [
-      ".rotating-sector-view", ".rotating-ring-sector-with-disc-view", ".rotating-dotted-ring-sector-view",
+      ".rotating-disc-sector-view", ".rotating-ring-sector-with-disc-view", ".rotating-dotted-ring-sector-view",
       ".rotating-ring-sector-view",
     ]
     let shape = inProgressShape(process, arbitrated: arbitrated)
@@ -113,10 +114,15 @@ enum ComputoriumMarks {
     let failures = try await page.evaluate(
       """
       (() => {
-        const marks = [...document.querySelectorAll('\(scope) .computorium-session-output-thinking-mark-running')];
-        if (!marks.length) return 'no thinking card';
-        return marks.every(m => m.querySelector('\(shape)') && !m.querySelector('\(wrong)'))
-          ? '' : 'wrong running mark';
+        const cards = [...document.querySelectorAll('\(scope) .computorium-session-output-thinking')];
+        if (!cards.length) return 'no thinking card';
+        const running = [...document.querySelectorAll('\(scope) .computorium-session-output-thinking-mark-running')];
+        if (running.length) {
+          return running.every(m => m.querySelector('\(shape)') && !m.querySelector('\(wrong)'))
+            ? '' : 'wrong running mark';
+        }
+        const done = [...document.querySelectorAll('\(scope) .computorium-session-output-thinking-mark-done')];
+        return done.length ? '' : 'missing thinking done mark';
       })()
       """, as: String.self)
     #expect(failures.isEmpty, "Computorium \(process) thinking marks: \(failures)")

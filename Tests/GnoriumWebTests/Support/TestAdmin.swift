@@ -94,7 +94,16 @@ struct TestAdmin: Sendable {
 
   /// SQL sweeping stale uncontributed throwaway accounts left by killed runs.
   static var staleSweepSQL: String {
-    "DELETE FROM users WHERE username LIKE 'web\\_tests\\_%' AND email LIKE 'web\\_tests\\_%@gnorium.test' AND created_at < now() - interval '1 hour' AND NOT \(hasContributionsSQL);"
+    """
+    WITH stale AS (
+      SELECT id FROM users
+      WHERE username LIKE 'web\\_tests\\_%' AND email LIKE 'web\\_tests\\_%@gnorium.test'
+        AND created_at < now() - interval '1 hour' AND NOT \(hasContributionsSQL)
+    ), cleared AS (
+      DELETE FROM registration_challenges WHERE completed_user_id IN (SELECT id FROM stale)
+    )
+    DELETE FROM users WHERE id IN (SELECT id FROM stale);
+    """
   }
 
   /// SQL checking whether `username` is already soft-deleted and whether it has
@@ -363,17 +372,27 @@ struct TestAdmin: Sendable {
     throw error
   }
 
-  /// Clears all MFA state on a throwaway account before its cleanup re-sign-in
-  /// so `AuthenticationService` (`totpEnabled || totpEnabledAt != nil`) never
-  /// diverts cleanup into a pending-MFA challenge.
+  /// Clears all MFA state and admin role on a throwaway account before its
+  /// cleanup re-sign-in so `AuthenticationService` (`totpEnabled || totpEnabledAt != nil`)
+  /// and admin MFA enrollment middleware never block self-deletion cleanup.
   static func clearMFAForRemovalSQL(_ username: String) -> String {
-    "UPDATE users SET totp_enabled = FALSE, totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL, recovery_codes_hash = NULL WHERE username = '\(username)' AND email = '\(username)@gnorium.test';"
+    "UPDATE users SET role = NULL, totp_enabled = FALSE, totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL, recovery_codes_hash = NULL WHERE username = '\(username)' AND email = '\(username)@gnorium.test';"
   }
 
-  /// Deletes this throwaway account's own uncontributed live row and returns
+  /// Deletes this throwaway account's own uncontributed live row (after
+  /// clearing its completed `registration_challenges` reference) and returns
   /// the number of deleted rows so a 0-row delete can never succeed silently.
   static func deleteStatement(_ username: String) -> String {
-    "WITH deleted AS (DELETE FROM users WHERE username = '\(username)' AND email = '\(username)@gnorium.test' AND NOT \(hasContributionsSQL) RETURNING 1) SELECT count(*) FROM deleted;"
+    """
+    WITH target AS (
+      SELECT id FROM users
+      WHERE username = '\(username)' AND email = '\(username)@gnorium.test' AND NOT \(hasContributionsSQL)
+    ), cleared AS (
+      DELETE FROM registration_challenges WHERE completed_user_id IN (SELECT id FROM target)
+    ), deleted AS (
+      DELETE FROM users WHERE id IN (SELECT id FROM target) RETURNING 1
+    ) SELECT count(*) FROM deleted;
+    """
   }
 
   /// A new sign-in over HTTP, as its cookie: another session row of this

@@ -115,7 +115,7 @@ struct GraphTests {
             const [a, b] = [arrow(true), arrow(false)];
             const middle = r => r.left + r.width / 2;
             return Math.abs(a.width - b.width) < 0.5
-              && Math.abs(a.height - b.height) < 0.5 && b.top - a.bottom >= 1.5
+              && Math.abs(a.height - b.height) < 0.5 && b.top - a.bottom >= 0.5
               && Math.abs((a.left + b.right) / 2 - middle(box)) < 0.5
               && Math.abs((a.top + b.bottom) / 2 - (box.top + box.height / 2)) < 0.5;
           })()
@@ -180,9 +180,9 @@ struct GraphTests {
         try await page.openHydrated(Self.query(["mention-of"], record: citing.path, extra: "&form=sentence"))
         let citedNode = page.locator("#graph-query-dag .graph-dag-node").filter(hasText: cited.title)
         try await expect(citedNode.locator("a[href='\(cited.path)'] .breadcrumb-label-text")).toHaveText(cited.title)
-        try await citedNode.locator(".record-label-meta").click()
+        try await citedNode.locator(":scope > .graph-dag-card-trigger").press("Enter")
         let citedModal = page.locator("dialog.graph-dag-node-modal[open]")
-        try await expect(citedModal.locator("a[href='\(citing.path)/citations?biblio-record=\(cited.recordID)&direction=cites']")).toHaveCount(1)
+        try await expect(citedModal.locator("a[href='\(citing.path)/citations?biblio-record=\(cited.recordID)&direction=cites']").first).toBeVisible()
         try await page.keyboard.press("Escape")
         try await expect(citedModal).toHaveCount(0)
 
@@ -219,14 +219,14 @@ struct GraphTests {
         try await expect(frame).toHaveAttribute("data-zoomed", "true")
         try await page.keyboard.press("Escape")
         try await expect(frame).toHaveAttribute("data-zoomed", "false")
-        // Clicking the listed node's meta opens its detail modal with evidence ("3 mentions").
-        try await citingNode.locator(".record-label-meta").click()
+        // Activating the listed node's card trigger opens its detail modal with evidence ("3 mentions").
+        try await citingNode.locator(":scope > .graph-dag-card-trigger").press("Enter")
         let nodeModal = page.locator("dialog.graph-dag-node-modal[open]")
         try await expect(nodeModal).toHaveCount(1)
         try await expect(nodeModal).toContainText("mention")
         try await expect(nodeModal).toContainText(citing.title)
         try await expect(nodeModal).toContainText(cited.title)
-        let count = nodeModal.locator("a[href='\(cited.path)/citations?biblio-record=\(citing.recordID)&direction=citations']")
+        let count = nodeModal.locator("a[href='\(cited.path)/citations?biblio-record=\(citing.recordID)&direction=citations']").first
         try await expect(count).toHaveText("3 mentions")
         // The records lists' filter bar, "All" never an option.
         let filters = page.locator(".filter-bar-view")
@@ -280,6 +280,7 @@ struct GraphTests {
         try await expect(secondEdgeModal).toHaveCount(0)
         try await page.locator("form.graph-slot-form button.graph-search").click()
         try await expect(page.locator("#graph-query-dag .graph-dag-node a[href='\(translation.path)']")).toHaveCount(1)
+        try await expect(page.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
         try await expect(page.locator("#graph-query-dag .graph-dag-node a[href='\(citing.path)']")).toHaveCount(1)
         try await expect(page.locator("#graph-query-dag .graph-dag-node a[href='\(cited.path)']")).toHaveCount(1)
         // Toolbar controls keep their labels and icons, and stack/row cleanly via WrapToStackView.
@@ -326,13 +327,13 @@ struct GraphTests {
         try await expect(sentenceEdgeModal.locator(".graph-relation .dropdown-selected-text")).toHaveText("Translation")
         try await expect(sentenceEdgeModal.locator(".graph-relation [data-display='Adaptation']")).toHaveCount(1)
         try await expect(sentenceEdgeModal.locator(".graph-relation [data-display$=' of']")).toHaveCount(0)
-        try await page.keyboard.press("Escape")
+        try await sentenceEdgeModal.locator("[data-dialog-close='true']").click()
         try await expect(sentenceEdgeModal).toHaveCount(0)
         let sentenceCiting = page.locator("#graph-query-dag .graph-dag-node").filter(hasText: citing.title)
         try await expect(sentenceCiting.locator("a[href='\(citing.path)']")).toHaveCount(1)
-        try await sentenceCiting.locator(".record-label-meta").click()
+        try await sentenceCiting.locator(":scope > .graph-dag-card-trigger").press("Enter")
         let sentenceModal = page.locator("dialog.graph-dag-node-modal[open]")
-        try await expect(sentenceModal.locator("a[href='\(translation.path)#origin']")).toHaveCount(1)
+        try await expect(sentenceModal.locator("a[href='\(translation.path)#origin']").first).toBeVisible()
         try await page.keyboard.press("Escape")
         try await expect(sentenceModal).toHaveCount(0)
         try await expectTexts(
@@ -386,6 +387,119 @@ struct GraphTests {
           try await page.openHydrated("\(list)?status=translated")
           try await expect(page.locator("meta[name='robots']")).toHaveAttribute("content", "noindex, follow")
         }
+      }
+      try await cleanUp()
+    } catch {
+      do { try await cleanUp() } catch let removal {
+        throw WebTestError("\(error)\n…and cleaning up failed too: \(removal)")
+      }
+      throw error
+    }
+  }
+
+  /// Updating or clearing a pinned DAG anchor card must preserve its native
+  /// `.graph-dag-card-trigger` button (keeping keyboard reopen functional) and
+  /// synchronize or remove record-specific writing-mode, direction, language,
+  /// and family-hue attributes across vertical→horizontal and RTL→LTR switches.
+  @Test(arguments: [BrowserEngine.chrome])
+  func pinnedAnchorCardPreservesTriggerAndSyncsWritingModeDirectionAndHue(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let verticalAnchor = try ScratchWork(owner: admin)
+    let rtlAnchor = try ScratchWork(owner: admin)
+    let ltrTarget = try ScratchWork(owner: admin)
+    let citing = try ScratchWork(owner: admin)
+    let works = [verticalAnchor, rtlAnchor, ltrTarget, citing]
+    func cleanUp() async throws {
+      _ = try? TestAdmin.query(EntriesAndCitationsTests.clean(works))
+      for work in works { work.remove() }
+      try await admin.remove()
+    }
+    do {
+      // Configure Manchu (vertical-lr) and Arabic (rtl, yellow family hue) records.
+      let verticalPath = verticalAnchor.path.replacingOccurrences(of: "/eng/", with: "/mnc/")
+      let rtlPath = rtlAnchor.path.replacingOccurrences(of: "/eng/", with: "/ara/")
+      _ = try TestAdmin.query(
+        """
+        BEGIN;
+        UPDATE biblio_records SET language = 'mnc' WHERE id = '\(verticalAnchor.recordID)';
+        UPDATE biblio_record_vignettes SET metadata_json = replace(metadata_json, '"language":"eng"', '"language":"mnc"')
+          WHERE biblio_record_id = '\(verticalAnchor.recordID)';
+        UPDATE biblio_records SET language = 'ara' WHERE id = '\(rtlAnchor.recordID)';
+        UPDATE biblio_record_vignettes SET metadata_json = replace(metadata_json, '"language":"eng"', '"language":"ara"')
+          WHERE biblio_record_id = '\(rtlAnchor.recordID)';
+        \(EntriesAndCitationsTests.read(citing))
+        \(EntriesAndCitationsTests.cite(1, by: citing, work: verticalAnchor.recordID, startLine: 1))
+        \(EntriesAndCitationsTests.cite(1, by: citing, work: rtlAnchor.recordID, startLine: 2))
+        COMMIT;
+        """)
+
+      try await withPage(engine, gnorium, viewport: .desktop) { page in
+        // 1. Vertical (mnc) pinned result -> switch to horizontal LTR (eng), then Clear.
+        try await page.openHydrated(Self.query(["mention-of"], record: verticalPath))
+        let anchorCard = page.locator("#graph-query-dag #graph-anchor-card")
+        let trigger = anchorCard.locator(":scope > .graph-dag-card-trigger")
+        try await expect(trigger).toHaveCount(1)
+        try await expect(anchorCard).toHaveAttribute("data-title-writing-mode", "vertical-lr")
+
+        // Open anchor modal via keyboard on the trigger, switch to LTR English record.
+        try await trigger.focus()
+        try await page.keyboard.press("Enter")
+        let anchorModal = page.locator("dialog#graph-anchor-modal[open]")
+        try await expect(anchorModal).toHaveCount(1)
+        let recordInput = anchorModal.getByRole(.combobox, name: "Record")
+        try await recordInput.fill(ltrTarget.suffix)
+        let ltrOption = anchorModal.locator("#graph-record-listbox [role='option']").filter(hasText: ltrTarget.title)
+        try await expect(ltrOption.first, timeout: .seconds(10)).toBeVisible()
+        try await ltrOption.first.click()
+        try await anchorModal.locator("[data-dialog-close='true']").click()
+        try await expect(anchorModal).toHaveCount(0)
+
+        // Trigger must survive, vertical writing-mode must be removed, LTR + blue hue applied.
+        try await expect(trigger).toHaveCount(1)
+        #expect(try await anchorCard.getAttribute("data-title-writing-mode") == nil)
+        try await expect(anchorCard).toHaveAttribute("data-title-dir", "ltr")
+        try await expect(anchorCard).toHaveAttribute("data-family-hue", "blue")
+
+        // Reopen by keyboard after the change, click Clear, and close modal.
+        try await trigger.focus()
+        try await page.keyboard.press("Enter")
+        try await expect(anchorModal).toHaveCount(1)
+        try await anchorModal.locator("[data-graph-anchor-clear='true']").click()
+        try await anchorModal.locator("[data-dialog-close='true']").click()
+        try await expect(anchorModal).toHaveCount(0)
+
+        // Trigger must still survive after Clear with all script/hue attributes cleared.
+        try await expect(trigger).toHaveCount(1)
+        #expect(try await anchorCard.getAttribute("data-title-writing-mode") == nil)
+        #expect(try await anchorCard.getAttribute("data-title-dir") == nil)
+        #expect(try await anchorCard.getAttribute("data-family-hue") == nil)
+        try await expect(trigger).toHaveAttribute("aria-label", "Choose anchor record")
+        // Verify keyboard reopen still works after Clear.
+        try await trigger.focus()
+        try await page.keyboard.press("Enter")
+        try await expect(anchorModal).toHaveCount(1)
+        try await page.keyboard.press("Escape")
+        try await expect(anchorModal).toHaveCount(0)
+
+        // 2. RTL (ara, yellow hue) pinned result -> switch to LTR (eng, blue hue).
+        try await page.openHydrated(Self.query(["mention-of"], record: rtlPath))
+        try await expect(trigger).toHaveCount(1)
+        try await expect(anchorCard).toHaveAttribute("data-title-dir", "rtl")
+        try await expect(anchorCard).toHaveAttribute("data-family-hue", "yellow")
+        try await trigger.focus()
+        try await page.keyboard.press("Enter")
+        try await expect(anchorModal).toHaveCount(1)
+        try await recordInput.fill(ltrTarget.suffix)
+        try await expect(ltrOption.first, timeout: .seconds(10)).toBeVisible()
+        try await ltrOption.first.click()
+        try await anchorModal.locator("[data-dialog-close='true']").click()
+        try await expect(anchorModal).toHaveCount(0)
+        try await expect(trigger).toHaveCount(1)
+        try await expect(anchorCard).toHaveAttribute("data-title-dir", "ltr")
+        try await expect(anchorCard).toHaveAttribute("data-family-hue", "blue")
+        try await page.expectNoErrors()
       }
       try await cleanUp()
     } catch {

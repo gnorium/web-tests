@@ -187,4 +187,239 @@ struct AmendmentInsertionTests {
     work.remove()
     try await admin.remove()
   }
+
+  /// Editing an edition's external note while its initial container selector
+  /// request is still in flight must keep the edition selected, sibling nodes
+  /// frozen, the note dirty, and Submit targeting the edition form once the
+  /// delayed container response arrives.
+  @Test(arguments: [BrowserEngine.chrome])
+  func lateContainerHydrationPreservesEarlierEditionNoteEdit(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+    let fixture = try await FixtureServer.threePageManifest()
+    defer { fixture.stop() }
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let work = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
+    do {
+      try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
+        try await page.addInitScript(
+          """
+          (() => {
+            const realFetch = window.fetch.bind(window);
+            window.__heldContainerResolvers = [];
+            window.__holdContainer = true;
+            window.fetch = function(input, init) {
+              const url = typeof input === 'string' ? input : (input && input.url) || '';
+              if (window.__holdContainer && url.includes('/container')) {
+                return new Promise((resolve, reject) => {
+                  window.__heldContainerResolvers.push(() => realFetch(input, init).then(resolve, reject));
+                });
+              }
+              return realFetch(input, init);
+            };
+          })()
+          """)
+        try await page.openHydrated("\(work.path)/amendments/new")
+
+        let editionNode = page.locator(".testament-outliner-node[data-testament-node^='edition-']").first
+        let workNode = page.locator("[data-testament-node='work']").first
+        let editionFormID = try #require(try await editionNode.getAttribute("data-testament-form"))
+
+        // Open the edition row if collapsed so its external Note textarea is interactable.
+        let editionSummary = editionNode.locator(":scope > .record-node-view > .accordion-view > .accordion-details > .accordion-summary")
+        if (try await editionNode.locator(":scope > .record-node-view > .accordion-view > .accordion-details").getAttribute("data-expanded")) == "false" {
+          try await editionSummary.click()
+        }
+        let noteArea = page.locator("textarea[form='\(editionFormID)'][name='edition_note']")
+        try await noteArea.fill("Edited while container request was pending.")
+
+        // Edition becomes the amendment subject, work freezes, Submit targets editionFormID.
+        try await expect(workNode, timeout: .seconds(10)).toHaveAttribute("data-testament-frozen", "true")
+        let submitBtn = page.locator(".record-actions button[type='submit']")
+        try await expect(submitBtn).toHaveAttribute("form", editionFormID)
+
+        // Release the delayed initial container response(s).
+        let released = try await page.evaluate(
+          """
+          (() => {
+            window.__holdContainer = false;
+            const list = window.__heldContainerResolvers.splice(0);
+            for (const fn of list) fn();
+            return list.length;
+          })()
+          """, as: Int.self)
+        #expect(released >= 1, "Initial container request should have been held and released")
+        try await Task.sleep(for: .milliseconds(600))
+
+        // Edition must stay selected, work stays frozen, note stays dirty, Submit targets editionFormID.
+        try await expect(workNode).toHaveAttribute("data-testament-frozen", "true")
+        try await expect(editionNode).toHaveAttribute("data-testament-frozen", "false")
+        try await expect(noteArea).toHaveValue("Edited while container request was pending.")
+        try await expect(submitBtn).toHaveAttribute("form", editionFormID)
+        try await page.expectNoErrors()
+      }
+    } catch {
+      work.remove()
+      try await admin.remove(after: error)
+    }
+    work.remove()
+    try await admin.remove()
+  }
+
+  /// A canceled amendment submission that injected `data-draft-rows` hidden
+  /// inputs must not leave the outliner permanently dirty once the user
+  /// restores all edited fields to their original values.
+  @Test(arguments: [BrowserEngine.chrome])
+  func canceledSubmissionRestoresCleanOutlinerAfterRevertingEdits(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+    let fixture = try await FixtureServer.threePageManifest()
+    defer { fixture.stop() }
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let work = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
+    do {
+      try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
+        try await page.openHydrated("\(work.path)/amendments/new")
+        let editionNode = page.locator(".testament-outliner-node[data-testament-node^='edition-']").first
+        let workNode = page.locator("[data-testament-node='work']").first
+        let editionFormID = try #require(try await editionNode.getAttribute("data-testament-form"))
+
+        if (try await editionNode.locator(":scope > .record-node-view > .accordion-view > .accordion-details").getAttribute("data-expanded")) == "false" {
+          try await editionNode.locator(":scope > .record-node-view > .accordion-view > .accordion-summary").click()
+        }
+        let noteArea = page.locator("textarea[form='\(editionFormID)'][name='edition_note']")
+        try await noteArea.fill("Temporary edit before canceled submit")
+        try await expect(workNode, timeout: .seconds(10)).toHaveAttribute("data-testament-frozen", "true")
+
+        // Trigger a submit that injects `data-draft-rows` in capture phase and
+        // is canceled at the form level (as pending container validation does).
+        let carriedCount = try await page.evaluate(
+          """
+          (() => {
+            const form = document.getElementById('\(editionFormID)');
+            if (!form) return 0;
+            const cancel = (e) => { e.preventDefault(); };
+            form.addEventListener('submit', cancel, { once: true });
+            form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+            return form.querySelectorAll("input[type='hidden'][data-draft-rows]").length;
+          })()
+          """, as: Int.self)
+        #expect(carriedCount >= 1, "Capture-phase submit should have carried hidden data-draft-rows inputs")
+
+        // Revert the edit back to original empty note.
+        try await noteArea.fill("")
+        try await expect(workNode, timeout: .seconds(10)).toHaveAttribute("data-testament-frozen", "false")
+        try await expect(editionNode).toHaveAttribute("data-testament-frozen", "false")
+        try await page.expectNoErrors()
+      }
+    } catch {
+      work.remove()
+      try await admin.remove(after: error)
+    }
+    work.remove()
+    try await admin.remove()
+  }
+
+  /// Opening a collapsed Support accordion on an existing origin step after
+  /// draft restoration populated a dynamically added citation must keep both
+  /// the restored record and node without issuing a stale empty-record fetch.
+  @Test(arguments: [BrowserEngine.chrome])
+  func openingCollapsedSupportAccordionPreservesRestoredCitationSource(engine: BrowserEngine) async throws {
+    if let reason = TestAdmin.unavailableReason() { try Test.cancel(Comment(rawValue: reason)) }
+    try gnorium.requireEngine(engine)
+    let fixture = try await FixtureServer.threePageManifest()
+    defer { fixture.stop() }
+    let admin = try await TestAdmin.create(baseURL: gnorium.baseURL)
+    let source = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
+    let target = try ScratchWork(owner: admin, sourceURL: fixture.baseURL + "/manifest.json")
+    let originStepUUID = UUID().uuidString
+    func cleanOrigins() {
+      _ = try? TestAdmin.query("DELETE FROM biblio_record_origins WHERE biblio_record_id = '\(target.recordID)';")
+    }
+    do {
+      // Seed an existing origin step on `target` so its Supported by accordion begins closed.
+      _ = try TestAdmin.query(
+        """
+        WITH step AS (
+          INSERT INTO biblio_record_origins (id, step_id, biblio_record_id, parent_id, position, target_record_id, typed_json, created_at)
+            VALUES (gen_random_uuid(), '\(originStepUUID)', '\(target.recordID)', NULL, 0, '\(source.recordID)', NULL, now())
+            RETURNING id)
+        INSERT INTO biblio_record_origin_relations (id, origin_id, position, relation)
+          SELECT gen_random_uuid(), id, 0, 'translation_of' FROM step;
+        """)
+      let sourceShape = try TestAdmin.query("SELECT shape_json FROM biblio_record_vignettes WHERE id = '\(source.versionID)';")
+      let editionKey = try #require(
+        sourceShape.firstMatch(of: /"edition-[0-9A-F-]+":\{[^}]*"uuid":"([0-9A-F-]+)"/).map { String($0.1) }, "\(sourceShape)")
+
+      try await withPage(engine, gnorium, viewport: .desktop, cookies: [admin.cookie]) { page in
+        let amendPath = "\(target.path)/amendments/new"
+        try await page.openHydrated(amendPath)
+        try await page.clearActionGateDraft()
+        try await page.openHydrated(amendPath)
+
+        let existingOriginKey = try #require(
+          try await page.locator(".origin-field-view [data-origin-row='true']").first.getAttribute("data-origin-key"))
+        let supportListKey = "\(existingOriginKey)-supported-by"
+        let recordFieldName = "\(supportListKey)-sup1-source-record"
+
+        // Seed a kept draft with a dynamically reconstructed citation under the
+        // closed Support accordion pointing to `source` and its `editionKey`.
+        try await page.writeActionGateDraft(
+          #"{"_version":"\#(target.versionID)","rows:supports":"\#(supportListKey)|sup1=","rows:quote-sources":"\#(recordFieldName)|\#(source.recordID)|\#(editionKey)"}"#)
+
+        // Instrument quote-record fetches on reload to verify no empty-record fetch fires when opened.
+        try await page.addInitScript(
+          """
+          (() => {
+            const realFetch = window.fetch.bind(window);
+            window.__emptyQuoteRecordFetches = [];
+            window.fetch = function(input, init) {
+              const url = typeof input === 'string' ? input : (input && input.url) || '';
+              if (url.includes('name=\(recordFieldName)') && !url.includes('record=')) {
+                window.__emptyQuoteRecordFetches.push(url);
+              }
+              return realFetch(input, init);
+            };
+          })()
+          """)
+        try await page.openHydrated(amendPath)
+
+        // Wait for draft restoration to populate the restored record & node while accordion stays closed.
+        let recordInput = page.locator("input[name='\(recordFieldName)']")
+        let nodeInput = page.locator("input[name='\(recordFieldName)-node']")
+        try await expect(recordInput, timeout: .seconds(15)).toHaveValue(source.recordID)
+        try await expect(nodeInput, timeout: .seconds(15)).toHaveValue(editionKey)
+
+        // Open the origin modal and expand its collapsed Supported by accordion.
+        _ = try await page.evaluate(
+          """
+          (() => {
+            const view = document.querySelector(".supported-by-view[data-supported-by-key='\(supportListKey)']");
+            const summary = view && view.querySelector('.accordion-summary');
+            if (summary) summary.click();
+            return !!summary;
+          })()
+          """, as: Bool.self)
+        try await Task.sleep(for: .milliseconds(600))
+
+        // Both restored record and node survive and no empty-record request superseded them.
+        try await expect(recordInput).toHaveValue(source.recordID)
+        try await expect(nodeInput).toHaveValue(editionKey)
+        let emptyFetches = try await page.evaluate("window.__emptyQuoteRecordFetches.length", as: Int.self)
+        #expect(emptyFetches == 0, "Opening a restored collapsed citation must not issue a stale empty-record fetch")
+
+        try await page.clearActionGateDraft()
+        try await page.expectNoErrors()
+      }
+    } catch {
+      cleanOrigins()
+      target.remove()
+      source.remove()
+      try await admin.remove(after: error)
+    }
+    cleanOrigins()
+    target.remove()
+    source.remove()
+    try await admin.remove()
+  }
 }

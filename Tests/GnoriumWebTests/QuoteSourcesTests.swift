@@ -237,7 +237,7 @@ struct QuoteSourcesTests {
         try await expect(accordion).toHaveCount(1)
         let fields = accordion.locator(".quote-source-fields")
         try await expect(fields).toHaveCount(1)
-        try await expect(fields.locator("input[placeholder='URL']")).toHaveValue(source)
+        try await expect(fields.locator("input[placeholder='Source URL']")).toHaveValue(source)
         try await expect(fields.locator("input[placeholder='Title']")).toHaveValue("Pending shape")
         try await expect(fields.locator("input[placeholder='Language']")).toHaveValue("English")
         try await expect(fields.locator("input[placeholder='Class']")).toHaveValue("Play")
@@ -442,5 +442,71 @@ struct QuoteSourcesTests {
       try await admin.remove(after: error)
     }
     try await clean()
+  }
+
+  /// A malformed HTTP 200 `/quote/artifact` response returned to two coalesced
+  /// quote readers must not poison the fragment cache: both cards show Retry,
+  /// and clicking Retry performs a fresh network request and renders cleanly.
+  @Test(arguments: [BrowserEngine.chrome])
+  func malformedQuoteArtifactResponseDoesNotPoisonCacheOnRetry(engine: BrowserEngine) async throws {
+    try gnorium.requireEngine(engine)
+    try await withPage(engine, gnorium, viewport: .desktop) { page in
+      try await page.addInitScript(
+        """
+        (() => {
+          const realFetch = window.fetch.bind(window);
+          window.__quoteArtifactCalls = 0;
+          window.__failFirstQuoteArtifact = true;
+          window.fetch = function(input, init) {
+            const url = typeof input === 'string' ? input : (input && input.url) || '';
+            if (url.includes('/quote/artifact')) {
+              window.__quoteArtifactCalls += 1;
+              if (window.__failFirstQuoteArtifact && window.__quoteArtifactCalls === 1) {
+                return Promise.resolve(new Response(
+                  '<div class="unexpected-error-page">Temporary gateway error</div>',
+                  { status: 200, headers: { 'Content-Type': 'text/html' } }
+                ));
+              }
+            }
+            return realFetch(input, init);
+          };
+        })()
+        """)
+      try await page.openHydrated(Self.sentimentForm)
+
+      let box = page.locator(".submit-sentiment-form .quote-sources-view .quote-source").first
+      // Add a second quote card inside the same Source while the first card
+      // is already loading or failed so both share the exact same target URL.
+      let firstRetry = box.locator(".quote-passage-reader-retry").first
+      try await expect(firstRetry, timeout: .seconds(15)).toBeVisible()
+
+      // Reset counter and test two coalesced cards receiving a malformed HTTP 200
+      // simultaneously when the source target changes (via Pages edit).
+      try await box.locator(".quote-passage-quote-add").click()
+      try await expect(box.locator(".quote-passage-quotes > .quote-passage-quote")).toHaveCount(2)
+      _ = try await page.evaluate(
+        "(() => { window.__quoteArtifactCalls = 0; window.__failFirstQuoteArtifact = true; return true; })()",
+        as: Bool.self)
+
+      // Trigger a fresh coalesced fetch across both cards by typing a page number.
+      let pagesInput = box.locator(".quote-passage-pages input[name$='-text-input']").first
+      try await pagesInput.fill("42")
+      try await expect(box.locator(".quote-passage-reader-retry"), timeout: .seconds(15)).toHaveCount(2)
+      let callsAfterMalformed = try await page.evaluate("window.__quoteArtifactCalls", as: Int.self)
+      #expect(callsAfterMalformed == 1, "Two coalesced quote readers should share one initial network request")
+
+      // Clicking Retry must bypass/evict any malformed entry and initiate a fresh network request.
+      try await box.locator(".quote-passage-reader-retry").first.click()
+      try await expect(box.locator(".quote-passage-quote").nth(0).locator(".quote-passage-reader .tei-page-text"), timeout: .seconds(15))
+        .toBeVisible()
+      let callsAfterRetry = try await page.evaluate("window.__quoteArtifactCalls", as: Int.self)
+      #expect(callsAfterRetry == 2, "Retry must perform a fresh network request instead of replaying malformed cached HTML")
+
+      // Second card's Retry now also succeeds cleanly.
+      try await box.locator(".quote-passage-reader-retry").first.click()
+      try await expect(box.locator(".quote-passage-quote").nth(1).locator(".quote-passage-reader .tei-page-text"), timeout: .seconds(15))
+        .toBeVisible()
+      try await page.expectNoErrors()
+    }
   }
 }

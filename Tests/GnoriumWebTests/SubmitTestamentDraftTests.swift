@@ -351,4 +351,303 @@ struct SubmitTestamentDraftTests {
       try await page.clearActionGateDraft()
     }
   }
+
+  /// Submitting an unchanged stale tab must preserve a newer divergent draft
+  /// saved in another tab across both refused submissions and acknowledged
+  /// successful landings.
+  @Test(arguments: [BrowserEngine.chrome])
+  func staleTabSubmitPreservesNewerDraftFromAnotherTab(engine: BrowserEngine) async throws {
+    try gnorium.requireEngine(engine)
+    try await withPage(engine, gnorium) { tabA in
+      try await tabA.openHydrated(Self.form)
+      try await tabA.clearActionGateDraft()
+      try await tabA.openHydrated(Self.form)
+
+      let voiceA = tabA.locator("[data-item-list='work-voice'] > [data-item-section='true']")
+        .nth(0).locator(".combobox-view input[type='text']").first
+      try await voiceA.fill("Draft X from Tab A")
+      var savedX = ""
+      for _ in 0..<20 {
+        savedX = try await tabA.readActionGateDraft()
+        if savedX.contains("Draft X from Tab A") { break }
+        try await Task.sleep(for: .milliseconds(200))
+      }
+      #expect(savedX.contains("Draft X from Tab A"))
+
+      // Tab B opens in the same browser context (shared localStorage, separate sessionStorage).
+      let tabB = try await tabA.context.newPage()
+      tabB.defaultTimeout = gnorium.defaultTimeout
+      try await tabB.setViewport(.desktop)
+      try await tabB.openHydrated(Self.form)
+      let voiceB = tabB.locator("[data-item-list='work-voice'] > [data-item-section='true']")
+        .nth(0).locator(".combobox-view input[type='text']").first
+      try await expect(voiceB, timeout: .seconds(15)).toHaveValue("Draft X from Tab A")
+
+      // Tab B edits and persists newer Draft Y while Tab A stays unchanged on X.
+      try await voiceB.fill("Draft Y newer from Tab B")
+      var savedY = ""
+      for _ in 0..<20 {
+        savedY = try await tabB.readActionGateDraft()
+        if savedY.contains("Draft Y newer from Tab B") { break }
+        try await Task.sleep(for: .milliseconds(200))
+      }
+      #expect(savedY.contains("Draft Y newer from Tab B"))
+
+      // 1. Stale Tab A submits unchanged X and is refused (signed out): Y must survive.
+      _ = try await tabA.evaluate(
+        """
+        (() => {
+          const form = document.querySelector('form.submit-testament-form');
+          const gate = document.querySelector('.action-gate-view');
+          if (gate) {
+            for (const a of gate.querySelectorAll('.action-gate-alert')) a.remove();
+          }
+          form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+          HTMLFormElement.prototype.submit.call(form);
+          return true;
+        })()
+        """)
+      try await expect(tabA.locator(".submit-testament-posted"), timeout: .seconds(20)).toHaveCount(1)
+      try await expect(tabA.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
+      let afterRefusal = try await tabB.readActionGateDraft()
+      #expect(afterRefusal.contains("Draft Y newer from Tab B"), "Refused stale-tab submit must not overwrite Tab B's draft")
+
+      // 2. Simulate an acknowledged successful landing after stale Tab A submits X:
+      //    reopen Tab A on X while Tab B holds Y, trigger bubble-phase dropDraft,
+      //    inject matching gnorium-draft-ack on reload, and verify Y survives ack.
+      try await tabA.writeActionGateDraft(savedX)
+      try await tabA.openHydrated(Self.form)
+      try await expect(voiceA, timeout: .seconds(15)).toHaveValue("Draft X from Tab A")
+      try await tabB.writeActionGateDraft(savedY)
+      let ackToken = try await tabA.evaluate(
+        """
+        (() => {
+          const form = document.querySelector('form.submit-testament-form');
+          const gate = document.querySelector('.action-gate-view');
+          if (gate) {
+            for (const a of gate.querySelectorAll('.action-gate-alert')) a.remove();
+          }
+          form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+          const input = document.querySelector("input[name='draft_ack_token']");
+          return sessionStorage.getItem('gnorium:draft-submitted-token') || (input ? input.value : '');
+        })()
+        """, as: String.self)
+      #expect(!ackToken.isEmpty)
+      let beforeAck = try await tabB.readActionGateDraft()
+      #expect(beforeAck.contains("Draft Y newer from Tab B"), "Stale-tab dropDraft must leave Tab B's draft intact")
+
+      // Simulate landing on a destination document acknowledging Tab A's token.
+      try await tabA.addInitScript(
+        """
+        document.addEventListener('DOMContentLoaded', () => {
+          let meta = document.querySelector("meta[name='gnorium-draft-ack']");
+          if (!meta) {
+            meta = document.createElement('meta');
+            meta.name = 'gnorium-draft-ack';
+            document.head.appendChild(meta);
+          }
+          meta.content = '\(ackToken)';
+        });
+        """)
+      _ = try await tabA.reload()
+      try await expect(tabA.locator("html"), timeout: .seconds(20)).toHaveAttribute("data-wasm-status", "started")
+      let afterAck = try await tabB.readActionGateDraft()
+      #expect(afterAck.contains("Draft Y newer from Tab B"), "Acknowledged stale-tab submission must not delete Tab B's newer draft")
+
+      try await tabB.clearActionGateDraft()
+    }
+  }
+
+  /// Signing in while an account draft already exists for the same form must
+  /// preserve both the anonymous and account drafts until the user chooses
+  /// which to retain, pausing autosave so neither payload is silently lost.
+  @Test(arguments: [BrowserEngine.chrome])
+  func signInPreservesExistingAccountDraftOnConflict(engine: BrowserEngine) async throws {
+    try gnorium.requireEngine(engine)
+    try await withPage(engine, gnorium) { page in
+      try await page.openHydrated(Self.form)
+      try await page.clearActionGateDraft()
+      try await page.openHydrated(Self.form)
+
+      let voiceInput = page.locator("[data-item-list='work-voice'] > [data-item-section='true']")
+        .nth(0).locator(".combobox-view input[type='text']").first
+      try await voiceInput.fill("Anonymous draft voice")
+      var anonSaved = ""
+      for _ in 0..<20 {
+        anonSaved = try await page.readActionGateDraft()
+        if anonSaved.contains("Anonymous draft voice") { break }
+        try await Task.sleep(for: .milliseconds(200))
+      }
+      #expect(anonSaved.contains("Anonymous draft voice"))
+
+      let acctScope = "acct-0123456789abcdef0123456789abcdef"
+      // Seed an existing divergent account draft and mock /auth/status returning signedIn + acctScope.
+      let seeded = try await page.evaluate(
+        """
+        (() => {
+          const anonKey = \(Page.actionGateDraftKeyJS);
+          const acctKey = anonKey.replace(':anon:', ':\(acctScope):');
+          const anonObj = JSON.parse(localStorage.getItem(anonKey) || '{}');
+          const acctObj = { ...anonObj, _draftRev: 'acct-existing-rev', 'work-voice-item1-text-input': 'Account saved voice' };
+          localStorage.setItem(acctKey, JSON.stringify(acctObj));
+          const realFetch = window.fetch.bind(window);
+          window.fetch = function(input, init) {
+            const url = typeof input === 'string' ? input : (input && input.url) || '';
+            if (url.includes('/auth/status')) {
+              return Promise.resolve(new Response(
+                JSON.stringify({ signedIn: true, draftScope: '\(acctScope)' }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+              ));
+            }
+            return realFetch(input, init);
+          };
+          window.dispatchEvent(new Event('focus'));
+          return { anonKey, acctKey };
+        })()
+        """)
+      let anonKey = try #require(seeded["anonKey"].string)
+      let acctKey = try #require(seeded["acctKey"].string)
+
+      let banner = page.locator(".action-gate-draft-conflict")
+      try await expect(banner, timeout: .seconds(10)).toBeVisible()
+
+      // Even if the user types while conflict is unresolved, autosave stays paused
+      // and neither draft in localStorage is silently overwritten.
+      try await voiceInput.fill("Anonymous draft voice extra")
+      try await Task.sleep(for: .milliseconds(600))
+      let acctDuringConflict = try await page.evaluate("localStorage.getItem('\(acctKey)') || ''", as: String.self)
+      let anonDuringConflict = try await page.evaluate("localStorage.getItem('\(anonKey)') || ''", as: String.self)
+      #expect(acctDuringConflict.contains("Account saved voice"), "Account draft must not be overwritten before conflict resolution")
+      #expect(anonDuringConflict.contains("Anonymous draft voice"), "Anonymous draft must not be discarded before conflict resolution")
+
+      // Resolving with "Load account draft" restores the account draft and switches scope.
+      try await banner.locator("[data-conflict-action='load-account']").click()
+      try await expect(banner).toHaveCount(0)
+      try await expect(voiceInput, timeout: .seconds(15)).toHaveValue("Account saved voice")
+      let acctAfterLoad = try await page.evaluate("localStorage.getItem('\(acctKey)') || ''", as: String.self)
+      #expect(acctAfterLoad.contains("Account saved voice"))
+
+      _ = try await page.evaluate("(() => { localStorage.removeItem('\(anonKey)'); localStorage.removeItem('\(acctKey)'); return true; })()")
+    }
+  }
+
+  /// An edit typed into a named field between critical and secondary hydration
+  /// on a form with no existing saved draft must be saved once hydration finishes
+  /// and restored on return.
+  @Test(arguments: [BrowserEngine.chrome])
+  func earlyEditDuringInitialHydrationPersistsAcrossReload(engine: BrowserEngine) async throws {
+    try gnorium.requireEngine(engine)
+    try await withPage(engine, gnorium) { page in
+      try await page.openHydrated(Self.form)
+      try await page.clearActionGateDraft()
+
+      // Hold zero-delay secondary hydration timers until we dispatch a real user
+      // edit right after critical hydration binds ActionGateHydration.
+      try await page.addInitScript(
+        """
+        (() => {
+          if (location.search.includes('early-hydration-pause=1')) {
+            const realSetTimeout = window.setTimeout.bind(window);
+            window.__pausedZeroTimers = [];
+            window.__pauseZeroTimers = true;
+            window.setTimeout = function(fn, delay, ...args) {
+              if (window.__pauseZeroTimers && (!delay || delay === 0)) {
+                const entry = { fn, args };
+                window.__pausedZeroTimers.push(entry);
+                return window.__pausedZeroTimers.length;
+              }
+              return realSetTimeout(fn, delay, ...args);
+            };
+            window.__flushPausedTimers = () => {
+              window.__pauseZeroTimers = false;
+              const queued = window.__pausedZeroTimers.splice(0);
+              for (const item of queued) {
+                try { item.fn(...item.args); } catch (e) { console.error(e); }
+              }
+            };
+          }
+        })()
+        """)
+      try await page.openHydrated("\(Self.form)?early-hydration-pause=1")
+
+      // Critical hydration ran (WASM started), while secondary hydration is held.
+      // Dispatch a real input on a named field before secondary hydration runs.
+      let pausedCount = try await page.evaluate(
+        """
+        (() => {
+          const input = document.querySelector("input[name='work-voice-item1-text-input']");
+          if (!input) return -1;
+          input.value = 'Early hydration edit';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          const count = (window.__pausedZeroTimers || []).length;
+          window.__flushPausedTimers();
+          return count;
+        })()
+        """, as: Int.self)
+      #expect(pausedCount >= 1, "Secondary hydration timer should have been paused before releasing")
+
+      // Wait for restored/completed draft flush, then trigger pagehide and reload cleanly.
+      var kept = ""
+      for _ in 0..<20 {
+        kept = try await page.readActionGateDraft()
+        if kept.contains("Early hydration edit") { break }
+        try await Task.sleep(for: .milliseconds(200))
+      }
+      #expect(kept.contains("Early hydration edit"), "Early edit during initial hydration must be saved")
+
+      try await page.openHydrated(Self.form)
+      let voice = page.locator("input[name='work-voice-item1-text-input']")
+      try await expect(voice, timeout: .seconds(15)).toHaveValue("Early hydration edit")
+      try await page.clearActionGateDraft()
+    }
+  }
+
+  /// Syntactically valid maximum 32-bit integer identifiers in restored drafts
+  /// for origins, quote sources, and supports must never overflow wasm32
+  /// allocation counters when adding or removing rows afterward.
+  @Test(arguments: [BrowserEngine.chrome])
+  func maximumIntegerRestoredRowIdentifiersKeepRowControlsFunctional(engine: BrowserEngine) async throws {
+    try gnorium.requireEngine(engine)
+    try await withPage(engine, gnorium) { page in
+      // 1. Submit Testament: max-int origin + support identifiers.
+      try await page.openHydrated(Self.form)
+      try await page.writeActionGateDraft(
+        #"{"rows:origins-biblio-record":"|origin-n2147483647|||","rows:supports":"supported-by-0|sup2147483647=title"}"#)
+      try await page.openHydrated(Self.form)
+
+      let originField = page.locator(".origin-field-view")
+      try await originField.locator(".origin-field-add-root").click()
+      let originRows = originField.locator("[data-origin-row='true']")
+      try await expect(originRows).toHaveCount(1)
+      try await originRows.nth(0).locator(".origin-field-remove-step").click()
+      try await expect(originRows).toHaveCount(0)
+
+      let workSupports = page.locator(".supported-by-view[data-supported-by-key='supported-by-0']").first
+      if (try await workSupports.locator(".accordion-details").first.getAttribute("data-expanded")) == "false" {
+        try await workSupports.locator(".accordion-summary").first.click()
+      }
+      let beforeSupports = try await workSupports.locator(".supported-by-citation").count()
+      try await workSupports.locator(".supported-by-actions .supported-by-add").click()
+      try await expect(workSupports.locator(".supported-by-citation")).toHaveCount(beforeSupports + 1)
+      try await page.expectNoErrors()
+      try await page.clearActionGateDraft()
+
+      // 2. Submit Sentiment: max-int quote-source identifier.
+      let sentimentForm = "/mission-control/submit/sentiment"
+      try await page.openHydrated(sentimentForm)
+      try await page.writeActionGateDraft(
+        #"{"rows:quote-lists":"quote|quote-s1,quote-sn2147483647"}"#)
+      try await page.openHydrated(sentimentForm)
+
+      let sources = page.locator(".submit-sentiment-form .quote-sources-view")
+      let boxes = sources.locator(".quote-source")
+      let beforeBoxes = try await boxes.count()
+      try await sources.locator(".quote-sources-add-btn").click()
+      try await expect(boxes).toHaveCount(beforeBoxes + 1)
+      try await boxes.last.locator(".quote-passage-source-remove").click()
+      try await expect(boxes).toHaveCount(beforeBoxes)
+      try await page.expectNoErrors()
+      try await page.clearActionGateDraft()
+    }
+  }
 }

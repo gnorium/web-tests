@@ -71,8 +71,8 @@ struct AuthFixtureSmokeTests {
         )
         SELECT
           gen_random_uuid(), 'user', id, 'profile_update', 'success', 'user', id,
-          'Wave 60 smoke fixture contribution',
-          encode(sha256(convert_to('wave60-smoke-' || id::text, 'UTF8')), 'hex'),
+          'Auth smoke fixture contribution',
+          encode(sha256(convert_to('auth-smoke-' || id::text, 'UTF8')), 'hex'),
           'v1', now()
         FROM users
         WHERE username = '\(account.username)';
