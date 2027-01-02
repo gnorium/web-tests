@@ -102,13 +102,13 @@ struct LexicoRecordArtifactsTests {
         // Quotes load lazily once scrolled into view (rootMargin 0px); closed
         // leaf sentiments omit the pre-fetch spinner frame to keep SSR lean.
         _ = try await attestation.evaluate("(el) => { el.scrollIntoView({ block: 'center' }); return true }")
-        try await expect(attestation.locator(".quote-view-slot")).toHaveAttribute("data-loaded", "true")
+        try await expect(attestation.locator(".quote-slot")).toHaveAttribute("data-loaded", "true")
         try await expect(viewer).toHaveCount(1)
         // One artifact, its source named after its page's label (user,
         // 2026-11-09), no Source box or citation line over it.
-        try await expect(attestation.locator(".quote-view-slot .quote-source-view")).toHaveCount(0)
+        try await expect(attestation.locator(".quote-slot .quote-source-view")).toHaveCount(0)
         try await expect(viewer.locator(".artifact-canvas-title .quote-source-tooltip-view")).toHaveCount(1)
-        try await expect(attestation.locator(".quote-view-slot > .chicago-citation-view")).toHaveCount(0)
+        try await expect(attestation.locator(".quote-slot > .chicago-citation-view")).toHaveCount(0)
         // Opened at the quote's page, the quote highlighted.
         try await expect(
           attestation.locator(".tei-page[data-service-id='\(Self.service)'] mark[data-highlight='title']")

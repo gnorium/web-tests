@@ -216,7 +216,7 @@ struct QuoteTests {
         let row = page.locator("#record-row-\(scratchWord.leaf)")
         let attestation = row.locator(".quote-view")
         // Closed, its quote is not fetched.
-        try await expect(row.locator(".quote-view-slot")).toHaveAttribute("data-loaded", "false")
+        try await expect(row.locator(".quote-slot")).toHaveAttribute("data-loaded", "false")
         let fetchedBefore = try await page.evaluate(
           "performance.getEntriesByType('resource').filter(e => e.name.includes('/quote?')).length")
         #expect(fetchedBefore == .number(0))
@@ -232,7 +232,7 @@ struct QuoteTests {
         try await expect(attestation.locator(".quote-source-view")).toHaveCount(0)
         try await expect(attestation.locator(".quote-source-quote")).toHaveCount(0)
         try await expect(attestation.locator(".quote-source-actions")).toHaveCount(0)
-        try await expect(attestation.locator(".quote-view-slot > .chicago-citation-view")).toHaveCount(0)
+        try await expect(attestation.locator(".quote-slot > .chicago-citation-view")).toHaveCount(0)
         try await expect(attestation.locator(".breadcrumb-view")).toHaveCount(0)
         try await expect(attestation.locator(".header-view")).toHaveCount(0)
         try await expect(

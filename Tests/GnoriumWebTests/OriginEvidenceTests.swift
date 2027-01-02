@@ -223,8 +223,8 @@ struct OriginEvidenceTests {
 
         // The revision's page draws the quote inside its origin step modal.
         try await page.openHydrated("\(overture)/revisions/\(revision)")
-        let quoteSlot = ".quote-view-slot[data-quote-url*='card=quote']"
-        let fieldsSlot = ".quote-view-slot[data-quote-url*='card=fields']"
+        let quoteSlot = ".quote-slot[data-quote-url*='card=quote']"
+        let fieldsSlot = ".quote-slot[data-quote-url*='card=fields']"
         try await expect(page.locator(".supported-by-view").locator(quoteSlot).first).toBeAttached()
         try await page.expectNoHorizontalOverflow()
 
